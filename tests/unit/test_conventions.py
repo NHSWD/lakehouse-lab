@@ -52,3 +52,11 @@ def test_agent_trailer_required_and_validated():
     assert c.check_commit("feat: x", require_agent=False) == []
     assert any("unknown agent role" in p for p in c.check_commit("feat: x\n\nAgent: wizard", require_agent=True))
     assert any("blank line" in p for p in c.check_commit("feat: x\nbody"))
+
+
+def test_commits_range_starting_with_dash_is_rejected(capsys):
+    from scripts import conventions
+
+    for rng in ("--output=/tmp/x", "-1"):
+        assert conventions.main(["conventions.py", "commits", rng, "--require-agent"]) == 2
+    assert "must not start with" in capsys.readouterr().out

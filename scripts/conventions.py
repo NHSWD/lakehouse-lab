@@ -89,6 +89,9 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     kind, target = argv[1], argv[2]
+    if kind == "commits" and target.startswith("-"):  # the range goes to `git log`: refuse option-like values
+        print(f"FAIL invalid commit range {target!r}: must not start with '-'")
+        return 2
     if kind == "branch":
         problems = check_branch(target)
     elif kind == "title":
