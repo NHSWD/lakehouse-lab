@@ -15,6 +15,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
+import conventions  # noqa: E402
 import prdiff  # noqa: E402
 
 UPDATE_RE = re.compile(r"repos/(?!\.{1,2}/)[A-Za-z0-9_.-]+/(?!\.{1,2}/)[A-Za-z0-9_.-]+/pulls/[0-9]+/update-branch")
@@ -44,6 +45,20 @@ def request(method: str, path: str, fields: dict | None = None, run=_run):
     raise Rejected(f"refused: {method} {path} {sorted(fields)}")
 
 
+def check_head_branch(get, owner: str, repo: str, pull: dict) -> None:
+    """update-branch merges the base INTO the head branch, so the head must be a plain same-repo feature branch."""
+    head_repo = (pull["head"].get("repo") or {}).get("full_name")
+    if head_repo != f"{owner}/{repo}":
+        raise prdiff.Refuse(f"head is in {head_repo!r}, not {owner}/{repo} (fork or deleted repo): not updating")
+    ref = pull["head"]["ref"]
+    default = get(f"repos/{owner}/{repo}")["default_branch"]
+    if ref in (default, "main"):
+        raise prdiff.Refuse(f"head branch {ref!r} is the default branch: not updating")
+    problems = conventions.check_branch(ref)
+    if problems:
+        raise prdiff.Refuse("; ".join(problems))
+
+
 def update(n: int, owner: str, repo: str, run=_run) -> str:
     def get(path):
         return request("GET", path, run=run)
@@ -51,6 +66,9 @@ def update(n: int, owner: str, repo: str, run=_run) -> str:
     head, tip, pull = prdiff.pin(get, owner, repo, n)
     if pull["state"] != "open":
         return f"PR #{n} is {pull['state']}: nothing to update"
+    check_head_branch(get, owner, repo, pull)
+    if tip is None:
+        raise prdiff.Refuse("base branch name outside the supported characters")
     behind = get(f"repos/{owner}/{repo}/compare/{tip}...{head}")["behind_by"]
     if not behind:
         return f"PR #{n} is already up to date with {pull['base']['ref']}"
@@ -65,7 +83,7 @@ def main(argv: list[str]) -> int:
     try:
         owner, repo = prdiff.repo_slug()
         print(update(int(argv[1]), owner, repo))
-    except (prdiff.Refuse, Rejected, KeyError) as e:
+    except (prdiff.Refuse, Rejected, KeyError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except subprocess.CalledProcessError as e:

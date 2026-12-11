@@ -18,9 +18,11 @@ SHA = r"[0-9a-f]{40}"
 SEG = r"(?!\.{1,2}/)[A-Za-z0-9_.-]+"
 REF = r"[A-Za-z0-9_][A-Za-z0-9_./-]*"
 SHA_RE = re.compile(SHA)
+BAD_NAME_CHARS = re.compile(r"[\x00-\x20\x7f]")  # spaces and control characters make fingerprint lines ambiguous
+BASE_REF_RE = re.compile(REF)
 READ_RE = re.compile(
-    rf"repos/{SEG}/{SEG}/(?:pulls/[0-9]+|pulls/[0-9]+/files(?:\?per_page=[0-9]{{1,3}}&page=[0-9]{{1,2}})?"
-    rf"|commits/{SHA}|compare/{SHA}\.\.\.{SHA}|branches/{REF})"
+    rf"repos/{SEG}/{SEG}(?:/(?:pulls/[0-9]+|pulls/[0-9]+/files(?:\?per_page=[0-9]{{1,3}}&page=[0-9]{{1,2}})?"
+    rf"|commits/{SHA}|compare/{SHA}\.\.\.{SHA}|branches/{REF}))?"
 )
 
 
@@ -52,8 +54,8 @@ def fingerprint_lines(files: list[dict]) -> list[str]:
         name, status, sha = f.get("filename"), f.get("status"), f.get("sha")
         if not (name and status and sha):
             raise Refuse(f"file entry without status/filename/sha: {f.get('filename')!r}")
-        if "\n" in name or "\r" in name or (f.get("previous_filename") or "").count("\n"):
-            raise Refuse("file name with a line break")
+        if BAD_NAME_CHARS.search(name) or BAD_NAME_CHARS.search(f.get("previous_filename") or ""):
+            raise Refuse("file name with a space or control character: fingerprint would be ambiguous")
         lines.append((name, f"{status} {f.get('previous_filename') or '-'} {name} {sha}"))
     return [line for _, line in sorted(lines)]
 
@@ -76,13 +78,17 @@ def list_files(get, owner: str, repo: str, n: int) -> list[dict]:
     raise Refuse("too many pages of changed files")
 
 
-def pin(get, owner: str, repo: str, n: int) -> tuple[str, str, dict]:
-    """Step 1: read pulls/{n} once. Returns (head sha H, base branch tip B, the pulls/{n} object)."""
+def pin(get, owner: str, repo: str, n: int) -> tuple[str, str | None, dict]:
+    """Step 1: read pulls/{n} once. Returns (head sha H, base branch tip B, the pulls/{n} object).
+
+    B is None when the base branch name is outside the allow-listed shape: callers must then not carry over."""
     pull = get(f"repos/{owner}/{repo}/pulls/{n}")
     head = pull["head"]["sha"]
     base_ref = pull["base"]["ref"]
-    tip = get(f"repos/{owner}/{repo}/branches/{base_ref}")["commit"]["sha"]
-    if not (SHA_RE.fullmatch(head) and SHA_RE.fullmatch(tip)):
+    tip = None
+    if BASE_REF_RE.fullmatch(base_ref) and ".." not in base_ref:
+        tip = get(f"repos/{owner}/{repo}/branches/{base_ref}")["commit"]["sha"]
+    if not (SHA_RE.fullmatch(head) and (tip is None or SHA_RE.fullmatch(tip))):
         raise Refuse("unexpected head/base SHA from the API")
     return head, tip, pull
 

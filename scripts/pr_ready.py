@@ -11,6 +11,7 @@ import json
 import re
 import subprocess
 import sys
+import urllib.parse
 from dataclasses import dataclass
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
@@ -204,6 +205,9 @@ pullRequest(number:$n){reviewThreads(first:100){nodes{isResolved}}}}}"""
 def make_carry(get, owner: str, repo: str, n: int, head: str, base_tip: str):
     """Carry-over decision for the pinned head H and base tip B (ADR-0004 section 3)."""
 
+    if base_tip is None:
+        return lambda qa_commit, qa_diff: (False, "base branch name outside the supported characters")
+
     def carry(qa_commit: str, qa_diff: str) -> tuple[bool, str]:
         try:
             if prdiff.diff_for_head(get, owner, repo, n, head) != qa_diff:
@@ -231,7 +235,11 @@ def gather(n: int, get=prdiff.gh_get):
         raise SystemExit(f"head moved while gathering ({head[:8]} -> {pr['headRefOid'][:8]}); run again")
     q = gh_json("api", "graphql", "-f", f"query={THREADS_QUERY}", "-F", f"o={owner}", "-F", f"r={name}", "-F", f"n={n}")
     threads = q["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]
-    cmp_ = get(f"repos/{owner}/{name}/compare/{base_tip}...{head}")
+    if base_tip is None:  # unusual base name: no carry-over, behind_by from the PR's own base ref (as before)
+        base = urllib.parse.quote(pr["baseRefName"], safe="")
+        cmp_ = gh_json("api", f"repos/{owner}/{name}/compare/{base}...{head}")
+    else:
+        cmp_ = get(f"repos/{owner}/{name}/compare/{base_tip}...{head}")
     blockers = gh_json("issue", "list", "--label", "blocker", "--state", "open", "--json", "number,body")
     issues = [
         gh_json("issue", "view", str(i["number"]), "--json", "number,body") for i in pr["closingIssuesReferences"]

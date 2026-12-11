@@ -58,6 +58,9 @@ Status, the merge queue and decisions are derived from GitHub, so they never nee
 ## Gate and merge
 After **any merge to `main`** the Staff Engineer runs `python3 scripts/update_pr.py <n>` (or `make update-pr PR=<n>`, which prompts) for each open PR,
 then the gate. The script's only write is `PUT /repos/{o}/{r}/pulls/{n}/update-branch` with `expected_head_sha`; it rejects every other method and endpoint.
+Because update-branch merges the base INTO the head branch, `update_pr.py` also refuses (no PUT is sent) unless the PR is open, its head is in this
+same repo (not a fork), and the head ref is neither the default branch nor `main` and passes the Conventional Branch check (ADR-0004 s2).
+Filenames or base branch names with unusual characters (spaces, control characters) simply get no carry-over.
 `make pr-ready PR=<n>` (or `python3 scripts/pr_ready.py <n>`) is read-only. When it passes, the Staff Engineer labels
 `ready-for-merge` and posts the management summary as a PR comment. **Only the executive merges.**
 

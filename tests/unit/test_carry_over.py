@@ -29,6 +29,7 @@ class Fake:
 
     def __init__(self, parents, heads, tip, files=FILES):
         self.parents, self.heads, self.tip, self.files, self.calls = parents, list(heads), tip, files, []
+        self.head_ref, self.head_repo, self.default_branch, self.base_ref = "feature/x", "o/r", "main", "main"
 
     def anc(self, a, b):  # a is an ancestor of (or equal to) b
         seen, todo = set(), [b]
@@ -46,7 +47,14 @@ class Fake:
         self.calls.append(path)
         if m := re.fullmatch(r"repos/o/r/pulls/9", path):
             head = self.heads.pop(0) if len(self.heads) > 1 else self.heads[0]
-            return {"head": {"sha": head}, "base": {"ref": "main"}, "state": "open"}
+            repo = {"full_name": self.head_repo} if self.head_repo else None
+            return {
+                "head": {"sha": head, "ref": self.head_ref, "repo": repo},
+                "base": {"ref": self.base_ref},
+                "state": "open",
+            }
+        if path == "repos/o/r":
+            return {"default_branch": self.default_branch}
         if path.startswith("repos/o/r/branches/"):
             return {"commit": {"sha": self.tip}}
         if m := re.fullmatch(r"repos/o/r/pulls/9/files\?per_page=100&page=(\d+)", path):
@@ -308,3 +316,76 @@ def test_update_flow_does_nothing_when_up_to_date():
 @pytest.mark.parametrize("argv", [[], ["x"], ["1; id"], ["$(id)"], ["1", "2"], ["-1"], ["²"]])
 def test_update_pr_rejects_non_digit_input(argv, capsys):
     assert update_pr.main(["update_pr.py", *argv]) == 2
+
+
+# ---------- update_pr: the head branch must be a same-repo conventional feature branch (QA F1) ----------
+def run_update(f):
+    writes: list = []
+
+    def run(argv):
+        if "PUT" in argv:
+            writes.append(argv)
+            return "{}"
+        return json.dumps(f(argv[2]))
+
+    return writes, run
+
+
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        {"head_ref": "main"},
+        {"head_ref": "trunk", "default_branch": "trunk"},
+        {"head_ref": "feature/x", "default_branch": "feature/x"},
+        {"head_repo": "someone/r"},
+        {"head_repo": None},
+        {"head_ref": "Feature/Bad_Name"},
+        {"head_ref": "release/../main"},
+        {"head_ref": "wip"},
+    ],
+)
+def test_update_refuses_unsafe_head_branches_and_sends_no_put(attrs):
+    f = fake(heads=[Q])
+    for k, v in attrs.items():
+        setattr(f, k, v)
+    writes, run = run_update(f)
+    with pytest.raises(update_pr.prdiff.Refuse):
+        update_pr.update(N, OWNER, REPO, run=run)
+    assert writes == []
+
+
+def test_update_normal_feature_branch_sends_exactly_one_put():
+    writes, run = run_update(fake(heads=[Q]))
+    update_pr.update(N, OWNER, REPO, run=run)
+    assert len(writes) == 1
+
+
+@pytest.mark.parametrize("bad", ["a b.py", "a\rb.py", "a\nb.py", "a\tb.py", "a\x00b", "a\x7fb"])
+def test_names_with_space_or_control_characters_are_refused(bad):
+    for key in ("filename", "previous_filename"):
+        entry = {"filename": "ok.py", "status": "renamed", "sha": "s", "previous_filename": "old.py"}
+        entry[key] = bad
+        with pytest.raises(prdiff.Refuse):
+            prdiff.fingerprint_lines([entry])
+
+
+def test_unusual_base_branch_name_does_not_crash_pin_and_blocks_carry_over():
+    f = fake(heads=[M1])
+    f.base_ref = "weird branch"
+    head, tip, _ = prdiff.pin(f, OWNER, REPO, N)
+    assert head == M1 and tip is None
+    assert not any("branches/" in c for c in f.calls)
+    ok, why = p.make_carry(f, OWNER, REPO, N, head, tip)(Q, FP)
+    assert not ok and "base branch" in why
+
+
+def test_update_main_exits_cleanly_on_json_and_value_errors(monkeypatch, capsys):
+    def boom(*a, **k):
+        raise json.JSONDecodeError("bad", "x", 0)
+
+    monkeypatch.setattr(update_pr.prdiff, "repo_slug", lambda: (OWNER, REPO))
+    monkeypatch.setattr(update_pr, "update", boom)
+    assert update_pr.main(["update_pr.py", "9"]) == 1
+    assert "error:" in capsys.readouterr().err
+    monkeypatch.setattr(update_pr, "update", lambda *a, **k: (_ for _ in ()).throw(ValueError("x")))
+    assert update_pr.main(["update_pr.py", "9"]) == 1
