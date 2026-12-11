@@ -1,0 +1,436 @@
+import errno
+import json
+import socket
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from scripts import doctor as d
+
+GIB = 2**30
+ARM = d.PlatformInfo("Darwin", "arm64", False, True, 32 * GIB)
+
+
+def info_ok(mem=24 * GIB, arch="aarch64", **extra):
+    data = {
+        "MemTotal": mem,
+        "Architecture": arch,
+        "ServerVersion": "29.10.1",
+        "ClientInfo": {"Context": "desktop-linux"},
+        **extra,
+    }
+    return d.DockerInfo(True, data=data)
+
+
+def runner_for(rc=0, out="", err="", exc=None):
+    def run(argv, timeout):
+        if exc:
+            raise exc
+        return rc, out, err
+
+    return run
+
+
+def which_ok(_):
+    return "/usr/bin/docker"
+
+
+# ---- docker info classification
+
+
+def test_cli_missing_via_which():
+    i = d.read_docker_info(runner_for(), which=lambda _: None)
+    assert i.kind == "cli-missing"
+    assert d.check_docker_cli(i).status == d.FAIL
+    assert d.check_docker_daemon(i).status == d.FAIL
+
+
+def test_cli_missing_via_filenotfound():
+    assert d.read_docker_info(runner_for(exc=FileNotFoundError()), which_ok).kind == "cli-missing"
+
+
+def test_daemon_unreachable():
+    err = "failed to connect to the docker API at unix:///x.sock: no such file or directory"
+    i = d.read_docker_info(runner_for(1, '{"MemTotal":0}', err), which_ok)
+    assert i.kind == "unreachable" and "no such file" in i.detail
+    assert d.check_docker_daemon(i).status == d.FAIL
+    assert d.check_docker_cli(i).status == d.PASS
+
+
+def test_permission_denied_distinct():
+    err = "permission denied while trying to connect to the docker API at unix:///x.sock"
+    i = d.read_docker_info(runner_for(1, "", err), which_ok)
+    assert i.kind == "permission-denied"
+    assert "permission denied" in d.check_docker_daemon(i).message
+
+
+def test_timeout():
+    i = d.read_docker_info(runner_for(exc=subprocess.TimeoutExpired("docker", 15)), which_ok)
+    assert i.kind == "timeout" and d.check_docker_daemon(i).status == d.FAIL
+
+
+def test_bad_output():
+    assert d.read_docker_info(runner_for(0, "not json"), which_ok).kind == "bad-output"
+    assert d.read_docker_info(runner_for(0, "[1]"), which_ok).kind == "bad-output"
+
+
+def test_server_errors_mean_unreachable():
+    i = d.read_docker_info(runner_for(0, json.dumps({"ServerErrors": ["boom"], "MemTotal": 0})), which_ok)
+    assert i.kind == "unreachable" and "boom" in i.detail
+
+
+def test_daemon_ok():
+    i = d.read_docker_info(runner_for(0, json.dumps(info_ok().data)), which_ok)
+    r = d.check_docker_daemon(i)
+    assert i.ok and r.status == d.PASS and "29.10.1" in r.message and "desktop-linux" in r.message
+
+
+def test_failed_info_never_read_as_memtotal_zero():
+    failed = d.read_docker_info(runner_for(1, '{"MemTotal":0,"Architecture":""}', "cannot connect"), which_ok)
+    r = d.check_ram(ARM, failed)
+    assert r.status == d.FAIL and "unavailable" in r.message
+    assert "0.0" not in r.message
+
+
+# ---- compose
+
+
+@pytest.mark.parametrize(
+    ("rc", "out", "status"),
+    [
+        (0, "v5.8.1\n", d.PASS),
+        (0, "2.0.0", d.PASS),
+        (0, "1.29.2", d.FAIL),
+        (1, "", d.FAIL),
+        (0, "", d.FAIL),
+        (0, "dev", d.WARN),
+    ],
+)
+def test_compose(rc, out, status):
+    assert d.check_compose(runner_for(rc, out, "unknown command"), info_ok()).status == status
+
+
+def test_compose_runner_errors_and_no_docker():
+    assert d.check_compose(runner_for(exc=FileNotFoundError()), info_ok()).status == d.FAIL
+    assert d.check_compose(runner_for(), d.DockerInfo(False, "unreachable")).status == d.FAIL
+
+
+# ---- RAM thresholds (boundaries)
+
+
+@pytest.mark.parametrize(
+    ("gib", "status"),
+    [
+        (11.99, d.FAIL),
+        (12, d.WARN),
+        (21.99, d.WARN),
+        (22, d.PASS),
+        (23.4, d.PASS),
+        (26, d.PASS),
+        (26.01, d.WARN),
+        (64, d.WARN),
+    ],
+)
+def test_ram_boundaries(gib, status):
+    assert d.check_ram(ARM, info_ok(mem=int(gib * GIB))).status == status
+
+
+def test_ram_thresholds_are_constants():
+    assert (d.RAM_FAIL_BELOW_GIB, d.RAM_PASS_MIN_GIB, d.RAM_PASS_MAX_GIB) == (12, 22, 26)
+
+
+@pytest.mark.parametrize("bad", [0, -1, None, "24", True])
+def test_ram_invalid_memtotal_fails(bad):
+    assert d.check_ram(ARM, info_ok(mem=bad)).status == d.FAIL
+
+
+def test_host_ram_warns_when_small():
+    small = d.PlatformInfo("Darwin", "arm64", False, True, 16 * GIB)
+    assert d.check_ram(small, info_ok()).status == d.WARN
+    assert d.check_ram(d.PlatformInfo("Darwin", "arm64", False, True, 31 * GIB), info_ok()).status == d.PASS
+    assert d.check_ram(d.PlatformInfo("Darwin", "arm64", False, True, None), info_ok()).status == d.PASS
+
+
+# ---- arch
+
+
+@pytest.mark.parametrize(
+    ("raw", "norm"), [("aarch64", "arm64"), ("arm64", "arm64"), ("AMD64", "x86_64"), ("x86_64", "x86_64"), ("", "")]
+)
+def test_normalize_arch(raw, norm):
+    assert d.normalize_arch(raw) == norm
+
+
+def test_arch_pass_aarch64_daemon():
+    assert d.check_arch(ARM, info_ok(arch="aarch64")).status == d.PASS
+
+
+def test_arch_x86_daemon_on_arm_host_fails():
+    r = d.check_arch(ARM, info_ok(arch="x86_64"))
+    assert r.status == d.FAIL and "x86_64" in r.message
+
+
+def test_arch_translated_python_fails():
+    assert d.check_arch(d.PlatformInfo("Darwin", "x86_64", True, True), info_ok()).status == d.FAIL
+    assert d.check_arch(d.PlatformInfo("Darwin", "x86_64", False, True), info_ok()).status == d.FAIL
+
+
+def test_arch_unknown_daemon_on_arm_fails():
+    assert d.check_arch(ARM, d.DockerInfo(False, "unreachable")).status == d.FAIL
+
+
+def test_arch_non_arm_host_only_warns():
+    assert d.check_arch(d.PlatformInfo("Linux", "x86_64"), info_ok(arch="x86_64")).status == d.WARN
+    assert d.check_arch(d.PlatformInfo("Linux", "x86_64"), d.DockerInfo(False, "cli-missing")).status == d.WARN
+
+
+def test_arch_hw_unknown_falls_back_to_machine():
+    assert d.check_arch(d.PlatformInfo("Linux", "aarch64"), info_ok()).status == d.PASS
+
+
+def test_gather_platform_darwin(monkeypatch):
+    monkeypatch.setattr(d.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(d.platform, "machine", lambda: "arm64")
+    answers = {"sysctl.proc_translated": "0\n", "hw.optional.arm64": "1\n", "hw.memsize": "34359738368\n"}
+    p = d.gather_platform(lambda argv, t: (0, answers[argv[-1]], ""))
+    assert p == d.PlatformInfo("Darwin", "arm64", False, True, 34359738368)
+
+
+def test_gather_platform_translated_and_missing_keys(monkeypatch):
+    monkeypatch.setattr(d.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(d.platform, "machine", lambda: "x86_64")
+
+    def run(argv, t):
+        return (0, "1\n", "") if argv[-1] != "hw.memsize" else (1, "", "unknown oid")
+
+    p = d.gather_platform(run)
+    assert p.translated and p.hw_arm64 is True and p.mem_bytes is None
+
+
+def test_gather_platform_non_darwin(monkeypatch):
+    monkeypatch.setattr(d.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(d.platform, "machine", lambda: "x86_64")
+    assert d.gather_platform(runner_for(exc=AssertionError)) == d.PlatformInfo("Linux", "x86_64")
+
+
+# ---- ports
+
+
+class FakeSocket:
+    def __init__(self, log, busy, fam):
+        self.log, self.busy, self.fam = log, busy, fam
+
+    def bind(self, addr):
+        self.log.append((self.fam, addr))
+        err = self.busy.get((self.fam, addr[1]))
+        if err:
+            raise OSError(err, "boom")
+
+    def close(self):
+        self.log.append(("closed", self.fam))
+
+    def setsockopt(self, *a):  # must never be called
+        raise AssertionError("SO_REUSEADDR (or any setsockopt) must not be used")
+
+
+def factory(busy=None, log=None):
+    log = log if log is not None else []
+    return lambda fam, typ: FakeSocket(log, busy or {}, fam)
+
+
+V4, V6 = socket.AF_INET, socket.AF_INET6
+NO_RUN = runner_for(1, "", "")
+
+
+def test_probe_binds_both_families_without_reuseaddr():
+    log = []
+    assert d.probe_port(9333, factory(log=log), True) == "free"
+    assert (V4, ("0.0.0.0", 9333)) in log and (V6, ("::", 9333)) in log
+    assert log.count(("closed", V4)) == 1 and log.count(("closed", V6)) == 1
+
+
+def test_probe_busy_on_either_family():
+    assert d.probe_port(1, factory({(V4, 1): errno.EADDRINUSE}), True) == "busy"
+    assert d.probe_port(1, factory({(V6, 1): errno.EADDRINUSE}), True) == "busy"
+    assert d.probe_port(1, factory({(V6, 1): errno.EADDRINUSE}), False) == "free"  # v6 disabled: not probed
+
+
+def test_probe_ipv6_unsupported_is_skipped():
+    for e in (errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL):
+        assert d.probe_port(1, factory({(V6, 1): e}), True) == "free"
+
+
+def test_probe_eacces_and_other_errors_unknown():
+    assert d.probe_port(80, factory({(V4, 80): errno.EACCES}), True) == "unknown"
+    assert d.probe_port(80, factory({(V4, 80): errno.EIO}), True) == "unknown"
+    assert d.probe_port(80, factory({(V6, 80): errno.EAFNOSUPPORT}), True) == "free"
+    assert d.probe_port(80, factory({(V4, 80): errno.EAFNOSUPPORT}), True) == "unknown"
+
+
+PORTS = {"a": 1001, "b": 1002}
+
+
+def test_check_ports_pass():
+    r = d.check_ports(PORTS, "core", factory(), NO_RUN, True)
+    assert r.status == d.PASS and "2 ports" in r.message
+
+
+def test_check_ports_fail_names_owner():
+    lsof = "COMMAND PID USER\ncom.docke 123 me\n"
+    r = d.check_ports(PORTS, "core", factory({(V4, 1002): errno.EADDRINUSE}), runner_for(0, lsof), True)
+    assert r.status == d.FAIL and "b:1002" in r.message and "com.docke (pid 123)" in r.message and r.fix
+
+
+def test_check_ports_busy_without_lsof():
+    r = d.check_ports(PORTS, "core", factory({(V4, 1001): errno.EADDRINUSE}), runner_for(exc=FileNotFoundError()), True)
+    assert r.status == d.FAIL and "a:1001" in r.message
+
+
+def test_check_ports_own_stack_is_pass():
+    r = d.check_ports(PORTS, "core", factory({(V4, 1001): errno.EADDRINUSE}), NO_RUN, True, stack_up=True)
+    assert r.status == d.PASS and "running" in r.message
+
+
+def test_check_ports_unknown_warns():
+    r = d.check_ports(PORTS, "core", factory({(V4, 1001): errno.EACCES}), NO_RUN, True)
+    assert r.status == d.WARN
+
+
+def test_stack_running():
+    assert d.stack_running(runner_for(0, "abc\n"), info_ok())
+    assert not d.stack_running(runner_for(0, "\n"), info_ok())
+    assert not d.stack_running(runner_for(1, "abc"), info_ok())
+    assert not d.stack_running(runner_for(exc=FileNotFoundError()), info_ok())
+    assert not d.stack_running(runner_for(0, "abc"), d.DockerInfo(False, "unreachable"))
+
+
+def test_port_owner_edge_cases():
+    assert d.port_owner(1, runner_for(0, "")) == ""
+    assert d.port_owner(1, runner_for(exc=subprocess.TimeoutExpired("lsof", 5))) == ""
+
+
+# ---- ports data file
+
+
+def write_ports(tmp_path, text):
+    p = tmp_path / "ports.toml"
+    p.write_text(text)
+    return p
+
+
+def test_load_ports(tmp_path):
+    p = write_ports(tmp_path, "[profiles.core]\nx = 1234\n[profiles.more]\ny = 99\n")
+    assert d.load_ports(p, "core") == {"x": 1234}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[profiles.core]\nx = 0\n",
+        "[profiles.core]\nx = 70000\n",
+        '[profiles.core]\nx = "80"\n',
+        "[profiles.core]\nx = true\n",
+        "not = [toml",
+    ],
+)
+def test_load_ports_invalid(tmp_path, text):
+    with pytest.raises(d.UsageError):
+        d.load_ports(write_ports(tmp_path, text), "core")
+
+
+def test_load_ports_unknown_profile_and_missing_file(tmp_path):
+    with pytest.raises(d.UsageError, match="unknown profile"):
+        d.load_ports(write_ports(tmp_path, "[profiles.core]\nx = 1\n"), "nope")
+    with pytest.raises(d.UsageError, match="cannot read"):
+        d.load_ports(tmp_path / "missing.toml", "core")
+
+
+def test_shipped_core_profile_is_valid_and_unique():
+    ports = d.load_ports(d.DEFAULT_PORTS_FILE, "core")
+    assert ports and len(set(ports.values())) == len(ports)
+    assert not {5000, 7000} & set(ports.values())
+
+
+def test_check_logic_has_no_hardcoded_core_ports():
+    src = Path(d.__file__).read_text()
+    for port in ("9333", "8181", "8090", "5432"):
+        assert port not in src
+
+
+# ---- output, exit codes, main
+
+
+def R(status):
+    return d.Result("x", status, "m", "fix it")
+
+
+def test_exit_codes():
+    assert d.exit_code([R(d.PASS), R(d.WARN)], False) == 0
+    assert d.exit_code([R(d.PASS), R(d.FAIL)], False) == 1
+    assert d.exit_code([R(d.PASS), R(d.WARN)], True) == 1
+    assert d.exit_code([R(d.PASS)], True) == 0
+    assert d.exit_code([R(d.WARN), R(d.FAIL)], True) == 1
+
+
+def test_render_text_lines_and_hints():
+    out = d.render_text([R(d.PASS), R(d.WARN), R(d.FAIL)], color=False)
+    lines = out.splitlines()
+    assert lines[0] == "[PASS] m" and lines[1] == "[WARN] m" and lines[2].strip() == "fix: fix it"
+    assert lines[3] == "[FAIL] m" and lines[4].strip() == "fix: fix it"
+    assert lines[-1] == "doctor: 1 passed, 1 warning, 1 failed"
+    assert "fix" not in lines[0]
+    assert "\033[" in d.render_text([R(d.FAIL)], color=True)
+    assert "2 warnings" in d.render_text([R(d.WARN), R(d.WARN)], False)
+
+
+def test_render_json():
+    data = json.loads(d.render_json([R(d.PASS), R(d.FAIL)]))
+    assert data["summary"] == {"pass": 1, "warn": 0, "fail": 1}
+    assert data["checks"][0] == {"id": "x", "status": "PASS", "message": "m", "fix": "fix it"}
+
+
+def test_run_checks_all_healthy():
+    def run(argv, t):
+        if argv[:2] == ["docker", "info"]:
+            return 0, json.dumps(info_ok().data), ""
+        if argv[:2] == ["docker", "compose"]:
+            return 0, "5.8.1\n", ""
+        return 0, "", ""
+
+    res = d.run_checks(run, factory(), ARM, PORTS, "core", which=which_ok, has_ipv6=True)
+    assert [r.id for r in res] == ["docker_cli", "docker_daemon", "docker_compose", "arch", "ram", "ports"]
+    assert all(r.status == d.PASS for r in res)
+
+
+def test_run_checks_docker_down_gives_failures():
+    res = d.run_checks(runner_for(1, "", "Cannot connect"), factory(), ARM, PORTS, "core", which=which_ok)
+    status = {r.id: r.status for r in res}
+    assert status["docker_daemon"] == d.FAIL and status["ram"] == d.FAIL and status["arch"] == d.FAIL
+
+
+def test_main_usage_errors(tmp_path, capsys):
+    with pytest.raises(SystemExit) as e:
+        d.main(["--bogus"])
+    assert e.value.code == 2
+    assert d.main(["--profile", "nope"]) == 2
+    assert d.main(["--ports-file", str(tmp_path / "missing.toml")]) == 2
+    assert "doctor: error" in capsys.readouterr().err
+
+
+def test_main_internal_error_is_2(monkeypatch, capsys):
+    def boom(*a, **k):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(d, "gather_platform", boom)
+    assert d.main([]) == 2
+    assert "internal error" in capsys.readouterr().err
+
+
+def test_main_json_and_strict(monkeypatch, capsys):
+    monkeypatch.setattr(d, "gather_platform", lambda r: ARM)
+    monkeypatch.setattr(d, "run_checks", lambda *a, **k: [R(d.WARN)])
+    assert d.main(["--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["summary"]["warn"] == 1
+    assert d.main(["--strict"]) == 1
+    assert "[WARN]" in capsys.readouterr().out
