@@ -9,8 +9,8 @@
 ## Context
 M1 is one path: generated `orders` files land in object storage, Spark loads bronze, dbt builds silver and gold, Dagster
 orchestrates, and Trino and DuckDB read the same Iceberg tables through Polaris. The research note gives pins and configs; this ADR
-fixes the choices the platform-engineer (P1, P2) and data-engineer (D1-D4) build against. Values marked *proven by P1* are
-unverified until first boot, and a failed proof reopens this ADR.
+fixes the choices the platform-engineer (P1, P2) and data-engineer (D1-D4) build against. Items listed in section 9 are unverified
+until first boot (P1 proves them), and a failed proof reopens this ADR.
 
 ## Decision
 
@@ -25,12 +25,19 @@ Iceberg runtime 1.12.0 (`iceberg-spark-runtime-4.1_2.13` + `iceberg-aws-bundle`)
 - **SeaweedFS**: one container running `weed server` (master, volume, filer, S3). Compose network alias **`seaweedfs-s3`** is the
   only S3 endpoint name used anywhere (`http://seaweedfs-s3:8333`); the research note's `seaweedfs:8333` spellings are superseded.
   Path-style access everywhere.
-- **Postgres**: one instance shared by Polaris (database `polaris`, schema `polaris_schema` created by an init script) and Dagster
-  (database `dagster`).
+- **Postgres**: one instance shared by Polaris and Dagster. An init script creates two dedicated roles, `polaris` and `dagster`
+  (the superuser `postgres` is used only by that script), the databases `polaris` and `dagster` owned by them, and the schema
+  `polaris_schema` with `USAGE` and `CREATE` granted to `polaris` (a documented Polaris requirement, not an open question).
 - **Polaris**: `relational-jdbc` metastore on that Postgres. Bootstrap is an idempotent one-shot job (`polaris-admin-tool`) that
-  runs on every `make up`, followed by a one-shot catalog-init job. Neither job needs a health check or a host port.
+  runs on every `make up`, followed by a one-shot **catalog-init** job (a small curl/jq image calling the Polaris management and catalog
+  APIs: creates the catalog, the pipeline principal and its grants, the namespaces; **idempotent**, safe to re-run). Neither job needs a
+  health check or a host port, but both are `core` services with a `mem_limit` and **count toward the `core` budget** (section 8),
+  because `scripts/budget.py` sums every rendered service. The admin tool is a JVM, so it also sets `-Xmx` at most 70% of its limit.
 - **Trino**: single node, Iceberg connector with the REST catalog, catalog name **`lakehouse`**.
-- **Spark**: one container in `local[*]` mode, started idle and driven with `spark-submit` by Dagster (no master/worker).
+- **Spark**: one long-running container running a **Spark Connect** server (`local[*]`, no master/worker), listening on an
+  **internal-only** port (15002, not published to the host, not in `ports.toml`). Dagster's code-location image holds only the thin
+  Spark Connect client (`pyspark-client`) and sends the bronze job to it, so the Spark driver and all Iceberg work stay inside the
+  Spark container's memory limit. **The Docker socket is not mounted into any container** (no `docker exec` from Dagster).
 - **Dagster**: webserver plus daemon sharing one code-location image that also contains dbt and the DuckDB client. **There is no
   separate dbt runner container** (see section 8).
 
@@ -53,14 +60,26 @@ Iceberg runtime 1.12.0 (`iceberg-spark-runtime-4.1_2.13` + `iceberg-aws-bundle`)
   identity until M3 (Keycloak).
 - Secrets are generated into a git-ignored `.env` (mode 0600, never overwritten) from `.env.example`. Secret **names** are defined
   only in `.env.example` and reach containers only through Compose variable interpolation, never hard-coded in images, configs or
-  scripts, so M6 can swap the supply mechanism: `POSTGRES_PASSWORD`, `POLARIS_ROOT_CLIENT_ID`, `POLARIS_ROOT_CLIENT_SECRET`,
-  `POLARIS_PIPELINE_CLIENT_ID`, `POLARIS_PIPELINE_CLIENT_SECRET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`. All ports bind `127.0.0.1`
-  (ADR-0002 s5).
+  scripts, so M6 can swap the supply mechanism. The **names** are the contract and the **values** exist only in `.env`:
+  `POSTGRES_PASSWORD` (init script only), `POLARIS_DB_PASSWORD`, `DAGSTER_DB_PASSWORD`, `POLARIS_ROOT_CLIENT_ID`,
+  `POLARIS_ROOT_CLIENT_SECRET`, `POLARIS_PIPELINE_CLIENT_ID`, `POLARIS_PIPELINE_CLIENT_SECRET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`.
+  Two places need a secret **inside a file** and must render it at container start from these variables into a tmpfs (never
+  committed, never baked into an image): SeaweedFS's `s3.json` identities file (entrypoint renders it from `S3_*`), and Polaris's own
+  S3 access (passed as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` environment variables mapped from `S3_*`). All ports bind
+  `127.0.0.1` (ADR-0002 s5).
+- **Pipeline principal:** catalog-init creates it with the root credentials, grants its catalog role `CATALOG_MANAGE_CONTENT` on
+  `lakehouse`, and sets its credentials to `POLARIS_PIPELINE_CLIENT_ID/SECRET`. Polaris's spec says a reset client id must have been
+  generated by the service, so whether a supplied pair is accepted is a P1 proof item (section 9). If it is rejected, this ADR is
+  amended: catalog-init writes the Polaris-generated pair to a Compose `secrets:` file that consumers read, and the `.env` names
+  `POLARIS_PIPELINE_*` are dropped.
 
 ### 5. Spark
-`local[*]` in one container, Iceberg REST catalog `lakehouse` via OAuth2 client credentials (pipeline principal), `S3FileIO` with
-the static S3 key. Driver memory 2g inside a 3 GiB `mem_limit`. Spark owns only the **landing to `bronze.orders`** append (adds
-`_ingested_at` and `_source_file`); silver and gold are dbt, not Spark.
+Spark Connect server in one container (`local[*]`), Iceberg REST catalog `lakehouse` configured **on the server** via OAuth2 client
+credentials (pipeline principal), `S3FileIO` with the static S3 key. Driver memory 2g inside a 3 GiB `mem_limit`. The Iceberg
+runtime and AWS bundle JARs are **baked into the image** (no download at start). Spark owns only the **landing to `bronze.orders`**
+append (adds `_ingested_at` and `_source_file`); silver and gold are dbt, not Spark. Fallback if Spark Connect misbehaves with the
+Iceberg catalog: run the bronze job as a one-shot `spark-submit` container started by Compose (not by Dagster), recorded as an
+amendment here.
 
 ### 6. dbt adapter and orchestration
 - **dbt-trino.** dbt-spark would need a Thrift Server (an always-on extra JVM, +1-2 GiB) and would make dbt a different engine from the
@@ -70,31 +89,39 @@ the static S3 key. Driver memory 2g inside a 3 GiB `mem_limit`. Spark owns only 
   end. Dagster uses the shared Postgres for run storage.
 
 ### 7. DuckDB read path
-`iceberg` and `httpfs` extensions, REST `ATTACH` against Polaris with the pipeline principal and an S3 secret with
+DuckDB runs **inside the Dagster code-location container** (the M1 parity check is a Dagster asset there), so it takes its secrets
+through the same Compose variables as everything else; the `iceberg` and `httpfs` extensions are **pre-installed in the image**.
+Host-side DuckDB (S3 endpoint `127.0.0.1:8333`) is a developer convenience that reads values from the developer's `.env`; it is not
+part of M1 acceptance. REST `ATTACH` against Polaris with the pipeline principal and an S3 secret with
 `URL_STYLE 'path'`. Fallback (documented, used only if attach fails): `iceberg_scan` on the table's current metadata JSON, then
 PyIceberg. Whichever path the parity check uses is named in its output.
 
-### 8. Departures from ADR-0002 (profile budgets and ports are unchanged)
+### 8. Departures from ADR-0002 (profile budgets are unchanged; two host ports become unused)
 | ADR-0002 says | This ADR | Effect |
 |---|---|---|
 | SeaweedFS "master, volume, filer, S3" | one `weed server` container | fewer limits to sum; the four host ports stay as in `ports.toml` |
 | `etl` includes a dbt runner | dbt lives in the Dagster code-location image | no separate container, no port (already exempt) |
 | `ports.toml` has `spark-master-ui` 8091 | no Spark master in `local[*]` | port 8091 stays reserved and unused; P2 removes the entry if nothing uses it |
-| Spark 4040 UI, history 18080 | UI only while a job runs; history server not deployed in M1 | 18080 reserved, unused |
-Proposed limits (GiB, estimates from the research note): SeaweedFS 1.0, Postgres 0.5, Polaris 1.0 (`-Xmx700m`), Trino 3.0 (`-Xmx2g`),
-`core` = 5.5 of 6; Spark 3.0, Dagster webserver 1.0, Dagster daemon + code location 1.5, `etl` = 5.5 of 7; `core+etl` = 11.0 of 13.
+| Spark 4040 UI, history 18080 | UI is served by the Connect server (4040); history server not deployed in M1 | 18080 reserved, unused |
+| Spark one-shot driven by Dagster | Spark Connect server, always running | Spark's 3.0 GiB is resident, not on demand; no Docker socket anywhere |
+Proposed limits (GiB, estimates, counting every rendered service because `scripts/budget.py` sums them all): SeaweedFS 1.0,
+Postgres 0.5, Polaris 1.0 (`-Xmx700m`), Trino **2.5** (`-Xmx1700m`, reduced from the research note's 3.0 to make room), Polaris
+bootstrap job 0.5 (`-Xmx320m`), catalog-init 0.0625: `core` = 5.5625 of 6. Spark 3.0, Dagster webserver 1.0, Dagster daemon +
+code location 1.5: `etl` = 5.5 of 7. `core+etl` = 11.06 of 13. Trino at 2.5 is the figure most at risk from the 1M-row scale knob:
+if it needs more, the resize PR states its "RAM impact" and takes the room from the `etl` slack (1.5).
 Postgres at 0.5 serves two consumers and may be tight: it is measured at the M1 demo, and the first resize is a P1 PR stating its
 "RAM impact".
 
 ### 9. Proof order for P1 (the design depends on it)
-1. Polaris bootstrap plus creating catalog `lakehouse` against SeaweedFS (`stsUnavailable`, no `roleArn`).
+1. Polaris bootstrap plus creating catalog `lakehouse` against SeaweedFS (`stsUnavailable`, no `roleArn`), the pipeline principal with
+   its supplied credentials (section 4), and the namespaces.
 2. Trino `CREATE SCHEMA` and `CREATE TABLE AS` through Polaris.
-3. Spark write to `bronze`.
-4. DuckDB attach and read.
+3. Spark Connect write to `bronze`.
+4. DuckDB attach and read (from the code-location container).
 A failure at 1 or 4 reopens this ADR (fallbacks: a minimal MinIO-compatible STS path or direct metadata reads, decided then).
 Unverified items P1 must confirm and record in its PR: the `weed server` S3 identity flag, the admin-tool datasource property names,
-health-check binaries in the Polaris and Trino images, Polaris database user grants (USAGE and CREATE on `polaris_schema`), and
-whether Iceberg 1.12 clients and Polaris 1.9.1 agree on the default table format version.
+health-check binaries in the Polaris and Trino images, that Spark Connect works with the Iceberg REST catalog, and whether
+Iceberg 1.12 clients and Polaris 1.9.1 agree on the default table format version.
 
 ## Alternatives considered
 - **dbt-spark with a Thrift Server**: runs transforms on the same engine as bronze, but adds a JVM and breaks Trino/DuckDB parity.
