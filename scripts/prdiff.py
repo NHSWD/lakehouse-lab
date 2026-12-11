@@ -21,7 +21,7 @@ SHA_RE = re.compile(SHA)
 BAD_NAME_CHARS = re.compile(r"[\x00-\x20\x7f]")  # spaces and control characters make fingerprint lines ambiguous
 BASE_REF_RE = re.compile(REF)
 READ_RE = re.compile(
-    rf"repos/{SEG}/{SEG}(?:/(?:pulls/[0-9]+|pulls/[0-9]+/files(?:\?per_page=[0-9]{{1,3}}&page=[0-9]{{1,2}})?"
+    rf"repos/{SEG}/{SEG}(?:/(?:pulls\?state=open&per_page=100|pulls/[0-9]+|pulls/[0-9]+/files(?:\?per_page=[0-9]{{1,3}}&page=[0-9]{{1,2}})?"
     rf"|commits/{SHA}|compare/{SHA}\.\.\.{SHA}|branches/{REF}))?"
 )
 
