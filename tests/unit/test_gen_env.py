@@ -18,9 +18,12 @@ NAMES = [
 ]
 
 
+NON_SECRET = {"S3_ENDPOINT": "http://seaweedfs-s3:8333", "S3_REGION": "us-east-1"}
+
+
 def test_example_names_are_the_adr_0003_contract():
     names = re.findall(r"^([A-Z][A-Z0-9_]*)=", (ROOT / ".env.example").read_text(), re.M)
-    assert names == NAMES
+    assert names == NAMES + list(NON_SECRET)  # the nine ADR s4 secrets, then the two non-secret client settings
 
 
 def test_creates_0600_with_values_and_never_overwrites(tmp_path, capsys):
@@ -28,8 +31,10 @@ def test_creates_0600_with_values_and_never_overwrites(tmp_path, capsys):
     assert gen_env.main(["--example", str(ROOT / ".env.example"), "--env", str(env)]) == 0
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
     values = dict(line.split("=", 1) for line in env.read_text().splitlines() if "=" in line and line[0] != "#")
-    assert list(values) == NAMES and all(len(v) >= 20 for v in values.values())
-    assert len(set(values.values())) == len(NAMES)
+    assert list(values) == NAMES + list(NON_SECRET)
+    assert {k: values[k] for k in NON_SECRET} == NON_SECRET
+    secrets_ = [values[n] for n in NAMES]
+    assert all(len(v) >= 20 for v in secrets_) and len(set(secrets_)) == len(NAMES)
     before = env.read_text()
     assert gen_env.main(["--example", str(ROOT / ".env.example"), "--env", str(env)]) == 0
     assert env.read_text() == before

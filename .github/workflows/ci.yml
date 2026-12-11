@@ -47,9 +47,7 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run pytest -q
+      - run: make check  # same entry point as a fresh local checkout (no .env present)
 
   budget-smoke:
     runs-on: ubuntu-latest
@@ -84,6 +82,7 @@ jobs:
               - 'scripts/gen_env.py'
               - '.env.example'
               - 'Makefile'
+              - '.github/workflows/ci.yml'
       - name: Generate .env and boot core (budget guard, health checks)
         if: steps.changes.outputs.deploy == 'true'
         run: make up

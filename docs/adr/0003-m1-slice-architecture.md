@@ -49,6 +49,11 @@ Iceberg runtime 1.12.0 (`iceberg-spark-runtime-4.1_2.13` + `iceberg-aws-bundle`)
 - Namespaces **`bronze`**, **`silver`**, **`gold`**. Tables: `bronze.orders`, `silver.orders`, `gold.daily_revenue`,
   `gold.orders_by_status` (the M1 minimum; names can grow in M2 but are not renamed).
 - dbt `database` = `lakehouse`; a `generate_schema_name` override makes dbt use `silver` and `gold` as-is (no prefixing).
+- **Amendment (P1, authorised by the Staff Engineer):** catalog-init sets the catalog property
+  `polaris.config.drop-with-purge.enabled=true`. Trino's Iceberg `DROP TABLE` always requests a purge and dbt-trino drops tables,
+  and Polaris refuses both by default. Risk: the shared pipeline principal can permanently delete table data under the
+  allowed location `s3://warehouse/` (not `landing`). Accepted for M1: the data is regenerable from the seeded generator and the
+  stack is localhost-only. Revisit in M3 with per-persona grants.
 
 ### 4. Credentials and clients
 - No STS and no vended credentials in M1. Every client (Polaris itself, Trino, Spark, DuckDB, dbt through Trino) uses **static

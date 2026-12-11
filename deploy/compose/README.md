@@ -26,3 +26,9 @@ Design: `docs/adr/0003-m1-slice-architecture.md`; budgets: ADR-0002 and `deploy/
   `warehouse`, catalog `lakehouse`, principal `pipeline`, namespaces `bronze`/`silver`/`gold`; all idempotent) -> trino.
 - Clients inside Compose use `http://seaweedfs-s3:8333` (path style, static key); on the host `http://127.0.0.1:8333`.
   Curl's `--aws-sigv4` mis-signs keys containing a raw `=` (Hive `dt=...`): percent-encode it as `%3D` when testing by hand.
+
+## Warning: do not regenerate `.env` over existing volumes
+Postgres roles and the SeaweedFS identity are created from the `.env` values at first start; Polaris keeps its realm and
+principals in Postgres. If you delete `.env` and regenerate it while the data volumes exist, the new secrets no longer match
+and Postgres, Polaris and S3 access break. Reset together: `docker compose -f deploy/compose/docker-compose.yml --profile '*' down -v`,
+then `rm .env`, then `make up`. `make env` never overwrites, so this only happens if you delete `.env` yourself.

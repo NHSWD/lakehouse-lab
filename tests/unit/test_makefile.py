@@ -96,3 +96,32 @@ def test_up_unknown_profile_is_usage_error_and_does_not_start_anything():
     r = make("up", "PROFILES=nope")
     assert r.returncode == 2
     assert "unknown profile" in r.stderr
+
+
+def _root_env_state():
+    env = ROOT / ".env"
+    return env.read_bytes() if env.exists() else None
+
+
+@pytest.mark.parametrize("target", [["up", "PROFILES=nope"], ["up", "PROFILES=etl; echo x"], ["test", "-n"]])
+def test_failed_or_unrelated_targets_never_create_env(target):
+    before = _root_env_state()
+    make(*target)
+    assert _root_env_state() == before
+
+
+def test_compose_env_files_is_scoped_to_compose_recipes():
+    """Regression: a global export leaked into `make test` and broke a fresh checkout (no .env)."""
+    r = make("-n", "test")
+    assert "COMPOSE_ENV_FILES" not in r.stdout
+    r = make("-n", "up", "PROFILES=etl")
+    assert "COMPOSE_ENV_FILES" in r.stdout
+
+
+def test_up_generates_env_at_the_overridden_path_only(tmp_path):
+    env = tmp_path / ".env"
+    before = _root_env_state()
+    r = make("up", "PROFILES=core", f"ENV_FILE={env}", "COMPOSE_FILE_ABS=/nonexistent/docker-compose.yml")
+    assert r.returncode != 0  # guard refuses the missing compose file; docker is never reached
+    assert env.exists() and oct(env.stat().st_mode & 0o777) == "0o600"
+    assert _root_env_state() == before
