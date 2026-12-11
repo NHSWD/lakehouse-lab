@@ -51,7 +51,7 @@ includes `core`. Examples: `core+etl` = 13 (the M1 and M2 demos), `core+etl+gove
 wording: those three live in `etl`, so the M1 demo runs `core+etl`. The M1 scope itself is unchanged.
 
 Rules for membership: a service lives in exactly one profile; a profile may depend on `core` but never on another optional
-profile (shared needs go into `core`); every service in a profile appears in `deploy/ports.toml` under that profile.
+profile (shared needs go into `core`); every service that publishes a host port appears in `deploy/ports.toml` under its profile (services without a host port, such as the RAG service, the dbt runner and the Dagster daemon, are exempt).
 
 ### 3. Specific constraints
 - **Every container sets `mem_limit`**, and JVM services set `-Xmx` to at most 70% of it, so the budget is real and OOM kills hit the

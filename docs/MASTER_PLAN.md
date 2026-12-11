@@ -79,7 +79,7 @@ Agent definitions live in `.claude/agents/`. Each file has frontmatter (name, de
 
 ## Milestone roadmap (each one ends with a demo you review)
 - **M0: Team bootstrap**: the repo, CLAUDE.md, the 7 agent definitions, process docs, issue/PR templates, CI skeleton (lint + tests), ADR-0001 (tooling conventions), ADR-0002 (RAM budget and Compose profile strategy). *Proof task*: a tiny feature (for example `make doctor`, which checks Docker, RAM, arch and ports). It goes through research → issue → dev → QA review → merge with no help from you.
-- **M1: Thin vertical slice**: SeaweedFS + Polaris + Spark + Trino + Dagster + dbt. Synthetic `orders`: landing → bronze → silver → gold Iceberg tables, queried in Trino and DuckDB. Compose profile `core`.
+- **M1: Thin vertical slice**: SeaweedFS + Polaris + Spark + Trino + Dagster + dbt. Synthetic `orders`: landing → bronze → silver → gold Iceberg tables, queried in Trino and DuckDB. Compose profiles `core` + `etl` (see ADR-0002).
 - **M2: Full medallion + ingestion**: the full e-commerce model (star schema), REST ingestion via dlt, streaming clickstream (spike + ADR first), Iceberg maintenance jobs, JupyterLab.
 - **M3: Governance**: Keycloak personas, Polaris/Trino RBAC, PII masks and row filters, metadata platform (ADR), lineage from dbt, Dagster and Trino, DQ gates and contracts, audit log.
 - **M4: Semantic layer + BI**: semantic-layer ADR and implementation, governed metrics, Superset dashboards, Prometheus + Grafana.
