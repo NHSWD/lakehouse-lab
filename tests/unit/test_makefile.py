@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -96,6 +97,72 @@ def test_up_unknown_profile_is_usage_error_and_does_not_start_anything():
     r = make("up", "PROFILES=nope")
     assert r.returncode == 2
     assert "unknown profile" in r.stderr
+
+
+def _root_env_state():
+    env = ROOT / ".env"
+    return env.read_bytes() if env.exists() else None
+
+
+@pytest.mark.parametrize("target", [["up", "PROFILES=nope"], ["up", "PROFILES=etl; echo x"], ["test", "-n"]])
+def test_failed_or_unrelated_targets_never_create_env(target):
+    before = _root_env_state()
+    make(*target)
+    assert _root_env_state() == before
+
+
+def test_compose_env_files_is_not_in_the_environment_of_generic_recipes(tmp_path):
+    """Regression: a global export leaked into `make test` and broke a fresh checkout (no .env).
+
+    A probe target dumps the environment a recipe of this Makefile actually receives; a global `export` would show up.
+    """
+    probe = tmp_path / "probe.mk"
+    probe.write_text("envdump:\n\t@env\n")
+    r = make("-f", str(probe), "envdump")
+    assert r.returncode == 0
+    names = {line.split("=", 1)[0] for line in r.stdout.splitlines()}
+    assert "COMPOSE_ENV_FILES" not in names
+    assert "LAKEHOUSE_ENV_FILE" in names  # the one deliberate export (secrets path override)
+    assert "COMPOSE_ENV_FILES" in make("-n", "up", "PROFILES=etl").stdout  # but the compose recipes do set it
+
+
+def test_generic_env_file_variable_does_not_redirect_secrets(tmp_path):
+    good = tmp_path / "good.env"
+    r = subprocess.run(
+        ["make", "-f", str(ROOT / "Makefile"), "up", "PROFILES=core", f"LAKEHOUSE_ENV_FILE={good}"]
+        + ["COMPOSE_FILE_ABS=/nonexistent/x.yml"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "ENV_FILE": str(tmp_path / "evil.env")},
+    )
+    assert r.returncode != 0
+    assert good.exists() and not (tmp_path / "evil.env").exists()
+
+
+def test_reset_refuses_without_confirmation(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("X=1\n")
+    for extra in ([], ["CONFIRM=no"]):
+        r = make("reset", f"LAKEHOUSE_ENV_FILE={env}", *extra)
+        assert r.returncode == 2
+        assert "CONFIRM=yes" in r.stdout
+        assert env.read_text() == "X=1\n"
+
+
+def test_reset_recipe_uses_the_env_file_and_removes_it_only_after_down(tmp_path):
+    r = make("-n", "reset", "CONFIRM=yes", f"LAKEHOUSE_ENV_FILE={tmp_path / '.env'}")
+    assert 'COMPOSE_ENV_FILES="$LAKEHOUSE_ENV_FILE" docker compose' in r.stdout
+    assert "down -v && rm -f" in r.stdout
+
+
+def test_up_generates_env_at_the_overridden_path_only(tmp_path):
+    env = tmp_path / ".env"
+    before = _root_env_state()
+    r = make("up", "PROFILES=core", f"LAKEHOUSE_ENV_FILE={env}", "COMPOSE_FILE_ABS=/nonexistent/docker-compose.yml")
+    assert r.returncode != 0  # guard refuses the missing compose file; docker is never reached
+    assert env.exists() and oct(env.stat().st_mode & 0o777) == "0o600"
+    assert _root_env_state() == before
 
 
 @pytest.mark.parametrize("pr", ["1; echo INJECTED", "$(echo INJECTED)", "1 2", "abc", "", "-1"])
