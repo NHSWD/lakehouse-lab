@@ -26,6 +26,26 @@ def test_conventions_rejects_unsafe_base(base):
     assert "invalid BASE" in r.stdout
 
 
+def test_make_level_shell_expansion_is_the_documented_residual(tmp_path):
+    """$(shell ...) runs at Make level and the Makefile cannot stop it; safety rests on exact-match allows."""
+    marker = tmp_path / "pwn"
+    r = make("pr-ready", f"PR=$(shell touch {marker})1")
+    assert r.returncode != 0 or marker.exists()  # documents why `make pr-ready PR=*` is not in the allow list
+    assert marker.exists()
+
+
+@pytest.mark.parametrize("args", ["--strict; echo INJECTED", "$$(echo INJECTED)", "`id`", "a|b", "a>b", "'x'"])
+def test_doctor_rejects_unsafe_args(args):
+    r = make("doctor", f"DOCTOR_ARGS={args}")
+    assert r.returncode == 2
+    assert "invalid DOCTOR_ARGS" in r.stdout
+
+
+def test_doctor_accepts_normal_args_in_dry_run():
+    r = make("-n", "doctor", "DOCTOR_ARGS=--strict --profile core")
+    assert "python3 -I scripts/doctor.py $DOCTOR_ARGS" in r.stdout
+
+
 def test_pr_ready_dry_run_does_not_expand_input():
     r = make("-n", "pr-ready", "PR=1; echo INJECTED")
     assert 'python3 scripts/pr_ready.py "$PR"' in r.stdout
