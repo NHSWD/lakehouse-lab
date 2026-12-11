@@ -79,17 +79,22 @@ without `startedAt` counts as the newest.
 
 ## Resolving conflicts on your own branch (`scripts/merge_main.py`, decision #60)
 `Bash(git merge:*)` stays denied (a deny outranks an allow), so agents merge only through the allow-listed wrapper
-`python3 scripts/merge_main.py merge|abort`. It runs exactly `git fetch origin`, `git merge --no-edit origin/main` and `git merge --abort`
+`python3 scripts/merge_main.py merge|abort`. It runs exactly `git fetch origin`, `git merge --no-edit refs/remotes/origin/main` (fully qualified, so a local branch or tag named `origin/main` is never picked up) and `git merge --abort`
 (plus read-only `git symbolic-ref --short -q HEAD`, `git symbolic-ref --short -q refs/remotes/origin/HEAD`, `git status --porcelain`,
 `git rev-parse -q --verify MERGE_HEAD`), via `subprocess` with `shell=False`, fixed argv, no `-c`, and every `GIT_*` variable removed from the
 environment. It refuses unless the current branch passes the Conventional Branch check and is neither `main` nor the default branch; `merge` also
 needs a clean worktree and no merge in progress. It never pushes. Trust model, as for the other allow-listed scripts: repo-local config and hooks
-are trusted (a hostile `.git/config` or hook can run code on any git command; this is the guardrail-not-boundary caveat below).
+are trusted (a hostile `.git/config` or hook can run code on any git command). Only `GIT_*` is scrubbed: a global gitconfig in `HOME`/`XDG_CONFIG_HOME`
+(`core.fsmonitor`), a fake `git` on `PATH`, `PYTHONPATH`/`sitecustomize`, `SSH_ASKPASS` and a `core.hooksPath` pointing into a tracked directory can all run
+code too. `.gitattributes` alone runs nothing (a `merge=` driver executes only if config defines it). Guardrail, not boundary (see below).
 
 Flow: `python3 scripts/merge_main.py merge`. Clean: run `make check`, push normally (prompts). Conflict: the script exits 1, lists the files and leaves the
 merge in progress; resolve them, `git add`, `git commit` (no `--amend`, no rebase), `make check`, push normally. To give up: `merge_main.py abort`.
-Before QA approval this is an ordinary push. After approval a push invalidates the verdict (see Bookkeeping), so QA does a **delta review**
-of the merge commit (`.claude/agents/qa-reviewer.md`): the combined diff (`git show --cc <merge>`) and the resolved files, not the whole PR.
+Before QA approval this is an ordinary push. After approval an authored push invalidates the verdict (see Bookkeeping). The gate does not care who
+made a merge: a **clean** `merge_main.py merge` that changes none of the PR's files can carry over like an `update_pr.py` merge (ADR-0004), but a conflict
+resolution that changes PR files does not, so QA re-reviews with a **delta review** (`.claude/agents/qa-reviewer.md`). Mandatory first step: verify the
+merge commit's first parent is the previously reviewed head SHA and `git merge-base --is-ancestor <merge>^2 origin/main` succeeds. If either fails, QA does a
+FULL review, because `git show --cc` hides content taken unchanged from a parent. Only then review `git show --cc <merge>` and the resolved files.
 
 ## What the permission list is not
 `.claude/settings.json` is a guardrail against accidents, **not a security boundary**: existing allows such as `git log:*` and

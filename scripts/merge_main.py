@@ -8,7 +8,10 @@ reaches git, no refspecs, no `-c`) and an environment stripped of every GIT_* va
 
 Trust model (same as the other allow-listed scripts): the repository's own config and hooks are trusted. A malicious
 repo-local `.git/config` (core.fsmonitor, remote.origin.uploadpack, ...) or hook can run code on any git command, and
-cannot be prevented from here; the executed surface is kept to the commands below.
+cannot be prevented from here; the executed surface is kept to the commands below. Only GIT_* is scrubbed. Also able
+to run code: a global gitconfig under HOME/XDG_CONFIG_HOME (core.fsmonitor), a fake `git` earlier on PATH,
+PYTHONPATH/sitecustomize, SSH_ASKPASS, and core.hooksPath pointing into a tracked directory (hooks from repository
+content). `.gitattributes` alone runs nothing: a `merge=` driver executes only if a driver is defined in config.
 """
 
 from __future__ import annotations
@@ -21,7 +24,8 @@ sys.path.insert(0, __file__.rsplit("/", 1)[0])
 import conventions  # noqa: E402
 
 FETCH = ("git", "fetch", "origin")
-MERGE = ("git", "merge", "--no-edit", "origin/main")
+# Fully qualified: the short name `origin/main` can resolve to a local branch or a tag of that name first.
+MERGE = ("git", "merge", "--no-edit", "refs/remotes/origin/main")
 ABORT = ("git", "merge", "--abort")
 WRITE = frozenset({FETCH, MERGE, ABORT})
 BRANCH = ("git", "symbolic-ref", "--short", "-q", "HEAD")

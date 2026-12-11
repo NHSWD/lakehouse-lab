@@ -154,6 +154,7 @@ def test_run_git_gate_rejects_everything_else():
     for bad in (
         ("git", "push", "origin", "HEAD"),
         ("git", "merge", "origin/main"),
+        ("git", "merge", "--no-edit", "origin/main"),
         ("git", "merge", "--no-edit", "origin/evil"),
         ("git", "fetch", "origin", "main"),
         ("git", "-c", "core.x=y", "fetch", "origin"),
@@ -226,3 +227,30 @@ def test_runs_as_a_script(repo, capsys):
         [sys.executable, str(ROOT / "scripts" / "merge_main.py"), "bogus"], capture_output=True, text=True
     )
     assert r.returncode == 2 and "usage" in r.stderr
+
+
+def test_merge_argv_is_fully_qualified():
+    assert mm.MERGE == ("git", "merge", "--no-edit", "refs/remotes/origin/main")
+
+
+def test_local_branch_named_origin_main_is_never_merged(repo, tmp_path):
+    git(repo, "checkout", "-q", "-b", "origin/main")  # shadows the short name `origin/main`
+    commit(repo, "evil.txt", "evil\n")
+    git(repo, "checkout", "-q", "feature/x")
+    advance_main(tmp_path, "up.txt", "up\n")
+    assert mm.main(["merge_main.py", "merge"]) == 0
+    assert (repo / "up.txt").exists() and not (repo / "evil.txt").exists()
+    assert git(repo, "rev-parse", "HEAD^2") == git(repo, "rev-parse", "refs/remotes/origin/main")
+
+
+def test_remote_tag_named_origin_main_is_never_merged(repo, tmp_path):
+    advance_main(tmp_path, "up.txt", "up\n")
+    other = tmp_path / "other"
+    git(other, "checkout", "-q", "-b", "evil")
+    commit(other, "evil.txt", "evil\n")
+    git(other, "tag", "origin/main")  # tag on an unreviewed commit; fetch auto-follows it
+    git(other, "push", "-q", "origin", "origin/main")
+    assert mm.main(["merge_main.py", "merge"]) == 0
+    assert "origin/main" in git(repo, "tag", "-l").split()  # the tag really was fetched
+    assert (repo / "up.txt").exists() and not (repo / "evil.txt").exists()
+    assert git(repo, "rev-parse", "HEAD^2") == git(repo, "rev-parse", "refs/remotes/origin/main")
