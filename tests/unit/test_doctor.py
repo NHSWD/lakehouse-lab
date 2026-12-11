@@ -434,3 +434,46 @@ def test_main_json_and_strict(monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)["summary"]["warn"] == 1
     assert d.main(["--strict"]) == 1
     assert "[WARN]" in capsys.readouterr().out
+
+
+# ---- deploy/ports.toml (ADR-0002 section 5)
+
+PORTS_FILE = Path(__file__).resolve().parents[2] / "deploy" / "ports.toml"
+ALL_PROFILES = ["core", "etl", "governance", "bi", "ai", "obs"]
+FORBIDDEN_PORTS = {5000, 7000, 80, 443}
+
+
+def _ports_data():
+    import tomllib
+
+    with open(PORTS_FILE, "rb") as f:
+        return tomllib.load(f)
+
+
+def test_ports_file_has_every_adr_profile():
+    assert sorted(_ports_data()["profiles"]) == sorted(ALL_PROFILES)
+
+
+def test_no_duplicate_or_forbidden_ports_across_all_profiles():
+    data = _ports_data()
+    tables = list(data["profiles"].values()) + list(data.get("host_native", {}).values())
+    ports = [p for t in tables for p in t.values()]
+    assert len(ports) == len(set(ports)), "a host port is used twice"
+    assert not FORBIDDEN_PORTS & set(ports)
+    assert all(isinstance(p, int) and 1 <= p <= 65535 for p in ports)
+
+
+@pytest.mark.parametrize("profile", ALL_PROFILES)
+def test_load_ports_works_for_every_profile(profile):
+    ports = d.load_ports(PORTS_FILE, profile)
+    assert all(isinstance(p, int) for p in ports.values())
+
+
+def test_host_native_ollama_is_not_probed_for_conflicts():
+    assert 11434 in _ports_data()["host_native"]["ai"].values()
+    assert 11434 not in d.load_ports(PORTS_FILE, "ai").values()
+    def factory(*a, **k):
+        raise AssertionError("ai profile has no container ports to probe")
+
+    res = d.check_ports(d.load_ports(PORTS_FILE, "ai"), "ai", factory, runner_for(), True, False)
+    assert res.status == d.PASS
