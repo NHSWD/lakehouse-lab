@@ -18,5 +18,5 @@ Exit codes of `python3 scripts/doctor.py`: `0` no FAIL, `1` any FAIL, `2` usage 
 usage error (exit 2). Before starting anything, `scripts/budget.py` renders the config (`docker compose config --format json`),
 sums `mem_limit` of the selected services and refuses, with a per-profile breakdown, when the sum exceeds 20 GiB or when any
 service has no `mem_limit` or is not in exactly one profile (ADR-0002). The budget table is `deploy/budgets.toml`; the
-documented combinations in it are checked in CI by `python3 scripts/budget.py smoke`. `PROFILES` accepts only `a-z 0-9 , space -`.
+documented combinations in it are checked in CI by `python3 scripts/budget.py smoke`, which also validates every service of every profile (`--profile '*'`) so a misspelled profile is caught. Limits are multiplied by replicas (`scale` / `deploy.replicas`). `PROFILES` accepts only `a-z 0-9 , space -`.
 Like `make pr-ready PR=...`, `make up PROFILES=...` carries an argument, so it is not in the permission allow list and prompts.

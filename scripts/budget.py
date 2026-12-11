@@ -7,7 +7,8 @@ need no Docker. The budget table lives in deploy/budgets.toml (ADR-0002). Stdlib
 Subcommands:
   check --profiles a,b   guard one selection (core is always added); exit 0 ok, 1 refused, 2 usage error
   normalize --profiles   print the normalised profile list (comma separated, core first) for the Makefile
-  smoke                  run the guard on every documented combination in deploy/budgets.toml
+  smoke                  run the guard on every documented combination in deploy/budgets.toml, then validate every
+                         service of every profile (`--profile '*'`) so a misspelled profile is caught
 """
 
 from __future__ import annotations
@@ -180,11 +181,16 @@ def evaluate(config: dict, profiles: list[str], table: Table) -> Report:
         if replicas is None:
             report.errors.append(f"service {name!r} has an invalid scale/deploy.replicas")
             continue
+        if svc_profiles[0] not in table.profiles:
+            report.errors.append(f"service {name!r} is in unknown profile {svc_profiles[0]!r} (ADR-0002 s2)")
+            continue
         report.per_service[name] = (svc_profiles[0], mem, replicas)
     return report
 
 
 def _gib(b: int) -> str:
+    if 0 < b < GIB * 0.005:  # would round to 0
+        return "<0.01"
     return f"{b / GIB:.2f}".rstrip("0").rstrip(".")
 
 
@@ -211,6 +217,13 @@ def check(raw_profiles: str, table: Table, compose_file: Path, runner: Runner) -
     if not compose_file.is_file():
         raise UsageError(f"compose file not found: {compose_file}")
     return evaluate(render_config(profiles, compose_file, runner), profiles, table)
+
+
+def check_all_profiles(table: Table, compose_file: Path, runner: Runner) -> Report:
+    """Validate every service of every profile (`--profile '*'`). The total is not budgeted."""
+    if not compose_file.is_file():
+        raise UsageError(f"compose file not found: {compose_file}")
+    return evaluate(render_config(["*"], compose_file, runner), list(table.profiles), table)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -245,6 +258,13 @@ def main(argv: Sequence[str] | None = None, runner: Runner = subprocess_runner) 
                 failed += 1
         if not table.combinations:
             raise UsageError("no documented combinations in the budget table")
+        everything = check_all_profiles(table, args.compose_file, runner)
+        print(
+            f"[{'ok' if not everything.errors else 'FAIL'}] all profiles: {len(everything.per_service)} services valid"
+        )
+        if everything.errors:
+            print(render_report(everything), file=sys.stderr)
+            failed += 1
         return 1 if failed else 0
     except UsageError as e:
         print(f"budget: error: {e}", file=sys.stderr)
