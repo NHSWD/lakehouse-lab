@@ -29,6 +29,13 @@ Use the `task-flow` skill (`.claude/skills/task-flow/SKILL.md`). Path-specific r
 - On your own branch, merge `main` with `python3 scripts/merge_main.py merge|abort`. Raw `git merge` is denied.
 - Never weaken the permission denies in `.claude/settings.json`; they are part of the safety model.
 
+## Token budget (executive request, 2026-12-11)
+- Process freeze until M1 ships: no new process tooling, process ADRs or protocol docs unless the executive asks. Product work only.
+- Before starting a task, run `gh pr list` and `gh issue list` to confirm it is not already in flight or superseded.
+- Fewer, bigger, serialized PRs: at most 1-2 open at a time, never two touching the same hot file.
+- Agents reply in <= 15 lines and quote only failing lines. Do not re-run checks QA already ran at the same SHA.
+- Dev agents read `docs/process/agent-protocol.md`; verdicts, branch updates and conflicts are in `docs/process/qa-and-gate.md` (QA and Staff only).
+
 ## Boundaries
 - Agents never merge, approve or push to `main`. The user merges (queue: `gh pr list --label ready-for-merge`).
 - Escalate, don't act: open an issue from `.github/ISSUE_TEMPLATE/decision.md` labelled `decision` for scope changes,

@@ -9,3 +9,5 @@ A PR is done when:
 6. QA verdict `APPROVED` on the latest commit SHA, `qa:approved` label present. A verdict on an older SHA also counts when only merges of the base
    branch followed it and the PR's changed-file fingerprint (`QA-Diff`) is unchanged (ADR-0004); any authored commit needs a re-review.
 7. No unresolved review threads, no open `blocker` issues referencing the PR.
+
+Docs-only PRs (only `docs/**` or `*.md`): items 1-3 and 6 still apply; item 5 is `None`; QA does the light review (no Docker stack, no e2e).
