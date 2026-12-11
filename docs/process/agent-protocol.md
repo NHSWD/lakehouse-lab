@@ -72,10 +72,24 @@ prevented by the Makefile. Therefore the allow list holds only exact `make <targ
 conventions`, ...); `make pr-ready` and `make doctor` are not allowed, so they prompt. Unprompted gate runs use `python3 scripts/pr_ready.py <n>`
 (allowed as `python3 scripts/pr_ready.py *`, which validates its own argv). The same trust model covers `python3 scripts/conventions.py *`,
 `python3 scripts/update_pr.py *` (digits-only argv; the only allowed write, see Gate and merge) and `python3 scripts/qa_diff.py *` (digits plus a 40-hex SHA, GET only);
-`make update-pr` is not allow-listed. Direct `gh api -X`/`--method` stays denied. `uv` is allowed only as `uv sync*`, `uv run ruff*`, `uv run pytest*`.
+`python3 scripts/merge_main.py *` (argv exactly `merge` or `abort`; see below); `make update-pr` is not allow-listed. Direct `gh api -X`/`--method` stays denied. `uv` is allowed only as `uv sync*`, `uv run ruff*`, `uv run pytest*`.
 `git fetch` is allowed only as exact strings (`git fetch`, `git fetch origin`, `git fetch -q origin`, `git fetch --prune origin`, `git fetch origin main`), because git accepts abbreviated options (`--upl=<cmd>` runs a program) that substring denies cannot catch; the `git fetch*upload-pack*`, `*--exec*` and `*--u*` denies are best-effort defence in depth. `conventions.py commits` rejects a range starting with `-`. `make stack-unlock` has no owner check: anyone may release the lock.
 In the gate, a required CI check must be `success` (skipped/neutral does not count), the latest run per check name wins, and a run
 without `startedAt` counts as the newest.
+
+## Resolving conflicts on your own branch (`scripts/merge_main.py`, decision #60)
+`Bash(git merge:*)` stays denied (a deny outranks an allow), so agents merge only through the allow-listed wrapper
+`python3 scripts/merge_main.py merge|abort`. It runs exactly `git fetch origin`, `git merge --no-edit origin/main` and `git merge --abort`
+(plus read-only `git symbolic-ref --short -q HEAD`, `git symbolic-ref --short -q refs/remotes/origin/HEAD`, `git status --porcelain`,
+`git rev-parse -q --verify MERGE_HEAD`), via `subprocess` with `shell=False`, fixed argv, no `-c`, and every `GIT_*` variable removed from the
+environment. It refuses unless the current branch passes the Conventional Branch check and is neither `main` nor the default branch; `merge` also
+needs a clean worktree and no merge in progress. It never pushes. Trust model, as for the other allow-listed scripts: repo-local config and hooks
+are trusted (a hostile `.git/config` or hook can run code on any git command; this is the guardrail-not-boundary caveat below).
+
+Flow: `python3 scripts/merge_main.py merge`. Clean: run `make check`, push normally (prompts). Conflict: the script exits 1, lists the files and leaves the
+merge in progress; resolve them, `git add`, `git commit` (no `--amend`, no rebase), `make check`, push normally. To give up: `merge_main.py abort`.
+Before QA approval this is an ordinary push. After approval a push invalidates the verdict (see Bookkeeping), so QA does a **delta review**
+of the merge commit (`.claude/agents/qa-reviewer.md`): the combined diff (`git show --cc <merge>`) and the resolved files, not the whole PR.
 
 ## What the permission list is not
 `.claude/settings.json` is a guardrail against accidents, **not a security boundary**: existing allows such as `git log:*` and
