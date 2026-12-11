@@ -50,8 +50,8 @@ Agent definitions live in `.claude/agents/`. Each file has frontmatter (name, de
 ### Workflow (written into CLAUDE.md and `docs/process/`)
 1. **Intake**: you state a goal. The Staff Engineer clarifies it, then drafts `docs/milestones/Mx.md` (scope, acceptance criteria, demo script, task breakdown, parallelism map, risks). It goes into DECISIONS_NEEDED for your approval.
 2. **Planning**: once you approve, the Staff Engineer creates GitHub Issues (labels: `agent:<role>`, `milestone:Mx`, `type:*`) and asks the researcher for any open unknowns first.
-3. **Execution**: the Staff Engineer launches sub-agents (in parallel where independent), each in its own git worktree and `agent/<role>/<issue>` branch. Agents consult the architect by returning a structured "question/blocker" result rather than guessing on cross-cutting matters.
-Use Conventional Commits 1.0.0 for commits and Conventional Branch for branch names (replace the plan's agent/<role>/<issue> scheme; carry the role via label and an Agent: commit trailer). Record this in ADR-0001 and enforce it in CI and make pr-ready.
+3. **Execution**: the Staff Engineer launches sub-agents (in parallel where independent), each in its own git worktree and Conventional Branch (see below). Agents consult the architect by returning a structured "question/blocker" result rather than guessing on cross-cutting matters.
+   Commits follow Conventional Commits 1.0.0 and branches follow Conventional Branch (`feature/make-doctor`); the role is carried by the `agent:<role>` label and an `Agent: <role>` commit trailer. Recorded in ADR-0001, enforced in CI and `make pr-ready`.
 4. **Self-verification**: a dev agent must run lint, unit tests and the relevant smoke test before opening a PR, and fill in the PR template (what changed, how it was tested, docs touched, RAM impact).
 5. **Review**: qa-reviewer reviews and runs integration tests. If the stack is needed, it takes the stack lock (`make stack-lock`). Up to 3 fix loops, then it escalates.
 6. **Ready-for-merge gate**: the Staff Engineer runs `make pr-ready PR=<n>`, a script over `gh`. A PR counts as ready only if **every** check passes:
@@ -63,7 +63,7 @@ Use Conventional Commits 1.0.0 for commits and Conventional Branch for branch na
 
    This stays push-based: the QA sub-agent's final result goes straight back to the Staff Engineer, which then runs the gate script. Nothing polls.
 7. **Merge recommendation**: when the gate passes, the Staff Engineer labels the PR `ready-for-merge`, posts a **management summary** comment and adds a line to `docs/MERGE_QUEUE.md`. The summary covers what changed and why, the milestone impact, test evidence, risks, RAM/cost impact and how to roll back. **You do the merging. Agents never merge.**
-   - Enforcement: agents push through a separate GitHub **bot account** using a fine-grained PAT with no merge or admin rights. Branch protection on `main` requires checks plus one approving review from you. The bot account is needed because GitHub doesn't let you approve PRs opened under your own account. On top of that, `.claude/settings.json` denies `gh pr merge`.
+   - Enforcement: agents push through a separate GitHub **bot account** using a **classic PAT with `repo` + `workflow` scopes** (a fine-grained PAT can't be scoped to a repo the bot doesn't own; `workflow` is needed to push `.github/workflows/*`). A classic PAT can't withhold merge rights, so the bot is only a Write collaborator on this one repo and the no-merge guarantee comes from branch protection plus the settings deny below. Branch protection on `main` requires checks plus one approving review from you. The bot account is needed because GitHub doesn't let you approve PRs opened under your own account. On top of that, `.claude/settings.json` denies `gh pr merge`.
    - Your feedback loop: you either approve and merge, or request changes on GitHub. The Staff Engineer reads your review, removes `ready-for-merge`, opens follow-up tasks and sends the PR back through steps 3–6.
 8. **Milestone close**: the QA-owned `make demo-mx` passes from a clean state. The Staff Engineer writes the milestone report and you review the demo.
 
@@ -90,7 +90,7 @@ Use Conventional Commits 1.0.0 for commits and Conventional Branch for branch na
 RAM guard-rail: a running profile should stay at or under ~20 GB of the 32 GB. Profiles are `core`, `etl`, `governance`, `bi`, `ai`, `obs`, and the Docker Desktop VM gets about 24 GB. The full stack doesn't need to run at once; each milestone demo states which profiles it uses.
 
 ## Immediate next step after approval (M0 only)
-1. Create the public GitHub repo. You run `gh repo create` on your Mac, or authorize access from this session. Also create the bot GitHub account, give it a fine-grained PAT with write access to this repo only, and add it as a collaborator. Then set up branch protection on `main`.
+1. Create the public GitHub repo. You run `gh repo create` on your Mac, or authorize access from this session. Also create the bot GitHub account, add it as a Write collaborator on this repo only and give it a classic PAT (`repo` + `workflow` scopes; never reuse it elsewhere). Then set up branch protection on `main`.
 2. Write the M0 files listed above. This can be done in this cloud session and pushed, or in your local Claude Code session.
 3. On your Mac: clone, run `claude` in the repo root. The main session loads CLAUDE.md and becomes the Staff Engineer.
 4. The Staff Engineer runs the M0 proof task end to end and reports via STATUS.md.

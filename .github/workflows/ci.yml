@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conventions:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Branch name (Conventional Branch)
+        run: python3 scripts/conventions.py branch "$HEAD_REF"
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      - name: PR title (Conventional Commits)
+        run: python3 scripts/conventions.py title "$PR_TITLE"
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+      - name: Commits (Conventional Commits + Agent trailer on agent PRs)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HAS_AGENT_LABEL: ${{ contains(join(github.event.pull_request.labels.*.name, ','), 'agent:') }}
+        run: |
+          flag=""
+          if [ "$HAS_AGENT_LABEL" = "true" ]; then flag="--require-agent"; fi
+          python3 scripts/conventions.py commits "$BASE_SHA..HEAD" $flag
+
+  lint-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q

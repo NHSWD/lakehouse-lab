@@ -1,0 +1,51 @@
+# ADR-0001: Tooling and engineering conventions
+
+- Status: accepted
+- Tag: **team** (the commit/branch convention replaces a detail of the master plan at the executive's explicit request)
+- Date: 2026-12-11
+- Deciders: executive (conventions), Staff Engineer (tooling)
+
+## Context
+M0 needs one set of conventions every agent follows and the gate can check mechanically. The master plan named branches
+`agent/<role>/<issue>`; the executive replaced that scheme with open standards.
+
+## Decision
+
+### Commits: Conventional Commits 1.0.0
+`<type>[(scope)][!]: <description>`, with types `feat fix docs style refactor perf test build ci chore revert`; a blank line
+before any body; breaking changes via `!` or a `BREAKING CHANGE:` footer.
+**Agent attribution** is a git trailer on every agent commit: `Agent: <role>` where role is one of the seven agents
+(`staff-engineer researcher platform-engineer data-engineer governance-engineer ai-engineer qa-reviewer`). Exactly one trailer per commit.
+
+### Branches: Conventional Branch
+`<type>/<description>` with type in `feature bugfix hotfix release chore`; description is lowercase `a-z0-9`, words joined by single
+hyphens (dots allowed), no leading/trailing/consecutive separators. `main` is the only unprefixed branch.
+Examples: `feature/make-doctor`, `chore/m0-bootstrap`. This **replaces** `agent/<role>/<issue>`: the role is carried by
+the `agent:<role>` issue/PR label and the `Agent:` trailer, the issue by `Closes #n` in the PR body.
+
+### PR titles
+Also Conventional Commits subjects (they become the squash-merge commit).
+
+### Enforcement
+| Where | What |
+|---|---|
+| `scripts/conventions.py` | the single implementation (stdlib Python, unit-tested) |
+| CI job `conventions` | branch name, PR title, every non-merge commit on the PR; `Agent:` trailer required when the PR carries an `agent:*` label |
+| `make pr-ready` | same checks, with the `Agent:` trailer **always** required |
+| `make conventions` | local check before pushing |
+
+### Tooling
+Python 3.12, uv (locked, `uv sync --frozen`), ruff (lint + format), pytest; GNU Make as the command surface; dev scripts use the
+stdlib only. Docker images will be pinned and multi-arch (arm64 first) when the stack arrives (ADR-0002).
+
+### Merge safety model
+Agents push through a bot account using a **classic PAT with `repo` and `workflow` scopes** (the repo is not owned by the bot, so a
+fine-grained PAT cannot be scoped to it; `workflow` is required to push `.github/workflows/*`). A classic PAT cannot withhold merge
+rights, so "agents never merge" is enforced by layers: the bot is only a Write collaborator, `main` branch protection requires
+checks plus an approving review from the executive, and `.claude/settings.json` denies `gh pr merge`, approvals, pushes to `main`
+and force-pushes. QA verdicts are bound to the head SHA, so any later push invalidates approval.
+
+## Consequences
+- Branch/commit names no longer reveal the role at a glance; use the label or `git log --format='%(trailers:key=Agent)'`.
+- Squash-merge is the recommended merge method so the PR title is the single `main` commit.
+- A QA verdict comment is not cryptographically authenticated (same bot account posts it). Accepted for a single-operator lab; revisit if more accounts are added.
