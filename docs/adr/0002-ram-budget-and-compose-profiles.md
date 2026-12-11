@@ -1,0 +1,106 @@
+# ADR-0002: RAM budget and Compose profile strategy
+
+- Status: accepted
+- Tag: **team** (ratifies the master-plan guard-rail; no scope change)
+- Date: 2026-12-11
+- Deciders: Staff Engineer
+- Inputs: `docs/MASTER_PLAN.md` (RAM guard-rail), `docs/research/0001-make-doctor.md` (sections 3 and 4)
+
+## Context
+The lab runs on a 32 GB M1 Max (arm64) inside Docker Desktop, next to macOS, an IDE and Claude Code. The master plan sets a
+guard-rail (VM about 24 GB, a running profile at or under about 20 GB) and names six profiles, but nothing yet says what each
+profile contains, how much it may use, how that is enforced, or which host ports it owns. `make doctor` ships with provisional
+numbers that this ADR must own.
+
+All per-service figures below are **estimates from upstream sizing guidance, not measurements**. They are budgets (limits), and
+the first measured values replace them (see Review).
+
+## Decision
+
+### 1. Budget
+| Pool | GiB | Notes |
+|---|---|---|
+| Host | 32 | |
+| Host reserve (macOS, IDE, Claude Code, native Ollama) | 8 | never given to Docker |
+| Docker Desktop VM | 24 | target allocation |
+| VM overhead (kernel, page cache, Docker daemon) | 4 | not allocatable to services |
+| **Service budget** | **20** | sum of `mem_limit` of every running service |
+
+Rule: **the sum of `mem_limit` over the running services must be <= 20 GiB.** Limits, not observed usage, are what is summed, so
+the check is static and reproducible.
+
+### 2. Profiles
+Profiles are additive. `core` is always selected; there are no profile-less services, so `docker compose up` with nothing selected
+starts nothing. Budgets are `mem_limit` sums in GiB (estimates).
+
+| Profile | Contents | Budget |
+|---|---|---|
+| `core` | SeaweedFS (master, volume, filer, S3), Polaris, Postgres (shared: Polaris, Dagster, later pgvector), Trino | 6 |
+| `etl` | Spark, Dagster (webserver + daemon), dbt runner, JupyterLab, Redpanda (once the streaming ADR confirms it) | 7 |
+| `governance` | Keycloak, metadata platform (**cap 4**, see below) | 6 |
+| `bi` | Superset, semantic layer | 3 |
+| `ai` | chat UI, RAG service (pgvector lives in the core Postgres) | 2 |
+| `obs` | Prometheus, Grafana | 1.5 |
+| | Sum of all profiles | 25.5 (over budget on purpose) |
+
+The full stack is **not** meant to run at once. Allowed combinations are any set of profiles whose budgets sum to <= 20 that
+includes `core`. Examples: `core+etl` = 13 (the M1 and M2 demos), `core+etl+governance` = 19 (M3), `core+etl+bi+obs` = 17.5 (M4),
+`core+governance+bi+ai` = 17 (M5 persona demo). Each milestone demo declares its profile set.
+
+Rules for membership: a service lives in exactly one profile; a profile may depend on `core` but never on another optional
+profile (shared needs go into `core`); every service in a profile appears in `deploy/ports.toml` under that profile.
+
+### 3. Specific constraints
+- **Every container sets `mem_limit`**, and JVM services set `-Xmx` to at most 70% of it, so the budget is real and OOM kills hit the
+  offender, not the VM.
+- **Metadata platform cap: 4 GiB** including its search/index backend. This is the budget input for the OpenMetadata vs DataHub
+  ADR; a candidate that cannot fit is rejected on RAM grounds.
+- **Ollama runs natively on the host**, not in Docker (Docker on macOS has no Metal GPU access). It is paid from the 8 GiB host
+  reserve, so local models are limited to small ones (embedding model plus a model of about 3 GiB or less). Anything larger
+  requires stopping other profiles first and is out of scope for the default demos.
+- **Images are pinned and multi-arch with an arm64 variant**; an image that only runs under emulation is rejected (ADR-0001).
+- A PR that adds or resizes a service states its `mem_limit` and the resulting profile total in the PR's "RAM impact" section.
+
+### 4. Enforcement
+| Where | What | Owner |
+|---|---|---|
+| `make doctor` | Docker VM `MemTotal` thresholds below; host RAM >= 31 GiB; ports of the selected profile are free | platform-engineer (exists) |
+| `make up PROFILES=...` (follow-up) | sums `mem_limit` of the resolved services and refuses above 20 GiB | platform-engineer |
+| Compose smoke test in CI (follow-up) | the same sum, on the rendered config of every documented profile combination | platform-engineer / qa-reviewer |
+| `docker stats --no-stream` in each milestone demo | measured usage recorded against the budget | qa-reviewer |
+
+**Doctor thresholds (final, ratifying the provisional values):** VM `MemTotal` PASS 22-26 GiB; WARN 12-22 (enough for `core`
+plus one small profile only) and WARN above 26 (leaves the host under 6 GiB); FAIL below 12. Host RAM below 31 GiB is a WARN.
+
+### 5. Host ports
+Adopted from `docs/research/0001-make-doctor.md` section 4: bind `127.0.0.1` only, containers keep their internal ports, only the
+host side moves, and 5000/7000 (AirPlay) and 80/443 are never used. `deploy/ports.toml` is the single source of truth and is
+organised per profile.
+
+| Profile | Host ports |
+|---|---|
+| `core` | SeaweedFS master 9333, volume 9340, filer 8889, S3 8333; Polaris 8181 (+8182 mgmt); Trino 8090; Postgres 5432 |
+| `etl` | Dagster 3010; Spark UI 4040, master UI 8091, history 18080; JupyterLab 8888; Redpanda Kafka 19092, admin 9644, schema registry 8081, Console 8092 |
+| `governance` | Keycloak 8180; metadata platform per its ADR (OpenMetadata 8585/8586 or DataHub 9002/8093) |
+| `bi` | Superset 8088; semantic layer port chosen in its ADR, from the free range 8100-8199 |
+| `ai` | chat UI 8501 (Streamlit) or 8000 (Chainlit); Ollama 11434 (host-native) |
+| `obs` | Prometheus 9090, Grafana 3030 |
+
+Upstream default ports in the research note were taken from memory; each is re-verified when its service lands.
+
+## Alternatives considered
+- **Sum observed usage instead of limits**: reflects reality, but is not reproducible and cannot run before the stack is up.
+- **One flat profile set (everything or nothing)**: simpler, but exceeds the 20 GiB budget by about 5 GiB.
+- **Ollama in Docker**: uniform, but CPU-only on macOS and it would consume VM budget; rejected.
+- **Larger VM (28 GiB)**: leaves macOS and Claude Code about 4 GiB and swapping; rejected.
+
+## Consequences
+- Platform-engineer gets two follow-ups: the `make up` budget guard and the full profile-scoped `ports.toml`. Neither blocks M1
+  design; both must exist before the M1 demo.
+- Choosing a heavy component (metadata platform, a larger Spark executor) is now a budget decision visible in review.
+- `ai` demos that need a large local model are explicitly unsupported on this hardware; the Claude API is the default path (any
+  paid usage still escalates per CLAUDE.md).
+
+## Review
+Revisit after M1: replace the estimates with `docker stats` measurements, and amend this ADR if any profile exceeds its budget by
+more than 15% or the combinations above no longer fit.
