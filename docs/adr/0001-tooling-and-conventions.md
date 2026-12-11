@@ -42,10 +42,13 @@ stdlib only. Docker images will be pinned and multi-arch (arm64 first) when the 
 Agents push through a bot account using a **classic PAT with `repo` and `workflow` scopes** (the repo is not owned by the bot, so a
 fine-grained PAT cannot be scoped to it; `workflow` is required to push `.github/workflows/*`). A classic PAT cannot withhold merge
 rights, so "agents never merge" is enforced by layers: the bot is only a Write collaborator, `main` branch protection requires
-checks plus an approving review from the executive, and `.claude/settings.json` denies `gh pr merge`, approvals, pushes to `main`
-and force-pushes. QA verdicts are bound to the head SHA, so any later push invalidates approval.
+checks plus an approving review from the executive, and `.claude/settings.json` denies `gh pr merge`, approvals (any flag order), `gh api` merge/ref/write-method calls, pushes to `main`
+(including refspecs) and force/delete pushes. There is no `git push` allow rule, so pushes prompt; allow rules for `make` and `uv`
+are explicit targets, not wildcards (amended by the D1 hardening, issue #5). QA verdicts are bound to the head SHA, so any later push
+invalidates approval, and only comments by an `OWNER`, `MEMBER` or `COLLABORATOR` count as verdicts.
 
 ## Consequences
 - Branch/commit names no longer reveal the role at a glance; use the label or `git log --format='%(trailers:key=Agent)'`.
 - Squash-merge is the recommended merge method so the PR title is the single `main` commit.
-- A QA verdict comment is not cryptographically authenticated (same bot account posts it). Accepted for a single-operator lab; revisit if more accounts are added.
+- A QA verdict comment is not cryptographically authenticated between agents (same bot account posts it). Accepted for a single-operator lab; revisit if more accounts are added. Third parties on the public repo cannot forge one: the gate filters on `authorAssociation`.
+- Every `git push` asks for approval; this is deliberate friction.
