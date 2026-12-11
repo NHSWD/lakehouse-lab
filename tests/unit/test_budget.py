@@ -202,3 +202,33 @@ def _compose_ok():
 @pytest.mark.skipif(not _compose_ok(), reason="needs docker compose")
 def test_fixture_smoke_end_to_end():
     assert b.main(["--compose-file", str(FIXTURE), "smoke"]) == 0
+
+
+# ---- replicas (scale / deploy.replicas)
+
+
+def test_replicas_multiply_mem_limit_and_are_refused_over_budget():
+    config = {
+        "services": {
+            "a": {"profiles": ["core"], "mem_limit": "6g", "deploy": {"replicas": 4}},
+            "b": {"profiles": ["core"], "mem_limit": "1g", "scale": 5},
+        }
+    }
+    r = b.evaluate(config, ["core"], TABLE)
+    assert r.total == 29 * GIB and not r.ok
+    text = b.render_report(r)
+    assert "x 4 replicas" in text and "x 5 replicas" in text and "29 GiB of 20 GiB" in text
+
+
+def test_scale_wins_over_deploy_replicas_and_default_is_one():
+    svc = {"profiles": ["core"], "mem_limit": "1g"}
+    assert b.effective_replicas({**svc, "scale": 2, "deploy": {"replicas": 9}}) == 2
+    assert b.effective_replicas({**svc, "deploy": {"replicas": 3}}) == 3
+    assert b.effective_replicas(svc) == 1
+    assert b.effective_replicas({**svc, "deploy": {"resources": {}}}) == 1
+
+
+@pytest.mark.parametrize("bad", [-1, "2", True, 1.5])
+def test_invalid_replicas_are_refused(bad):
+    config = {"services": {"a": {"profiles": ["core"], "mem_limit": "1g", "scale": bad}}}
+    assert not b.evaluate(config, ["core"], TABLE).ok

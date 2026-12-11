@@ -49,7 +49,7 @@ class Table:
 @dataclass
 class Report:
     profiles: list[str]
-    per_service: dict[str, tuple[str, int]]  # service -> (profile, bytes)
+    per_service: dict[str, tuple[str, int, int]]  # service -> (profile, mem_limit bytes, replicas)
     errors: list[str]
     limit_bytes: int
     table: Table
@@ -57,13 +57,13 @@ class Report:
     @property
     def per_profile(self) -> dict[str, int]:
         out = dict.fromkeys(self.profiles, 0)
-        for prof, b in self.per_service.values():
-            out[prof] = out.get(prof, 0) + b
+        for prof, b, n in self.per_service.values():
+            out[prof] = out.get(prof, 0) + b * n
         return out
 
     @property
     def total(self) -> int:
-        return sum(b for _, b in self.per_service.values())
+        return sum(b * n for _, b, n in self.per_service.values())
 
     @property
     def ok(self) -> bool:
@@ -144,6 +144,19 @@ def render_config(profiles: Sequence[str], compose_file: Path, runner: Runner) -
     return cfg
 
 
+def effective_replicas(svc: dict) -> int | None:
+    """Replica count as rendered by compose: `scale`, else `deploy.replicas`, else 1. None if invalid."""
+    deploy = svc.get("deploy")
+    raw = svc.get("scale")
+    if raw is None:
+        raw = deploy.get("replicas") if isinstance(deploy, dict) else None
+    if raw is None:
+        return 1
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        return None
+    return raw
+
+
 def evaluate(config: dict, profiles: list[str], table: Table) -> Report:
     """Pure: sum mem_limit of the services in the rendered config. Every refusal reason goes into `errors`."""
     services = config.get("services") or {}
@@ -163,7 +176,11 @@ def evaluate(config: dict, profiles: list[str], table: Table) -> Report:
         if mem is None:
             report.errors.append(f"service {name!r} has no valid mem_limit (ADR-0002 s3)")
             continue
-        report.per_service[name] = (svc_profiles[0], mem)
+        replicas = effective_replicas(svc)
+        if replicas is None:
+            report.errors.append(f"service {name!r} has an invalid scale/deploy.replicas")
+            continue
+        report.per_service[name] = (svc_profiles[0], mem, replicas)
     return report
 
 
@@ -177,9 +194,10 @@ def render_report(r: Report) -> str:
         budget = r.table.profiles.get(prof)
         note = f" (profile budget {budget:g}, over)" if budget is not None and b > budget * GIB else ""
         lines.append(f"  {prof:<12} {_gib(b):>6} GiB{note}")
-        for name, (p, sb) in r.per_service.items():
+        for name, (p, sb, n) in r.per_service.items():
             if p == prof:
-                lines.append(f"    {name:<24} {_gib(sb):>6} GiB")
+                times = f" ({_gib(sb)} GiB x {n} replicas)" if n != 1 else ""
+                lines.append(f"    {name:<24} {_gib(sb * n):>6} GiB{times}")
     lines.append(f"  total        {_gib(r.total)} GiB of {_gib(r.limit_bytes)} GiB")
     for e in r.errors:
         lines.append(f"  refused: {e}")
