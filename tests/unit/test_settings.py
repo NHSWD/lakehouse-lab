@@ -49,3 +49,20 @@ def test_python_script_allows_are_not_a_broad_glob():
 
 def test_git_fetch_exec_denies():
     assert {"Bash(git fetch*upload-pack*)", "Bash(git fetch*--exec*)"} <= set(PERMS["deny"])
+
+
+def test_every_git_fetch_allow_is_exact():
+    fetches = [a for a in PERMS["allow"] if a.startswith("Bash(git fetch")]
+    assert fetches
+    assert not [a for a in fetches if "*" in a or ":" in a], fetches
+    assert "Bash(git fetch*--u*)" in PERMS["deny"]
+
+
+def test_abbreviated_upload_pack_matches_no_allow_rule():
+    import fnmatch
+
+    cmd = "git fetch --upl=touch-marker ."
+    for rule in PERMS["allow"]:
+        pattern = rule.removeprefix("Bash(").removesuffix(")")
+        assert not fnmatch.fnmatchcase(cmd, pattern.replace(":*", " *")), rule
+    assert any(fnmatch.fnmatchcase(cmd, r[5:-1]) for r in PERMS["deny"] if r.startswith("Bash(git fetch*--u"))

@@ -22,7 +22,11 @@
       "Bash(git commit:*)",
       "Bash(git switch:*)",
       "Bash(git checkout:*)",
-      "Bash(git fetch:*)",
+      "Bash(git fetch)",
+      "Bash(git fetch origin)",
+      "Bash(git fetch -q origin)",
+      "Bash(git fetch --prune origin)",
+      "Bash(git fetch origin main)",
       "Bash(git worktree:*)",
       "Bash(gh pr view:*)",
       "Bash(gh pr list:*)",
@@ -72,7 +76,8 @@
       "Bash(git push* -d *)",
       "Bash(git push* --mirror*)",
       "Bash(git fetch*upload-pack*)",
-      "Bash(git fetch*--exec*)"
+      "Bash(git fetch*--exec*)",
+      "Bash(git fetch*--u*)"
     ]
   }
 }
