@@ -13,5 +13,8 @@ labels: []
 
 ## Out of scope
 
+## Hot files
+<!-- Shared files this task will touch (Makefile, .github/workflows/*, settings.json, CLAUDE.md, docs/process/*, pyproject.toml, uv.lock) or "none". Tasks sharing one are not run in parallel. -->
+
 ## Owner
 <!-- Role label: agent:<role>; milestone:Mx; type:* -->

@@ -40,6 +40,25 @@ at the current head matches, every commit on the first-parent chain after `QA-Co
 already on the pinned base tip, CI is green on the head and the branch is up to date. **PRs that touch `scripts/update_pr.py`,
 `scripts/prdiff.py`, `scripts/qa_diff.py` or `.claude/settings.json` get explicit QA scrutiny of what the scripts can call.**
 
+## Keeping branches current and avoiding conflicts
+Agents cannot merge, rebase or force-push, so a conflict with `main` cannot be repaired in place and costs a fresh branch, a new PR and a
+QA round. These rules prevent most of them (decision: team process, no permission change):
+- **Hot files.** Files that many tasks touch (`Makefile`, `.github/workflows/*`, `tests/unit/test_makefile.py`, `.claude/settings.json`,
+  `CLAUDE.md`, `docs/process/*`, `pyproject.toml`, `uv.lock`) are listed in each task issue under "Hot files". The Staff Engineer does
+  **not** run two tasks in parallel that list the same hot file: they are serialized in the parallelism map, or split first
+  (chore #62 turns the Makefile, workflows and Makefile tests into per-area files).
+- **Short-lived branches.** One task, one small PR. A task that cannot finish quickly is split.
+- **Update before you push.** Before opening a PR and before every push, the agent runs `git fetch origin` and checks it is not behind
+  `origin/main`. If it is behind, it runs `python3 scripts/update_pr.py <n>` on its own PR (or, before the PR exists, stops and asks the
+  Staff Engineer), then `git pull --ff-only`. If GitHub refuses because of a conflict, the agent stops and returns `RESULT: BLOCKED`
+  with the conflicting files; it does not improvise.
+- **Conflict scan after every merge.** After each merge to `main` the Staff Engineer lists the open PRs that now conflict (read-only
+  scan, issue #61, `scripts/pr_conflicts.py` once it exists; `gh pr list --json number,mergeStateStatus` meanwhile), updates the clean
+  ones with `update_pr.py`, and dispatches the owning agent for the conflicting ones **immediately**, while the resolution is small.
+- **Verdicts survive clean updates only.** A clean `update_pr.py` merge keeps QA's approval (ADR-0004 carry-over). A conflict
+  resolution changes a file the PR touches, so QA reviews it again; ask QA for a **delta review** of the merge commit's combined diff
+  and not a full re-review.
+
 ## Stack lock
 Only one agent uses the running Docker stack/ports at a time: `make stack-lock` before, `make stack-unlock` after (always, even on failure).
 The lock lives in the git common dir (`<repo>/.git/stack-lock`), so it is shared by every worktree.
