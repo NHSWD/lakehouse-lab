@@ -66,3 +66,20 @@ def test_abbreviated_upload_pack_matches_no_allow_rule():
         pattern = rule.removeprefix("Bash(").removesuffix(")")
         assert not fnmatch.fnmatchcase(cmd, pattern.replace(":*", " *")), rule
     assert any(fnmatch.fnmatchcase(cmd, r[5:-1]) for r in PERMS["deny"] if r.startswith("Bash(git fetch*--u"))
+
+
+def test_adr_0004_allow_rules_are_exact_script_rules_and_no_deny_was_removed():
+    import subprocess
+
+    assert {"Bash(python3 scripts/update_pr.py *)", "Bash(python3 scripts/qa_diff.py *)"} <= set(PERMS["allow"])
+    scripts = [a for a in PERMS["allow"] if a.startswith("Bash(python3 scripts/")]
+    assert sorted(scripts) == sorted(
+        f"Bash(python3 scripts/{s}.py *)" for s in ("pr_ready", "conventions", "update_pr", "qa_diff")
+    )
+    for d in ("Bash(gh api*-X*)", "Bash(gh api*--method*)", "Bash(gh api*merge*)", "Bash(gh api * -X PUT *merge*)"):
+        assert d in PERMS["deny"]
+    assert not [a for a in PERMS["allow"] if "update-branch" in a or a.startswith("Bash(gh api")]
+    root = Path(__file__).resolve().parents[2]
+    old = subprocess.run(["git", "show", "origin/main:.claude/settings.json"], cwd=root, capture_output=True, text=True)
+    if old.returncode == 0:
+        assert set(json.loads(old.stdout)["permissions"]["deny"]) <= set(PERMS["deny"])

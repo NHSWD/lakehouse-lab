@@ -14,6 +14,8 @@
       "Bash(uv run ruff*)",
       "Bash(uv run pytest*)",
       "Bash(python3 scripts/pr_ready.py *)",
+      "Bash(python3 scripts/update_pr.py *)",
+      "Bash(python3 scripts/qa_diff.py *)",
       "Bash(python3 scripts/conventions.py *)",
       "Bash(git status:*)",
       "Bash(git diff:*)",

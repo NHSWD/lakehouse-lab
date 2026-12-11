@@ -20,14 +20,25 @@ has no `git push` allow rule (a wildcard cannot be made safe against refspecs li
 is reviewed; pushes to `main`, refspec/`+`/force/delete pushes are denied outright.
 
 ## QA verdict comment (machine-read by `make pr-ready`)
-One comment per review. Lines must appear verbatim and alone on their line:
+One comment per review. Lines must appear verbatim and alone on their line (`QA-Diff` is optional for the parser, required of QA unless the exception below applies):
 ```
 QA-Verdict: APPROVED            # or CHANGES_REQUESTED
 QA-Commit: <full 40-char head SHA reviewed>
+QA-Diff: <64-hex fingerprint>   # see below; omitted when the head moved
 ```
 followed by the human-readable review (what was run, per-criterion findings, issues). Add label `qa:approved` only on APPROVED. The
 gate uses the **latest verdict comment written by an `OWNER`, `MEMBER` or `COLLABORATOR`** (`authorAssociation`, constant
-`TRUSTED_ASSOCIATIONS` in `scripts/pr_ready.py`); the repo is public, so verdicts from anyone else are ignored; a push after approval changes the head SHA and invalidates it, so QA must re-review.
+`TRUSTED_ASSOCIATIONS` in `scripts/pr_ready.py`); the repo is public, so verdicts from anyone else are ignored; an authored push after approval changes the head SHA and invalidates it, so QA must re-review.
+
+**QA-Diff and carry-over (ADR-0004).** QA gets the line by running `python3 scripts/qa_diff.py <n> <reviewed-head-sha>` (read-only). It
+prints `QA-Diff: <fingerprint>`: the sha256 over `<status> <previous_filename or -> <filename> <blob sha>` lines of `pulls/{n}/files`, sorted
+by path, computed by the same code (`scripts/prdiff.py`) the gate uses. **QA writes `QA-Diff` on every verdict except when the head moved**:
+the helper reads `pulls/{n}` before and after paginating and exits non-zero without printing when the head changed in between or is not
+the SHA QA reviewed (for example `update_pr.py` ran meanwhile). Then QA omits `QA-Diff` (or re-reviews at the new head); a verdict without
+`QA-Diff` never carries over. Lists of 3000 files are refused. The gate accepts a verdict on an older `QA-Commit` only if the fingerprint
+at the current head matches, every commit on the first-parent chain after `QA-Commit` (at most 250 steps) is a merge whose other parents are
+already on the pinned base tip, CI is green on the head and the branch is up to date. **PRs that touch `scripts/update_pr.py`,
+`scripts/prdiff.py`, `scripts/qa_diff.py` or `.claude/settings.json` get explicit QA scrutiny of what the scripts can call.**
 
 ## Stack lock
 Only one agent uses the running Docker stack/ports at a time: `make stack-lock` before, `make stack-unlock` after (always, even on failure).
@@ -40,10 +51,13 @@ Status, the merge queue and decisions are derived from GitHub, so they never nee
 - **Decisions**: issues labelled `decision` (template `.github/ISSUE_TEMPLATE/decision.md`: context, options,
   recommendation). The executive's answer is a closing comment.
 - **History**: `git log`, `gh pr list --state all`, closed `decision` issues.
-- **No pushes after QA approval.** A push changes the head SHA and invalidates the verdict. Anything that must be kept
+- **No authored pushes after QA approval.** A new authored commit changes the head SHA and invalidates the verdict (a merge of the base made by
+  `scripts/update_pr.py` can carry the verdict over, see the QA verdict section). Anything that must be kept
   in a file (an ADR, a research note, docs) is written **before** QA reviews, so QA reviews exactly what merges.
 
 ## Gate and merge
+After **any merge to `main`** the Staff Engineer runs `python3 scripts/update_pr.py <n>` (or `make update-pr PR=<n>`, which prompts) for each open PR,
+then the gate. The script's only write is `PUT /repos/{o}/{r}/pulls/{n}/update-branch` with `expected_head_sha`; it rejects every other method and endpoint.
 `make pr-ready PR=<n>` (or `python3 scripts/pr_ready.py <n>`) is read-only. When it passes, the Staff Engineer labels
 `ready-for-merge` and posts the management summary as a PR comment. **Only the executive merges.**
 
@@ -53,7 +67,9 @@ DOCTOR_ARGS=...` only `[A-Za-z0-9 ._=-]`; values are exported and used quoted, s
 prevented. **Make-level** expansion (`PR='$(shell cmd)1'`, any extra `X='$(shell ...)'`) happens before the recipe and cannot be
 prevented by the Makefile. Therefore the allow list holds only exact `make <target>` strings without `*` (`make check`, `make
 conventions`, ...); `make pr-ready` and `make doctor` are not allowed, so they prompt. Unprompted gate runs use `python3 scripts/pr_ready.py <n>`
-(allowed as `python3 scripts/pr_ready.py *`, which validates its own argv). `uv` is allowed only as `uv sync*`, `uv run ruff*`, `uv run pytest*`.
+(allowed as `python3 scripts/pr_ready.py *`, which validates its own argv). The same trust model covers `python3 scripts/conventions.py *`,
+`python3 scripts/update_pr.py *` (digits-only argv; the only allowed write, see Gate and merge) and `python3 scripts/qa_diff.py *` (digits plus a 40-hex SHA, GET only);
+`make update-pr` is not allow-listed. Direct `gh api -X`/`--method` stays denied. `uv` is allowed only as `uv sync*`, `uv run ruff*`, `uv run pytest*`.
 `git fetch` is allowed only as exact strings (`git fetch`, `git fetch origin`, `git fetch -q origin`, `git fetch --prune origin`, `git fetch origin main`), because git accepts abbreviated options (`--upl=<cmd>` runs a program) that substring denies cannot catch; the `git fetch*upload-pack*`, `*--exec*` and `*--u*` denies are best-effort defence in depth. `conventions.py commits` rejects a range starting with `-`. `make stack-unlock` has no owner check: anyone may release the lock.
 In the gate, a required CI check must be `success` (skipped/neutral does not count), the latest run per check name wins, and a run
 without `startedAt` counts as the newest.

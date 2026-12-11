@@ -10,9 +10,10 @@ what needs an executive decision. Full plan: `docs/MASTER_PLAN.md`. Current stat
 3. **Execute**: one git worktree + one branch per task; dev agent works only there.
 4. **Self-verify**: `make check`, relevant smoke test, filled-in PR template.
 5. **QA review** (`qa-reviewer`): verdict comment bound to the head SHA + `qa:approved` label. Max 3 fix loops.
-6. **Gate**: `make pr-ready PR=<n>`. Every check must pass; any push after approval invalidates QA.
+6. **Gate**: `make pr-ready PR=<n>`. Every check must pass; an authored push after approval invalidates QA. A merge of `main` into the PR
+   (right after any merge to `main`, run `python3 scripts/update_pr.py <n>` per open PR) does not, if the PR's file blobs are unchanged and CI is green (ADR-0004).
 7. **Merge recommendation**: label `ready-for-merge`, post the management summary comment. The queue is `gh pr list --label ready-for-merge`.
-   Never push to a PR branch after QA approval: it invalidates the verdict. Bookkeeping lives in GitHub
+   Never push to a PR branch after QA approval: an authored commit invalidates the verdict (base merges via `update_pr.py` carry over, ADR-0004). Bookkeeping lives in GitHub
    (labels, comments, issues), not in files.
    **The user merges. Agents never merge, approve, or push to `main`.**
 

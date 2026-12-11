@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help sync lint fmt test check conventions pr-ready doctor up stack-lock stack-unlock
+.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor up stack-lock stack-unlock
 
 UV ?= uv
 BASE ?= origin/main
@@ -44,6 +44,10 @@ conventions: ## Conventional Commits/Branch + Agent trailer on this branch (BASE
 pr-ready: ## ready-for-merge gate: make pr-ready PR=<n>
 	@case "$$PR" in ""|*[!0-9]*) echo "usage: make pr-ready PR=<n> (digits only)"; exit 2;; esac
 	@python3 scripts/pr_ready.py "$$PR"
+
+update-pr: ## update a PR branch with its base via GitHub (ADR-0004): make update-pr PR=<n>
+	@case "$$PR" in ""|*[!0-9]*) echo "usage: make update-pr PR=<n> (digits only)"; exit 2;; esac
+	@python3 scripts/update_pr.py "$$PR"
 
 doctor: ## preflight: Docker, RAM, arch, ports (DOCTOR_ARGS="--strict --json --profile core")
 	@case "$$DOCTOR_ARGS" in *[!A-Za-z0-9\ ._=-]*) echo "invalid DOCTOR_ARGS (allowed: A-Za-z0-9 space . _ = -)"; exit 2;; esac; \

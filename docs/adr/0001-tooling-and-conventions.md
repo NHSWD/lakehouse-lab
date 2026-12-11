@@ -47,6 +47,12 @@ checks plus an approving review from the executive, and `.claude/settings.json` 
 `$(shell ...)` expansion, so any argument must prompt) and `uv` is limited to `sync`, `run ruff`, `run pytest` (amended by the D1 hardening, issue #5). QA verdicts are bound to the head SHA, so any later push
 invalidates approval, and only comments by an `OWNER`, `MEMBER` or `COLLABORATOR` count as verdicts.
 
+> **Amended by ADR-0004.** (1) The QA binding: a verdict on an older commit is still accepted when the PR side since then is merge-only
+> and the changed files' blobs are unchanged (`QA-Diff` fingerprint, CI green on the new head); any authored push still invalidates it.
+> (2) The sentence about denied write-method `gh api` calls stays true for direct calls (no deny was removed or narrowed), with one
+> exception by design: `python3 scripts/update_pr.py *` and the read-only `python3 scripts/qa_diff.py *` are allowed, and `update_pr.py`
+> can call only `PUT .../pulls/{n}/update-branch` (plus GETs on PR, commit, branch and compare data).
+
 The permission list is a guardrail against accidents, **not a security boundary**: allows such as `git log:*`/`git status:*` can be
 chained into command execution and `make test` runs agent-written code. The real boundary is GitHub-side branch protection (D2), the
 bot's Write-only role, and the executive's review.
