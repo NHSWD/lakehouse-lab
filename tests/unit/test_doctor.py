@@ -136,6 +136,12 @@ def test_ram_boundaries(gib, status):
     assert d.check_ram(ARM, info_ok(mem=int(gib * GIB))).status == status
 
 
+def test_ram_warn_message_matches_adr_0002():
+    r = d.check_ram(ARM, info_ok(mem=16 * GIB))
+    assert r.status == d.WARN
+    assert "core plus one small profile only" in r.message
+
+
 def test_ram_thresholds_are_constants():
     assert (d.RAM_FAIL_BELOW_GIB, d.RAM_PASS_MIN_GIB, d.RAM_PASS_MAX_GIB) == (12, 22, 26)
 
