@@ -9,5 +9,5 @@ WARN 12-22 or above 26, FAIL below 12; provisional until ADR-0002) and host port
 
 Ports come from `deploy/ports.toml` (profile `core` by default; pick another with `PROFILE=` or `--profile`).
 
-Exit codes: `0` no FAIL, `1` any FAIL, `2` usage error. Options go through `DOCTOR_ARGS`:
+Exit codes of `python3 scripts/doctor.py`: `0` no FAIL, `1` any FAIL, `2` usage error. Under `make doctor`, GNU make reports any failing recipe as exit `2`, so use the script directly if you need to tell FAIL from a usage error. Options go through `DOCTOR_ARGS`:
 `make doctor DOCTOR_ARGS="--strict"` (WARN fails too) or `DOCTOR_ARGS="--json"` (machine-readable).
