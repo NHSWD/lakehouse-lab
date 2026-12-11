@@ -41,17 +41,17 @@ already on the pinned base tip, CI is green on the head and the branch is up to 
 `scripts/prdiff.py`, `scripts/qa_diff.py` or `.claude/settings.json` get explicit QA scrutiny of what the scripts can call.**
 
 ## Keeping branches current and avoiding conflicts
-Agents cannot merge, rebase or force-push (`git merge:*` is denied until P3, issue #65, lands). A conflict with `main` therefore cannot
-be repaired in place today and costs a fresh branch, a new PR and a QA round. These rules prevent most of them and say what happens
-when one still occurs. Team process; no permission change.
+Agents cannot rebase or force-push, and `git merge:*` stays denied; the only way an agent merges is the allow-listed wrapper
+`scripts/merge_main.py` (see 'Resolving conflicts on your own branch'), which merges `origin/main` into its own feature branch. These rules
+prevent most conflicts and say what happens when one still occurs. Team process; no permission change.
 - **Hot files.** Files that many tasks touch (`Makefile`, `.github/workflows/*`, `tests/unit/test_makefile.py`,
   `.claude/settings.json`, `CLAUDE.md`, `docs/process/*`, `pyproject.toml`, `uv.lock`) are listed in each task issue under "Hot files".
   The Staff Engineer does **not** run two tasks in parallel that list the same hot file: they are serialized in the parallelism map, or
   split first (chore #62 will turn the Makefile, workflows and Makefile tests into per-area files).
 - **Short-lived branches.** One task, one small PR. A task that cannot finish quickly is split.
-- **Check before you open the PR.** Before the first push the agent runs `git fetch origin` and `git rev-list --count HEAD..origin/main`.
-  If the count is not 0 and the branch has no PR yet, it stops and returns `RESULT: BLOCKED` (it cannot merge `main` in yet); the
-  Staff Engineer starts a fresh branch from `main` and the agent re-applies its work.
+- **Check before you open the PR.** Before the first push the agent runs `git fetch origin` and `git rev-list --count HEAD..refs/remotes/origin/main`.
+  If the count is not 0 and the branch has no PR yet, it runs `python3 scripts/merge_main.py merge` before the first push and, on a conflict,
+  resolves it as described in 'Resolving conflicts on your own branch'.
 - **Push first, then update.** Once a PR exists, an agent that finds its branch behind (a) pushes its own commits, (b) runs
   `python3 scripts/update_pr.py <n>` (GitHub performs the merge asynchronously and answers 202), (c) waits until
   `gh pr view <n> --json headRefOid` shows a new head, (d) runs `git pull --ff-only`, and only then commits more work. It never
@@ -64,13 +64,10 @@ when one still occurs. Team process; no permission change.
 - **What QA's approval survives.** A clean `update_pr.py` merge keeps QA's approval only if the PR carries a `QA-Diff` line, none of the
   PR's own files also changed on `main` (otherwise the fingerprint changes: ADR-0004 s3 and s4), the chain is merge-only and CI is
   green. Hot files are the likeliest to change on both sides, so expect QA to review again when a PR touches one.
-- **When a conflict happens (today).** The Staff Engineer starts a fresh branch from `main`, the owning agent re-applies its work
-  (files that did not conflict via `git checkout <old head> -- <path>`, conflicting files by hand against `main`), opens a new PR that
-  supersedes the old one, and QA reviews it against the head it reviewed before (identical files can be compared byte for byte; the
-  hand-merged files get the attention).
-- **When a conflict happens (after P3, issue #65).** The owning agent runs the allow-listed `scripts/merge_main.py` on its own
-  branch, resolves, commits and pushes normally. Because a resolution changes a PR file, QA then does a **delta review** of the merge
-  commit's combined diff and not a full re-review. Until P3 is merged this flow does not exist.
+- **When a conflict happens.** The owning agent runs `python3 scripts/merge_main.py merge` on its own branch, resolves, commits and pushes
+  normally (full flow, limits and the QA pre-step: 'Resolving conflicts on your own branch'). Because a resolution changes a PR file, QA does a
+  **delta review** of the merge commit, but only after the pre-step there passes; otherwise QA reviews the whole PR. If the agent cannot
+  resolve it, it runs `merge_main.py abort` and returns `RESULT: BLOCKED` with the conflicting files.
 
 ## Stack lock
 Only one agent uses the running Docker stack/ports at a time: `make stack-lock` before, `make stack-unlock` after (always, even on failure).
@@ -124,9 +121,11 @@ Flow: `python3 scripts/merge_main.py merge`. Clean: run `make check`, push norma
 merge in progress; resolve them, `git add`, `git commit` (no `--amend`, no rebase), `make check`, push normally. To give up: `merge_main.py abort`.
 Before QA approval this is an ordinary push. After approval an authored push invalidates the verdict (see Bookkeeping). The gate does not care who
 made a merge: a **clean** `merge_main.py merge` that changes none of the PR's files can carry over like an `update_pr.py` merge (ADR-0004), but a conflict
-resolution that changes PR files does not, so QA re-reviews with a **delta review** (`.claude/agents/qa-reviewer.md`). Mandatory first step: verify the
-merge commit's first parent is the previously reviewed head SHA and `git merge-base --is-ancestor <merge>^2 origin/main` succeeds. If either fails, QA does a
-FULL review, because `git show --cc` hides content taken unchanged from a parent. Only then review `git show --cc <merge>` and the resolved files.
+resolution that changes PR files does not, so QA re-reviews with a **delta review** (`.claude/agents/qa-reviewer.md`). Mandatory first step: after `git fetch origin`, QA may do a delta review only if ALL hold:
+(a) `<merge>` is the current PR head (`gh pr view <n> --json headRefOid`); (b) it has exactly two parents (`git rev-list --parents -n1 <merge>`
+prints `<merge>` followed by exactly two SHAs); (c) `<merge>^1` is the last reviewed SHA; (d) `git merge-base --is-ancestor <merge>^2
+refs/remotes/origin/main` exits 0 (fully qualified: the short name can resolve to a local branch or tag). If any check fails, QA does a FULL review,
+because `git show --cc` hides content taken unchanged from a parent. Only then review `git show --cc <merge>` and the resolved files.
 
 ## What the permission list is not
 `.claude/settings.json` is a guardrail against accidents, **not a security boundary**: existing allows such as `git log:*` and
