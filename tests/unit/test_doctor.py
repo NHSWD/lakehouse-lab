@@ -472,6 +472,7 @@ def test_load_ports_works_for_every_profile(profile):
 def test_host_native_ollama_is_not_probed_for_conflicts():
     assert 11434 in _ports_data()["host_native"]["ai"].values()
     assert 11434 not in d.load_ports(PORTS_FILE, "ai").values()
+
     def factory(*a, **k):
         raise AssertionError("ai profile has no container ports to probe")
 
