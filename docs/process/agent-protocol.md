@@ -40,6 +40,11 @@ prevented. **Make-level** expansion (`PR='$(shell cmd)1'`, any extra `X='$(shell
 prevented by the Makefile. Therefore the allow list holds only exact `make <target>` strings without `*` (`make check`, `make
 conventions`, ...); `make pr-ready` and `make doctor` are not allowed, so they prompt. Unprompted gate runs use `python3 scripts/pr_ready.py <n>`
 (allowed as `python3 scripts/pr_ready.py *`, which validates its own argv). `uv` is allowed only as `uv sync*`, `uv run ruff*`, `uv run pytest*`.
-`git fetch*upload-pack*` and `*--exec*` are denied (arbitrary command execution). `make stack-unlock` has no owner check: anyone may release the lock.
+`git fetch` is allowed only as exact strings (`git fetch`, `git fetch origin`, `git fetch -q origin`, `git fetch --prune origin`, `git fetch origin main`), because git accepts abbreviated options (`--upl=<cmd>` runs a program) that substring denies cannot catch; the `git fetch*upload-pack*`, `*--exec*` and `*--u*` denies are best-effort defence in depth. `conventions.py commits` rejects a range starting with `-`. `make stack-unlock` has no owner check: anyone may release the lock.
 In the gate, a required CI check must be `success` (skipped/neutral does not count), the latest run per check name wins, and a run
 without `startedAt` counts as the newest.
+
+## What the permission list is not
+`.claude/settings.json` is a guardrail against accidents, **not a security boundary**: existing allows such as `git log:*` and
+`git status:*` can be chained into command execution (`git log --output=`, `core.fsmonitor`), and `make test` runs agent-written code.
+The real boundary is GitHub-side: branch protection on `main` (D2), the bot being a Write-only collaborator, and the executive's review.
