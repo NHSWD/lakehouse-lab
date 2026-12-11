@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Ready-for-merge gate: `make pr-ready PR=<n>`.
 
-A PR is ready only if EVERY check passes (docs/process/agent-protocol.md, plan step 6).
+A PR is ready only if EVERY check passes (docs/process/qa-and-gate.md, plan step 6).
 Read-only: it never merges, approves or edits anything.
 """
 

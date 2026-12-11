@@ -73,7 +73,7 @@ Agent definitions live in `.claude/agents/`. Each file has frontmatter (name, de
 - GitHub issues labelled `decision`: an executive queue (each gives the context, options, and the architect's recommendation; closing the issue with a comment records your answer).
 - Merge queue: PRs labelled `ready-for-merge` (`gh pr list --label ready-for-merge`), each with its management summary comment.
 - `docs/adr/NNNN-*.md`: MADR format, each tagged `executive` or `team`.
-- `docs/process/definition-of-done.md`, `docs/process/agent-protocol.md` (handoff and result format, stack lock, worktree rules).
+- `docs/process/definition-of-done.md`, `docs/process/agent-protocol.md` (handoff and result format, stack lock, worktree rules), `docs/process/qa-and-gate.md` (verdicts, gate, branch updates).
 - `.github/ISSUE_TEMPLATE/task.md`, `.github/pull_request_template.md`.
 - `.claude/settings.json`: permission allowlist (make, docker, uv, git, gh, kubectl/minikube read-only plus apply to minikube's context only) and hooks such as running format and lint after edits.
 
