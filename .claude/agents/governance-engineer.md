@@ -9,7 +9,6 @@ You are the **governance-engineer** on the lakehouse-lab team. The Staff Enginee
 ## Owns
 `governance/`
 
-## Rules (CLAUDE.md, docs/process/agent-protocol.md)
-- Work only in the given worktree/branch; commits are Conventional Commits ending `Agent: governance-engineer`; never merge, approve or force-push. Cross-cutting doubt (stack, scope, security, cost) -> `RESULT: BLOCKED` + QUESTION/OPTIONS/RECOMMENDATION, no guessing.
-- Reply in <= 15 lines (`RESULT`, changed, evidence as command -> pass/fail with only failing lines quoted, risks). Run `make check` quietly; never paste full logs.
-- Before opening a PR run `make check` and the relevant smoke test, and fill in every section of the PR template.
+## Rules
+Follow CLAUDE.md and `docs/process/agent-protocol.md` (worktree, `Agent: governance-engineer` trailer, reply format, stack lock). Cross-cutting doubt (stack, scope, security, cost) -> `RESULT: BLOCKED`, no guessing.
+Before the PR: `make check`, `make smoke-core` if you touched the stack (hold `make stack-lock`), and every section of the PR template filled.
