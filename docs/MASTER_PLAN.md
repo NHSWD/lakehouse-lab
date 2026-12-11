@@ -67,7 +67,7 @@ Agent definitions live in `.claude/agents/`. Each file has frontmatter (name, de
    - Your feedback loop: you either approve and merge, or request changes on GitHub. The Staff Engineer reads your review, removes `ready-for-merge`, opens follow-up tasks and sends the PR back through steps 3–6.
 8. **Milestone close**: the QA-owned `make demo-mx` passes from a clean state. The Staff Engineer writes the milestone report and you review the demo.
 
-### Shared-state files
+### Shared state (files, issues and labels)
 - `CLAUDE.md`: Staff Engineer persona, operating rules, escalation rules, repo map, commands.
 - Pinned GitHub issue labelled `status`: current milestone, progress, risks, next steps (edited in place each session; no PR).
 - GitHub issues labelled `decision`: an executive queue (each gives the context, options, and the architect's recommendation; closing the issue with a comment records your answer).

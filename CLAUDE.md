@@ -31,5 +31,5 @@ The executive's answer is recorded by closing the issue with a comment; open one
 `make help` · `make check` (lint+tests) · `make conventions` · `make pr-ready PR=<n>` · `make stack-lock|stack-unlock`
 
 ## Repo map
-`docs/` plan, ADRs, process, research, milestones, status files · `scripts/` dev tooling (stdlib Python) · `tests/unit/` ·
+`docs/` plan, ADRs, process, research, milestones · `scripts/` dev tooling (stdlib Python) · `tests/unit/` ·
 `.github/` templates + CI · `.claude/` agents + settings (permission denies are part of the safety model; never weaken them).

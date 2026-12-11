@@ -61,4 +61,4 @@ without `startedAt` counts as the newest.
 ## What the permission list is not
 `.claude/settings.json` is a guardrail against accidents, **not a security boundary**: existing allows such as `git log:*` and
 `git status:*` can be chained into command execution (`git log --output=`, `core.fsmonitor`), and `make test` runs agent-written code.
-The real boundary is GitHub-side: branch protection on `main` (D2), the bot being a Write-only collaborator, and the executive's review.
+The real boundary is GitHub-side: branch protection on `main` (decision #13), the bot being a Write-only collaborator, and the executive's review.
