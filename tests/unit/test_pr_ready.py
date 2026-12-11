@@ -30,7 +30,7 @@ def make_pr(**over):
         "headRefOid": HEAD,
         "baseRefName": "main",
         "labels": [{"name": "qa:approved"}],
-        "comments": [{"body": f"QA-Verdict: APPROVED\nQA-Commit: {HEAD}\n"}],
+        "comments": [{"authorAssociation": "COLLABORATOR", "body": f"QA-Verdict: APPROVED\nQA-Commit: {HEAD}\n"}],
         "commits": [
             {"oid": HEAD, "messageHeadline": "feat(doctor): add make doctor", "messageBody": "Agent: platform-engineer"}
         ],
@@ -62,14 +62,16 @@ def test_push_after_approval_invalidates_qa():
 
 
 def test_qa_changes_requested_fails():
-    pr = make_pr(comments=[{"body": f"QA-Verdict: CHANGES_REQUESTED\nQA-Commit: {HEAD}"}])
+    pr = make_pr(
+        comments=[{"authorAssociation": "COLLABORATOR", "body": f"QA-Verdict: CHANGES_REQUESTED\nQA-Commit: {HEAD}"}]
+    )
     assert "QA APPROVED on latest commit SHA" in failing(run(pr))
 
 
 def test_latest_qa_verdict_wins():
     comments = [
-        {"body": f"QA-Verdict: APPROVED\nQA-Commit: {HEAD}"},
-        {"body": f"QA-Verdict: CHANGES_REQUESTED\nQA-Commit: {HEAD}"},
+        {"authorAssociation": "COLLABORATOR", "body": f"QA-Verdict: APPROVED\nQA-Commit: {HEAD}"},
+        {"authorAssociation": "COLLABORATOR", "body": f"QA-Verdict: CHANGES_REQUESTED\nQA-Commit: {HEAD}"},
     ]
     assert "QA APPROVED on latest commit SHA" in failing(run(make_pr(comments=comments)))
 
@@ -126,3 +128,69 @@ def test_bad_branch_title_or_missing_trailer_fail():
 
 def test_draft_or_closed_fails():
     assert "PR is open and not a draft" in failing(run(make_pr(isDraft=True)))
+
+
+def _forged(assoc, verdict="APPROVED"):
+    return {"authorAssociation": assoc, "body": f"QA-Verdict: {verdict}\nQA-Commit: {HEAD}"}
+
+
+def test_forged_verdict_from_untrusted_association_is_ignored():
+    for assoc in ("NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "MANNEQUIN", None):
+        pr = make_pr(comments=[_forged(assoc)])
+        results = run(pr)
+        assert failing(results) == ["QA APPROVED on latest commit SHA"], assoc
+        assert "no QA verdict" in results["QA APPROVED on latest commit SHA"].detail
+
+
+def test_untrusted_comment_cannot_override_trusted_verdict():
+    for trusted in ("OWNER", "MEMBER", "COLLABORATOR"):
+        comments = [_forged(trusted), _forged("NONE", "CHANGES_REQUESTED")]
+        assert failing(run(make_pr(comments=comments))) == [], trusted
+
+
+def test_trusted_associations_constant():
+    assert p.TRUSTED_ASSOCIATIONS == {"OWNER", "MEMBER", "COLLABORATOR"}
+
+
+def _run(name, conclusion, started, status="COMPLETED"):
+    return {"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion, "startedAt": started}
+
+
+def test_required_check_skipped_or_neutral_is_not_passing():
+    for concl in ("SKIPPED", "NEUTRAL"):
+        roll = [_run("conventions", "SUCCESS", "t1"), _run("lint-test", concl, "t1")]
+        assert failing(run(make_pr(statusCheckRollup=roll))) == ["CI green on latest commit"], concl
+
+
+def test_optional_check_skipped_is_fine():
+    roll = make_pr()["statusCheckRollup"] + [_run("extra", "SKIPPED", "t1")]
+    assert failing(run(make_pr(statusCheckRollup=roll))) == []
+
+
+def test_duplicate_runs_latest_wins_regardless_of_order():
+    ok, cancelled = (
+        _run("lint-test", "SUCCESS", "2026-01-01T10:00:00Z"),
+        _run("lint-test", "CANCELLED", "2026-01-01T11:00:00Z"),
+    )
+    base = [_run("conventions", "SUCCESS", "2026-01-01T10:00:00Z")]
+    # newer cancelled run hides an older success, in either list order
+    assert "CI green on latest commit" in failing(run(make_pr(statusCheckRollup=base + [ok, cancelled])))
+    assert "CI green on latest commit" in failing(run(make_pr(statusCheckRollup=base + [cancelled, ok])))
+    # newer success supersedes an older cancelled run, in either list order
+    old_cancel = _run("lint-test", "CANCELLED", "2026-01-01T09:00:00Z")
+    assert failing(run(make_pr(statusCheckRollup=base + [old_cancel, ok]))) == []
+    assert failing(run(make_pr(statusCheckRollup=base + [ok, old_cancel]))) == []
+
+
+def test_run_without_started_at_counts_as_newest():
+    old_ok = _run("lint-test", "SUCCESS", "2026-01-01T10:00:00Z")
+    queued = {"__typename": "CheckRun", "name": "lint-test", "status": "QUEUED", "conclusion": None}
+    base = [_run("conventions", "SUCCESS", "2026-01-01T10:00:00Z")]
+    for order in ([old_ok, queued], [queued, old_ok]):
+        assert "CI green on latest commit" in failing(run(make_pr(statusCheckRollup=base + order)))
+
+
+def test_incomplete_required_run_is_pending():
+    roll = [_run("conventions", "SUCCESS", "t1"), _run("lint-test", None, "t2", status="IN_PROGRESS")]
+    r = run(make_pr(statusCheckRollup=roll))["CI green on latest commit"]
+    assert not r.ok and "pending" in r.detail

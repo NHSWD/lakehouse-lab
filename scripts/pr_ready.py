@@ -17,6 +17,8 @@ sys.path.insert(0, __file__.rsplit("/", 1)[0])
 import conventions  # noqa: E402
 
 REQUIRED_CHECKS = ("conventions", "lint-test")
+# Only verdicts from people with write access count: the repo is public, anyone can comment.
+TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 QA_VERDICT_RE = re.compile(r"^QA-Verdict:\s*(?P<verdict>[A-Z_]+)\s*$", re.MULTILINE)
 QA_COMMIT_RE = re.compile(r"^QA-Commit:\s*(?P<sha>[0-9a-f]{40})\s*$", re.MULTILINE)
 CHECKBOX_RE = re.compile(r"^\s*[-*]\s+\[(?P<mark>[ xX])\]\s+(?P<text>.+)$")
@@ -64,8 +66,15 @@ def norm(s: str) -> str:
 def check_ci(pr: dict) -> Result:
     rollup = pr.get("statusCheckRollup") or []
     state: dict[str, str] = {}
+    started: dict[str, str] = {}
     for c in rollup:
         name = c.get("name") or c.get("context")
+        # duplicate runs per name (re-runs, cancelled runs): the latest start wins; ties go to later entries
+        # a run with no startedAt (queued/pending) is the newest, never hidden behind an older success
+        when = c.get("startedAt") or "\uffff"
+        if name in started and when < started[name]:
+            continue
+        started[name] = when
         if c.get("__typename") == "StatusContext":
             state[name] = "success" if c.get("state") == "SUCCESS" else str(c.get("state")).lower()
         elif c.get("status") != "COMPLETED":
@@ -73,7 +82,10 @@ def check_ci(pr: dict) -> Result:
         else:
             state[name] = str(c.get("conclusion")).lower()
     missing = [n for n in REQUIRED_CHECKS if n not in state]
-    bad = {n: s for n, s in state.items() if s not in {"success", "skipped", "neutral"}}
+    # a required check that was skipped or neutral verified nothing, so it must be a real success
+    bad = {
+        n: s for n, s in state.items() if s != "success" and (n in REQUIRED_CHECKS or s not in {"skipped", "neutral"})
+    }
     if missing or bad:
         return Result("CI green on latest commit", False, f"missing={missing} failing/pending={bad}")
     return Result("CI green on latest commit", True, ", ".join(sorted(state)))
@@ -94,10 +106,10 @@ def check_qa(pr: dict) -> Result:
     verdicts = [
         (QA_VERDICT_RE.search(c["body"]), QA_COMMIT_RE.search(c["body"]))
         for c in pr["comments"]
-        if QA_VERDICT_RE.search(c["body"])
+        if QA_VERDICT_RE.search(c["body"]) and c.get("authorAssociation") in TRUSTED_ASSOCIATIONS
     ]
     if not verdicts:
-        return Result(name, False, "no QA verdict comment")
+        return Result(name, False, "no QA verdict comment from an OWNER/MEMBER/COLLABORATOR")
     verdict, commit = verdicts[-1]
     if verdict["verdict"] != "APPROVED":
         return Result(name, False, f"latest QA verdict is {verdict['verdict']}")

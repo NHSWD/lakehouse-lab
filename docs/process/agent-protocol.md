@@ -15,7 +15,9 @@ QUESTION/OPTIONS/RECOMMENDATION: <only when BLOCKED: do not guess on cross-cutti
 
 ## Worktrees and branches
 `git worktree add -b <type>/<description> ../lakehouse-lab-wt/<name> <base>`. Branch names follow ADR-0001. Agents commit with
-`Agent: <role>` trailers, push only their own branch, and never `main`.
+`Agent: <role>` trailers, push only their own branch, and never `main`. **Pushes are not auto-approved**: `.claude/settings.json`
+has no `git push` allow rule (a wildcard cannot be made safe against refspecs like `x:main`), so every push prompts and the refspec
+is reviewed; pushes to `main`, refspec/`+`/force/delete pushes are denied outright.
 
 ## QA verdict comment (machine-read by `make pr-ready`)
 One comment per review. Lines must appear verbatim and alone on their line:
@@ -24,11 +26,25 @@ QA-Verdict: APPROVED            # or CHANGES_REQUESTED
 QA-Commit: <full 40-char head SHA reviewed>
 ```
 followed by the human-readable review (what was run, per-criterion findings, issues). Add label `qa:approved` only on APPROVED. The
-gate uses the **latest** verdict comment; a push after approval changes the head SHA and invalidates it, so QA must re-review.
+gate uses the **latest verdict comment written by an `OWNER`, `MEMBER` or `COLLABORATOR`** (`authorAssociation`, constant
+`TRUSTED_ASSOCIATIONS` in `scripts/pr_ready.py`); the repo is public, so verdicts from anyone else are ignored; a push after approval changes the head SHA and invalidates it, so QA must re-review.
 
 ## Stack lock
 Only one agent uses the running Docker stack/ports at a time: `make stack-lock` before, `make stack-unlock` after (always, even on failure).
+The lock lives in the git common dir (`<repo>/.git/stack-lock`), so it is shared by every worktree.
 
-## Gate and merge
-`make pr-ready PR=<n>` is read-only. When it passes the Staff Engineer labels `ready-for-merge`, posts the management summary, and
-appends to `docs/MERGE_QUEUE.md`. **Only the executive merges.**
+## Make input and permissions
+Validation: `make pr-ready PR=<n>` accepts digits only, `make conventions BASE=<ref>` safe ref characters only, `make doctor
+DOCTOR_ARGS=...` only `[A-Za-z0-9 ._=-]`; values are exported and used quoted, so **shell-level** injection (`PR='1; cmd'`) is
+prevented. **Make-level** expansion (`PR='$(shell cmd)1'`, any extra `X='$(shell ...)'`) happens before the recipe and cannot be
+prevented by the Makefile. Therefore the allow list holds only exact `make <target>` strings without `*` (`make check`, `make
+conventions`, ...); `make pr-ready` and `make doctor` are not allowed, so they prompt. Unprompted gate runs use `python3 scripts/pr_ready.py <n>`
+(allowed as `python3 scripts/pr_ready.py *`, which validates its own argv). `uv` is allowed only as `uv sync*`, `uv run ruff*`, `uv run pytest*`.
+`git fetch` is allowed only as exact strings (`git fetch`, `git fetch origin`, `git fetch -q origin`, `git fetch --prune origin`, `git fetch origin main`), because git accepts abbreviated options (`--upl=<cmd>` runs a program) that substring denies cannot catch; the `git fetch*upload-pack*`, `*--exec*` and `*--u*` denies are best-effort defence in depth. `conventions.py commits` rejects a range starting with `-`. `make stack-unlock` has no owner check: anyone may release the lock.
+In the gate, a required CI check must be `success` (skipped/neutral does not count), the latest run per check name wins, and a run
+without `startedAt` counts as the newest.
+
+## What the permission list is not
+`.claude/settings.json` is a guardrail against accidents, **not a security boundary**: existing allows such as `git log:*` and
+`git status:*` can be chained into command execution (`git log --output=`, `core.fsmonitor`), and `make test` runs agent-written code.
+The real boundary is GitHub-side: branch protection on `main` (D2), the bot being a Write-only collaborator, and the executive's review.

@@ -223,6 +223,5 @@ __marimo__/
 .streamlit/secrets.toml
 
 # Local agent state
-.stack-lock/
 .claude/settings.local.json
 .claude/worktrees/
