@@ -251,7 +251,7 @@ def check_ram(plat: PlatformInfo, info: DockerInfo) -> Result:
         res = Result(
             "ram",
             WARN,
-            f"Docker VM has {gib:.1f} GiB (< {RAM_PASS_MIN_GIB}): enough for the core profile only",
+            f"Docker VM has {gib:.1f} GiB (< {RAM_PASS_MIN_GIB}): enough for core plus one small profile only",
             "raise Memory to ~24 GB before enabling extra profiles",
         )
     elif gib > RAM_PASS_MAX_GIB:
