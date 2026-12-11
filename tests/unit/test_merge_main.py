@@ -237,6 +237,7 @@ def test_local_branch_named_origin_main_is_never_merged(repo, tmp_path):
     git(repo, "checkout", "-q", "-b", "origin/main")  # shadows the short name `origin/main`
     commit(repo, "evil.txt", "evil\n")
     git(repo, "checkout", "-q", "feature/x")
+    commit(repo, "mine.txt", "mine\n")
     advance_main(tmp_path, "up.txt", "up\n")
     assert mm.main(["merge_main.py", "merge"]) == 0
     assert (repo / "up.txt").exists() and not (repo / "evil.txt").exists()
@@ -244,12 +245,13 @@ def test_local_branch_named_origin_main_is_never_merged(repo, tmp_path):
 
 
 def test_remote_tag_named_origin_main_is_never_merged(repo, tmp_path):
+    commit(repo, "mine.txt", "mine\n")
     advance_main(tmp_path, "up.txt", "up\n")
     other = tmp_path / "other"
     git(other, "checkout", "-q", "-b", "evil")
     commit(other, "evil.txt", "evil\n")
     git(other, "tag", "origin/main")  # tag on an unreviewed commit; fetch auto-follows it
-    git(other, "push", "-q", "origin", "origin/main")
+    git(other, "push", "-q", "origin", "evil", "origin/main")
     assert mm.main(["merge_main.py", "merge"]) == 0
     assert "origin/main" in git(repo, "tag", "-l").split()  # the tag really was fetched
     assert (repo / "up.txt").exists() and not (repo / "evil.txt").exists()
