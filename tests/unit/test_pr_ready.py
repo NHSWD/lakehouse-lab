@@ -180,3 +180,17 @@ def test_duplicate_runs_latest_wins_regardless_of_order():
     old_cancel = _run("lint-test", "CANCELLED", "2026-01-01T09:00:00Z")
     assert failing(run(make_pr(statusCheckRollup=base + [old_cancel, ok]))) == []
     assert failing(run(make_pr(statusCheckRollup=base + [ok, old_cancel]))) == []
+
+
+def test_run_without_started_at_counts_as_newest():
+    old_ok = _run("lint-test", "SUCCESS", "2026-01-01T10:00:00Z")
+    queued = {"__typename": "CheckRun", "name": "lint-test", "status": "QUEUED", "conclusion": None}
+    base = [_run("conventions", "SUCCESS", "2026-01-01T10:00:00Z")]
+    for order in ([old_ok, queued], [queued, old_ok]):
+        assert "CI green on latest commit" in failing(run(make_pr(statusCheckRollup=base + order)))
+
+
+def test_incomplete_required_run_is_pending():
+    roll = [_run("conventions", "SUCCESS", "t1"), _run("lint-test", None, "t2", status="IN_PROGRESS")]
+    r = run(make_pr(statusCheckRollup=roll))["CI green on latest commit"]
+    assert not r.ok and "pending" in r.detail

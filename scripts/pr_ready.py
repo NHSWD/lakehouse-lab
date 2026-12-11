@@ -70,7 +70,8 @@ def check_ci(pr: dict) -> Result:
     for c in rollup:
         name = c.get("name") or c.get("context")
         # duplicate runs per name (re-runs, cancelled runs): the latest start wins; ties go to later entries
-        when = c.get("startedAt") or ""
+        # a run with no startedAt (queued/pending) is the newest, never hidden behind an older success
+        when = c.get("startedAt") or "\uffff"
         if name in started and when < started[name]:
             continue
         started[name] = when
