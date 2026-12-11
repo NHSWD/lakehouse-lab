@@ -1,0 +1,28 @@
+# Test fixture only (NOT the real stack, services land in M1). One placeholder service per ADR-0002 profile whose
+# mem_limit equals the profile budget, so `scripts/budget.py smoke` can run end to end against `docker compose config`.
+name: budget-fixture
+services:
+  core-svc:
+    image: busybox:1.37
+    profiles: [core]
+    mem_limit: 6g
+  etl-svc:
+    image: busybox:1.37
+    profiles: [etl]
+    mem_limit: 7g
+  governance-svc:
+    image: busybox:1.37
+    profiles: [governance]
+    mem_limit: 6g
+  bi-svc:
+    image: busybox:1.37
+    profiles: [bi]
+    mem_limit: 3g
+  ai-svc:
+    image: busybox:1.37
+    profiles: [ai]
+    mem_limit: 2g
+  obs-svc:
+    image: busybox:1.37
+    profiles: [obs]
+    mem_limit: 1536m
