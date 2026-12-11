@@ -29,8 +29,8 @@ change is **one allow rule for exactly `python3 scripts/update_pr.py *`**, the s
 `docs/process/agent-protocol.md`). No deny is removed or narrowed.
 Limits of that trust: the allow rule trusts the script file, which agents can edit. Backstops: branch protection on `main` (checks
 plus the executive's review), the existing denies on merge, refs and pushes to `main`, and a QA rule: **any PR that touches
-`scripts/update_pr.py` or `.claude/settings.json` gets explicit QA scrutiny of what the script can call**. The script may only
-call the update-branch endpoint, read PR and compare data, and must reject any other endpoint or method.
+`scripts/update_pr.py` or `.claude/settings.json` gets explicit QA scrutiny of what the script can call**. `update_pr.py` (not `pr_ready.py`) may only call the update-branch endpoint and read PR,
+commit and compare data, and must reject any other endpoint or method.
 
 ### 3. Verdict carry-over
 The QA verdict gains a third machine-read line, written by the reviewer:
@@ -47,14 +47,20 @@ alter the fingerprint, while any change to a file the PR touches does.
 The gate accepts a verdict whose `QA-Commit` is **not** the current head only if all of these hold:
 1. the verdict has a `QA-Diff` line and the fingerprint recomputed at the current head equals it;
 2. **the PR side is merge-only**: walking the **first-parent chain** from the head back to `QA-Commit` (at most 250 steps, otherwise
-   refuse), `QA-Commit` is found on that chain, every commit on it has at least 2 parents, and each of its other parents is an
-   ancestor of (or equal to) the base head. (Commits that a merge brings in from `main` are single-parent squash commits, so
+   refuse), `QA-Commit` is found on that chain, **every commit on the chain after `QA-Commit`** (not `QA-Commit` itself, which
+   normally has one parent) has at least 2 parents, and each of their parents other than the first is an ancestor of (or equal to)
+   the pinned base SHA. (Commits that a merge brings in from `main` are single-parent squash commits, so
    "every commit since QA-Commit is a merge" would never hold; the chain rule looks only at the PR side.);
 3. CI is green on the current head (existing check; this is what covers semantic interaction with the new `main`);
 4. the usual checks still hold (branch up to date, no unresolved threads, PR template complete).
 
-The base SHA is read **once** per gate run and used for both the fingerprint inputs and the `behind_by` check, so `main` moving
-between API calls cannot cause a mismatch. Otherwise behaviour is unchanged: the verdict is stale and QA re-reviews. A verdict
+**Binding to one head and one base.** `pulls/{n}/files` takes no SHA, so the procedure pins it from both sides, for the gate and
+identically for QA when it computes `QA-Diff`: (1) read `pulls/{n}` once: head SHA `H` and the base branch tip `B`; (2) paginate
+`pulls/{n}/files`; (3) read `pulls/{n}` again: `head.sha` must still equal `H`, otherwise refuse (the next run retries); (4) run the
+chain walk from `H`, and use `B` for the ancestor checks and for `behind_by`, so `main` moving between API calls cannot cause a
+mismatch. The fingerprint, the chain and CI are therefore all evaluated for the same `H`. (Alternative left to P0 if it proves
+simpler: fingerprint the git trees of the merge base and `H`, which is SHA-bound, includes file modes and has no file cap.)
+Otherwise behaviour is unchanged: the verdict is stale and QA re-reviews. A verdict
 without a `QA-Diff` line never carries over.
 
 ### 4. Why this keeps the rule
@@ -63,7 +69,8 @@ byte-identical (by blob) to what QA reviewed, no authored commit was added on th
 the combined result. Anything else, including an authored commit, a changed file, or a file that `main` also modified, changes the
 fingerprint or breaks the chain rule and invalidates QA as before. A merge that alters a file in the PR's list changes that file's
 blob and is caught.
-**Residual risks, accepted:** a mode-only change (executable bit) does not change a blob SHA; the list-truncation case is refused
+**Residual risks, accepted:** a mode-only change (executable bit) to a file already in the PR's list does not change a blob SHA
+(a mode-only change to any other file shows up as a new `changed` entry and is caught); the list-truncation case is refused
 rather than hashed partially; interaction between the PR and new `main` content is covered only by CI.
 
 ### 5. Not decided here
@@ -82,8 +89,11 @@ its own decision if wanted. Until then the Staff Engineer runs the script in-ses
 - Task P0 (issue #46) changes `pr_ready.py`, adds `scripts/update_pr.py`, the allow rule, the verdict format in
   `docs/process/agent-protocol.md` and the qa-reviewer definition. Until P0 merges, branch updates still need the executive and QA
   re-reviews every new SHA.
-- P0 also amends the text that says any push invalidates QA: `CLAUDE.md` (workflow steps 6 and 7), `docs/process/definition-of-done.md`
-  item 6, `docs/MASTER_PLAN.md` (gate bullet) and a note "amended by ADR-0004" in ADR-0001's merge safety model.
+- P0 also amends every place that says a push invalidates QA or lists the allowed scripts: `CLAUDE.md` (workflow steps 6 and 7),
+  `docs/process/definition-of-done.md` item 6, `docs/process/agent-protocol.md` (the "No pushes after QA approval" bullet, the QA
+  verdict section, and the "Make input and permissions" section that lists allowed scripts), `docs/MASTER_PLAN.md` (workflow step 7
+  and the gate bullet), and a note "amended by ADR-0004" in ADR-0001's merge safety model that covers both the QA binding and its
+  sentence about denied write-method `gh api` calls.
 - QA must write `QA-Diff` on every verdict. The fingerprint is computed by the same function the gate uses, so reviewer and gate agree.
 
 ## Review
