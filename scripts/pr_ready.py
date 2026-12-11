@@ -11,16 +11,19 @@ import json
 import re
 import subprocess
 import sys
+import urllib.parse
 from dataclasses import dataclass
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 import conventions  # noqa: E402
+import prdiff  # noqa: E402
 
 REQUIRED_CHECKS = ("conventions", "lint-test", "budget-smoke")
 # Only verdicts from people with write access count: the repo is public, anyone can comment.
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 QA_VERDICT_RE = re.compile(r"^QA-Verdict:\s*(?P<verdict>[A-Z_]+)\s*$", re.MULTILINE)
 QA_COMMIT_RE = re.compile(r"^QA-Commit:\s*(?P<sha>[0-9a-f]{40})\s*$", re.MULTILINE)
+QA_DIFF_RE = re.compile(r"^QA-Diff:\s*(?P<fp>[0-9a-f]{64})\s*$", re.MULTILINE)
 CHECKBOX_RE = re.compile(r"^\s*[-*]\s+\[(?P<mark>[ xX])\]\s+(?P<text>.+)$")
 HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 REQUIRED_SECTIONS = ("What changed", "Acceptance criteria", "How it was tested", "Docs touched", "RAM impact")
@@ -99,26 +102,34 @@ def check_up_to_date(pr: dict, behind_by: int) -> Result:
     return Result("branch up to date with base", True, f"base {base}{note}")
 
 
-def check_qa(pr: dict) -> Result:
+def check_qa(pr: dict, carry=None) -> Result:
+    """`carry(qa_commit, qa_diff) -> (ok, detail)` decides ADR-0004 carry-over; None means it is unavailable."""
     name = "QA APPROVED on latest commit SHA"
     head = pr["headRefOid"]
     labels = {label["name"] for label in pr["labels"]}
     verdicts = [
-        (QA_VERDICT_RE.search(c["body"]), QA_COMMIT_RE.search(c["body"]))
+        (QA_VERDICT_RE.search(c["body"]), QA_COMMIT_RE.search(c["body"]), QA_DIFF_RE.search(c["body"]))
         for c in pr["comments"]
         if QA_VERDICT_RE.search(c["body"]) and c.get("authorAssociation") in TRUSTED_ASSOCIATIONS
     ]
     if not verdicts:
         return Result(name, False, "no QA verdict comment from an OWNER/MEMBER/COLLABORATOR")
-    verdict, commit = verdicts[-1]
+    verdict, commit, diff = verdicts[-1]
     if verdict["verdict"] != "APPROVED":
         return Result(name, False, f"latest QA verdict is {verdict['verdict']}")
+    carried = ""
     if not commit or commit["sha"] != head:
         seen = commit["sha"][:8] if commit else "none"
-        return Result(name, False, f"stale: QA approved {seen}, head is {head[:8]}; re-review needed")
+        stale = f"stale: QA approved {seen}, head is {head[:8]}; re-review needed"
+        if not (commit and diff and carry):
+            return Result(name, False, stale + ("" if diff else " (verdict has no QA-Diff, no carry-over)"))
+        ok, why = carry(commit["sha"], diff["fp"])
+        if not ok:
+            return Result(name, False, f"{stale} (carry-over refused: {why})")
+        carried = f" (carried over from {seen}: {why})"
     if "qa:approved" not in labels:
         return Result(name, False, "verdict OK but `qa:approved` label missing")
-    return Result(name, True, f"approved {head[:8]}")
+    return Result(name, True, f"approved {head[:8]}{carried}")
 
 
 def check_threads(threads: list[dict], blockers: list[dict], pr_number: int) -> list[Result]:
@@ -174,14 +185,14 @@ def check_template(pr: dict, issues: list[dict]) -> list[Result]:
     return results
 
 
-def evaluate(pr, threads, blockers, issues, behind_by) -> list[Result]:
+def evaluate(pr, threads, blockers, issues, behind_by, carry=None) -> list[Result]:
     state_ok = pr["state"] == "OPEN" and not pr["isDraft"]
     return [
         Result("PR is open and not a draft", state_ok, f"state={pr['state']} draft={pr['isDraft']}"),
         check_conventions(pr),
         check_ci(pr),
         check_up_to_date(pr, behind_by),
-        check_qa(pr),
+        check_qa(pr, carry),
         *check_threads(threads, blockers, pr["number"]),
         *check_template(pr, issues),
     ]
@@ -191,7 +202,27 @@ THREADS_QUERY = """query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name
 pullRequest(number:$n){reviewThreads(first:100){nodes{isResolved}}}}}"""
 
 
-def gather(n: int):
+def make_carry(get, owner: str, repo: str, n: int, head: str, base_tip: str):
+    """Carry-over decision for the pinned head H and base tip B (ADR-0004 section 3)."""
+
+    if base_tip is None:
+        return lambda qa_commit, qa_diff: (False, "base branch name outside the supported characters")
+
+    def carry(qa_commit: str, qa_diff: str) -> tuple[bool, str]:
+        try:
+            if prdiff.diff_for_head(get, owner, repo, n, head) != qa_diff:
+                return False, "QA-Diff does not match the files at the current head"
+            prdiff.verify_chain(get, owner, repo, head, qa_commit, base_tip)
+        except prdiff.Refuse as e:
+            return False, str(e)
+        return True, "same file blobs, only base merges since"
+
+    return carry
+
+
+def gather(n: int, get=prdiff.gh_get):
+    owner, name = prdiff.repo_slug()
+    head, base_tip, _ = prdiff.pin(get, owner, name, n)  # H and B are pinned once per run
     pr = gh_json(
         "pr",
         "view",
@@ -200,16 +231,20 @@ def gather(n: int):
         "number,state,isDraft,title,body,headRefName,headRefOid,baseRefName,labels,comments,"
         "commits,statusCheckRollup,closingIssuesReferences",
     )
-    repo = gh_json("repo", "view", "--json", "owner,name")
-    owner, name = repo["owner"]["login"], repo["name"]
+    if pr["headRefOid"] != head:
+        raise SystemExit(f"head moved while gathering ({head[:8]} -> {pr['headRefOid'][:8]}); run again")
     q = gh_json("api", "graphql", "-f", f"query={THREADS_QUERY}", "-F", f"o={owner}", "-F", f"r={name}", "-F", f"n={n}")
     threads = q["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]
-    cmp_ = gh_json("api", f"repos/{owner}/{name}/compare/{pr['baseRefName']}...{pr['headRefOid']}")
+    if base_tip is None:  # unusual base name: no carry-over, behind_by from the PR's own base ref (as before)
+        base = urllib.parse.quote(pr["baseRefName"], safe="")
+        cmp_ = gh_json("api", f"repos/{owner}/{name}/compare/{base}...{head}")
+    else:
+        cmp_ = get(f"repos/{owner}/{name}/compare/{base_tip}...{head}")
     blockers = gh_json("issue", "list", "--label", "blocker", "--state", "open", "--json", "number,body")
     issues = [
         gh_json("issue", "view", str(i["number"]), "--json", "number,body") for i in pr["closingIssuesReferences"]
     ]
-    return pr, threads, blockers, issues, cmp_["behind_by"]
+    return pr, threads, blockers, issues, cmp_["behind_by"], make_carry(get, owner, name, n, head, base_tip)
 
 
 def main(argv: list[str]) -> int:

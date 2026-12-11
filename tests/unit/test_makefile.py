@@ -96,3 +96,10 @@ def test_up_unknown_profile_is_usage_error_and_does_not_start_anything():
     r = make("up", "PROFILES=nope")
     assert r.returncode == 2
     assert "unknown profile" in r.stderr
+
+
+@pytest.mark.parametrize("pr", ["1; echo INJECTED", "$(echo INJECTED)", "1 2", "abc", "", "-1"])
+def test_update_pr_rejects_non_digit_pr(pr):
+    r = make("update-pr", f"PR={pr}")
+    assert r.returncode == 2
+    assert "INJECTED" not in r.stdout.replace("make update-pr PR=<n>", "")
