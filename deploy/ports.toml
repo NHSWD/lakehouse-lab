@@ -1,5 +1,7 @@
 # Single source of truth for host ports, read by scripts/doctor.py (and later compose .env generation).
-# Mapping decided in ADR-0002 section 5; only the `core` profile is filled in so far, the rest lands with each service.
+# Mapping decided in ADR-0002 section 5, one table per profile. Services whose ADR is still pending are left out (see comments).
+# `[host_native.<profile>]` lists ports owned by host processes outside Docker (e.g. Ollama): doctor never probes them,
+# so a running host service is not reported as a conflict. They still count for the no-duplicates unit test.
 # Containers keep their internal defaults; only the host side differs. Avoid 5000/7000 (AirPlay), 80/443.
 
 [profiles.core]
@@ -11,3 +13,29 @@ polaris-api = 8181
 polaris-mgmt = 8182
 trino = 8090
 postgres = 5432
+
+[profiles.etl]
+dagster = 3010
+spark-ui = 4040
+spark-master-ui = 8091
+spark-history = 18080
+jupyterlab = 8888
+# Redpanda (kafka 19092, admin 9644, schema registry 8081, console 8092) is left out until the streaming ADR confirms it.
+
+[profiles.governance]
+keycloak = 8180
+# Metadata platform left out until its ADR picks OpenMetadata (8585/8586) or DataHub (9002/8093).
+
+[profiles.bi]
+superset = 8088
+# Semantic layer left out until its ADR picks a port from the free range 8100-8179.
+
+[profiles.ai]
+# Chat UI left out until chosen (Streamlit 8501 or Chainlit 8000). Ollama is host-native, see [host_native.ai].
+
+[profiles.obs]
+prometheus = 9090
+grafana = 3030
+
+[host_native.ai]
+ollama = 11434
