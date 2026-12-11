@@ -8,7 +8,7 @@ Plan: `docs/MASTER_PLAN.md`. Current state: `gh issue list --label status`. Deci
 - Install: `make sync`
 - Lint + format check: `make lint` · auto-fix: `make fmt`
 - All tests: `make test` · one file: `uv run pytest tests/unit/test_x.py -q` · one test: `uv run pytest tests/unit/test_x.py::test_name -q`
-- Pre-PR gate (lint + tests): `make check`
+- Pre-PR gate (lint + tests): `make check`. There is no typecheck target.
 - Convention check on this branch: `make conventions`
 - Merge gate: `make pr-ready PR=<n>`
 - Stack: `make doctor`, `make env`, `make up PROFILES=etl,bi`, `make smoke-core`, `make down`; hold `make stack-lock` while using Docker, `make stack-unlock` after.
@@ -30,7 +30,7 @@ Use the `task-flow` skill (`.claude/skills/task-flow/SKILL.md`). Path-specific r
 - Never weaken the permission denies in `.claude/settings.json`; they are part of the safety model.
 
 ## Token budget (executive request, 2026-12-11)
-- Process freeze until M1 ships: no new process tooling, process ADRs or protocol docs unless the executive asks. Product work only.
+- Until M1 ships: no new process tooling, process ADRs or protocol docs unless the executive asks.
 - Before starting a task, run `gh pr list` and `gh issue list` to confirm it is not already in flight or superseded.
 - Fewer, bigger, serialized PRs: at most 1-2 open at a time, never two touching the same hot file.
 - Agents reply in <= 15 lines and quote only failing lines. Do not re-run checks QA already ran at the same SHA.
