@@ -47,19 +47,53 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run pytest -q
+      - run: make check  # same entry point as a fresh local checkout (no .env present)
 
   budget-smoke:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: RAM budget of every documented profile combination (ADR-0002)
+        env:
+          COMPOSE_ENV_FILES: ${{ github.workspace }}/.env
         run: |
           f=deploy/compose/docker-compose.yml
+          python3 -I scripts/gen_env.py  # compose requires the secret variables to render
           if [ ! -f "$f" ]; then
             echo "no real compose file yet (services land in M1): using the test fixture"
             f=tests/fixtures/compose/docker-compose.yml
           fi
           python3 -I scripts/budget.py --compose-file "$f" smoke
+
+  # Non-required for now (issue #34): becomes required after ~5 stable runs.
+  stack-core:
+    runs-on: ubuntu-24.04-arm
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: changes
+        with:
+          filters: |
+            deploy:
+              - 'deploy/**'
+              - 'scripts/smoke_core.sh'
+              - 'scripts/gen_env.py'
+              - '.env.example'
+              - 'Makefile'
+              - '.github/workflows/ci.yml'
+      - name: Generate .env and boot core (budget guard, health checks)
+        if: steps.changes.outputs.deploy == 'true'
+        run: make up
+      - name: Smoke (Polaris catalog, Trino CREATE SCHEMA / CTAS / SELECT)
+        if: steps.changes.outputs.deploy == 'true'
+        run: make smoke-core
+      - name: Logs on failure
+        if: failure() && steps.changes.outputs.deploy == 'true'
+        env:
+          COMPOSE_ENV_FILES: ${{ github.workspace }}/.env
+        run: docker compose -f deploy/compose/docker-compose.yml --profile '*' logs --no-color --tail 200
+      - name: Tear down
+        if: always() && steps.changes.outputs.deploy == 'true'
+        run: make down
