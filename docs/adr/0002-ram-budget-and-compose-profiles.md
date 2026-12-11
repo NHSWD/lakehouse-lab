@@ -41,11 +41,14 @@ starts nothing. Budgets are `mem_limit` sums in GiB (estimates).
 | `bi` | Superset, semantic layer | 3 |
 | `ai` | chat UI, RAG service (pgvector lives in the core Postgres) | 2 |
 | `obs` | Prometheus, Grafana | 1.5 |
-| | Sum of all profiles | 25.5 (over budget on purpose) |
+| | Sum of all profiles | 25.5 (5.5 over budget, on purpose) |
 
 The full stack is **not** meant to run at once. Allowed combinations are any set of profiles whose budgets sum to <= 20 that
 includes `core`. Examples: `core+etl` = 13 (the M1 and M2 demos), `core+etl+governance` = 19 (M3), `core+etl+bi+obs` = 17.5 (M4),
 `core+governance+bi+ai` = 17 (M5 persona demo). Each milestone demo declares its profile set.
+
+**Plan wording:** the master plan says M1 runs "Compose profile `core`" with Spark, Dagster and dbt. This ADR supersedes that
+wording: those three live in `etl`, so the M1 demo runs `core+etl`. The M1 scope itself is unchanged.
 
 Rules for membership: a service lives in exactly one profile; a profile may depend on `core` but never on another optional
 profile (shared needs go into `core`); every service in a profile appears in `deploy/ports.toml` under that profile.
@@ -82,20 +85,23 @@ organised per profile.
 | `core` | SeaweedFS master 9333, volume 9340, filer 8889, S3 8333; Polaris 8181 (+8182 mgmt); Trino 8090; Postgres 5432 |
 | `etl` | Dagster 3010; Spark UI 4040, master UI 8091, history 18080; JupyterLab 8888; Redpanda Kafka 19092, admin 9644, schema registry 8081, Console 8092 |
 | `governance` | Keycloak 8180; metadata platform per its ADR (OpenMetadata 8585/8586 or DataHub 9002/8093) |
-| `bi` | Superset 8088; semantic layer port chosen in its ADR, from the free range 8100-8199 |
+| `bi` | Superset 8088; semantic layer port chosen in its ADR, from the free range 8100-8179 (8180-8182 belong to Keycloak and Polaris) |
 | `ai` | chat UI 8501 (Streamlit) or 8000 (Chainlit); Ollama 11434 (host-native) |
 | `obs` | Prometheus 9090, Grafana 3030 |
+
+Ollama is host-native, so its port is expected to be in use whenever it runs; the `ports.toml` follow-up (#21) must let doctor
+skip or relabel such host-owned ports rather than report them as conflicts.
 
 Upstream default ports in the research note were taken from memory; each is re-verified when its service lands.
 
 ## Alternatives considered
 - **Sum observed usage instead of limits**: reflects reality, but is not reproducible and cannot run before the stack is up.
-- **One flat profile set (everything or nothing)**: simpler, but exceeds the 20 GiB budget by about 5 GiB.
+- **One flat profile set (everything or nothing)**: simpler, but exceeds the 20 GiB budget by 5.5 GiB.
 - **Ollama in Docker**: uniform, but CPU-only on macOS and it would consume VM budget; rejected.
 - **Larger VM (28 GiB)**: leaves macOS and Claude Code about 4 GiB and swapping; rejected.
 
 ## Consequences
-- Platform-engineer gets two follow-ups: the `make up` budget guard and the full profile-scoped `ports.toml`. Neither blocks M1
+- Platform-engineer gets two follow-ups (#20, #21): the `make up` budget guard and the full profile-scoped `ports.toml`. Neither blocks M1
   design; both must exist before the M1 demo.
 - Choosing a heavy component (metadata platform, a larger Spark executor) is now a budget decision visible in review.
 - `ai` demos that need a large local model are explicitly unsupported on this hardware; the Claude API is the default path (any
