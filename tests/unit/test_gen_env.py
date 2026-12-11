@@ -18,12 +18,21 @@ NAMES = [
 ]
 
 
-NON_SECRET = {"S3_ENDPOINT": "http://seaweedfs-s3:8333", "S3_REGION": "us-east-1"}
+NON_SECRET = {
+    "S3_ENDPOINT": "http://seaweedfs-s3:8333",
+    "S3_REGION": "us-east-1",
+    "POLARIS_URL": "http://polaris:8181",
+    "POLARIS_CATALOG": "lakehouse",
+    "S3_BUCKET_LANDING": "landing",
+    "S3_BUCKET_WAREHOUSE": "warehouse",
+    "POLARIS_PIPELINE_PRINCIPAL": "pipeline",
+    "POLARIS_REALM": "POLARIS",
+}
 
 
 def test_example_names_are_the_adr_0003_contract():
     names = re.findall(r"^([A-Z][A-Z0-9_]*)=", (ROOT / ".env.example").read_text(), re.M)
-    assert names == NAMES + list(NON_SECRET)  # the nine ADR s4 secrets, then the two non-secret client settings
+    assert names == NAMES + list(NON_SECRET)  # the nine ADR s4 secrets, then the eight non-secret settings
 
 
 def test_creates_0600_with_values_and_never_overwrites(tmp_path, capsys):
@@ -43,3 +52,21 @@ def test_creates_0600_with_values_and_never_overwrites(tmp_path, capsys):
 
 def test_gitignore_covers_env():
     assert re.search(r"^\.env$", (ROOT / ".gitignore").read_text(), re.M)
+
+
+def test_no_hard_coded_endpoints_or_catalog_name_outside_env_example():
+    """Executive requirement: endpoints and the catalog name come from variables (.env.example is the only source)."""
+    pattern = re.compile(
+        r"seaweedfs-s3:8333|polaris:8181|\blakehouse\.[A-Za-z_$]"  # endpoints, catalog-qualified SQL
+        r"|-r POLARIS|\"POLARIS,"  # realm
+        r"|(?<![.\w])(landing|warehouse)\b"  # bucket names (the Trino property key `.warehouse=` is exempt)
+        r"|principals/pipeline"  # principal name
+    )
+    offenders = []
+    for base in ("deploy", "scripts"):
+        for f in (ROOT / base).rglob("*"):
+            if f.is_file() and f.suffix not in {".md", ".pyc"} and "__pycache__" not in f.parts:
+                for n, line in enumerate(f.read_text(errors="ignore").splitlines(), 1):
+                    if not line.lstrip().startswith("#") and pattern.search(line):
+                        offenders.append(f"{f.relative_to(ROOT)}:{n}: {line.strip()}")
+    assert not offenders, offenders

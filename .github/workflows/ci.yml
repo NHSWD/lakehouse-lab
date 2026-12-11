@@ -91,6 +91,8 @@ jobs:
         run: make smoke-core
       - name: Logs on failure
         if: failure() && steps.changes.outputs.deploy == 'true'
+        env:
+          COMPOSE_ENV_FILES: ${{ github.workspace }}/.env
         run: docker compose -f deploy/compose/docker-compose.yml --profile '*' logs --no-color --tail 200
       - name: Tear down
         if: always() && steps.changes.outputs.deploy == 'true'

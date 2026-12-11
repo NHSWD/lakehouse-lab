@@ -2,15 +2,20 @@
 # Idempotent: buckets, catalog, pipeline principal + grants, namespaces (ADR-0003 s3, s4). Safe to re-run.
 # Uses only curl (image curlimages/curl has no jq): JSON is built with printf and tokens are cut out with sed.
 set -eu
-POLARIS=http://polaris:8181
-S3=http://seaweedfs-s3:8333
-CAT=lakehouse
+# Endpoints, region and catalog name come from the container environment (Compose, from .env): nothing is hard-coded.
+POLARIS="${POLARIS_URL:?}"
+S3="${S3_ENDPOINT:?}"
+REGION="${S3_REGION:?}"
+CAT="${POLARIS_CATALOG:?}"
+LANDING="${S3_BUCKET_LANDING:?}"
+WAREHOUSE="${S3_BUCKET_WAREHOUSE:?}"
+PRINCIPAL="${POLARIS_PIPELINE_PRINCIPAL:?}"
 fail() { echo "catalog-init: $*" >&2; exit 1; }
 
 # --- buckets (S3 PUT bucket is idempotent: 200 or 409 BucketAlreadyOwnedByYou)
-for b in landing warehouse; do
+for b in "$LANDING" "$WAREHOUSE"; do
   code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT --user "$S3_ACCESS_KEY:$S3_SECRET_KEY" \
-    --aws-sigv4 "aws:amz:us-east-1:s3" "$S3/$b")
+    --aws-sigv4 "aws:amz:$REGION:s3" "$S3/$b")
   case "$code" in 200|409) echo "bucket $b: ok ($code)";; *) fail "bucket $b: HTTP $code";; esac
 done
 
@@ -34,23 +39,23 @@ ok_or_exists() { case "$2" in 2??|409) echo "$1: ok ($2)";; *) echo "$1: HTTP $2
 
 # --- catalog (drop-with-purge: Trino and dbt-trino drop tables with purge=true, which Polaris refuses by default;
 # the property applies at creation, an existing catalog keeps its properties: `make down` + volume removal to reset)
-body=$(printf '{"catalog":{"name":"%s","type":"INTERNAL","properties":{"default-base-location":"s3://warehouse/","polaris.config.drop-with-purge.enabled":"true"},"storageConfigInfo":{"storageType":"S3","allowedLocations":["s3://warehouse/"],"endpoint":"%s","endpointInternal":"%s","pathStyleAccess":true,"stsUnavailable":true,"region":"us-east-1"}}}' "$CAT" "$S3" "$S3")
+body=$(printf '{"catalog":{"name":"%s","type":"INTERNAL","properties":{"default-base-location":"s3://%s/","polaris.config.drop-with-purge.enabled":"true"},"storageConfigInfo":{"storageType":"S3","allowedLocations":["s3://%s/"],"endpoint":"%s","endpointInternal":"%s","pathStyleAccess":true,"stsUnavailable":true,"region":"%s"}}}' "$CAT" "$WAREHOUSE" "$WAREHOUSE" "$S3" "$S3" "$REGION")
 ok_or_exists "catalog $CAT" "$(api POST /catalogs "$body")"
 
 # --- pipeline principal (created with the supplied credentials; see ADR-0003 s4 / s9 proof 1)
-code=$(api POST /principals "$(printf '{"principal":{"name":"pipeline"},"credentialRotationRequired":false}')")
+code=$(api POST /principals "$(printf '{"principal":{"name":"%s"},"credentialRotationRequired":false}' "$PRINCIPAL")")
 case "$code" in
-  2??) echo "principal pipeline: created" ;;
-  409) echo "principal pipeline: exists" ;;
+  2??) echo "principal $PRINCIPAL: created" ;;
+  409) echo "principal $PRINCIPAL: exists" ;;
   *) echo "principal: HTTP $code" >&2; cat /tmp/resp >&2; exit 1 ;;
 esac
 # set the supplied credentials every run (idempotent)
-code=$(api POST /principals/pipeline/reset "$(printf '{"clientId":"%s","clientSecret":"%s"}' "$POLARIS_PIPELINE_CLIENT_ID" "$POLARIS_PIPELINE_CLIENT_SECRET")")
+code=$(api POST /principals/$PRINCIPAL/reset "$(printf '{"clientId":"%s","clientSecret":"%s"}' "$POLARIS_PIPELINE_CLIENT_ID" "$POLARIS_PIPELINE_CLIENT_SECRET")")
 case "$code" in 2??) echo "pipeline credentials: set to supplied pair";; *) echo "reset with supplied credentials: HTTP $code" >&2; cat /tmp/resp >&2; exit 1;; esac
 
 # --- roles and grants
 ok_or_exists "principal role pipeline_role" "$(api POST /principal-roles '{"principalRole":{"name":"pipeline_role"}}')"
-ok_or_exists "assign principal role" "$(api PUT /principals/pipeline/principal-roles '{"principalRole":{"name":"pipeline_role"}}')"
+ok_or_exists "assign principal role" "$(api PUT /principals/$PRINCIPAL/principal-roles '{"principalRole":{"name":"pipeline_role"}}')"
 ok_or_exists "catalog role pipeline_manage" "$(api POST /catalogs/$CAT/catalog-roles '{"catalogRole":{"name":"pipeline_manage"}}')"
 ok_or_exists "grant CATALOG_MANAGE_CONTENT" "$(api PUT /catalogs/$CAT/catalog-roles/pipeline_manage/grants '{"grant":{"type":"catalog","privilege":"CATALOG_MANAGE_CONTENT"}}')"
 ok_or_exists "bind catalog role" "$(api PUT /principal-roles/pipeline_role/catalog-roles/$CAT '{"catalogRole":{"name":"pipeline_manage"}}')"

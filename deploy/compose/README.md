@@ -16,19 +16,24 @@ Design: `docs/adr/0003-m1-slice-architecture.md`; budgets: ADR-0002 and `deploy/
 ## Use
 - `make up` generates `.env` (git-ignored, 0600, never overwritten) from `.env.example`, runs the budget guard, then
   `docker compose up -d --wait`. `make down` removes containers and keeps data volumes; to reset all data run
-  `docker compose -f deploy/compose/docker-compose.yml --profile '*' down -v`. Needed after changing the catalog
+  `make reset CONFIRM=yes` (also deletes `.env`). Needed after changing the catalog
   properties in `polaris/catalog-init.sh`, because an existing catalog keeps its properties.
 - `make smoke-core` checks health, buckets, namespaces and a Trino `CREATE SCHEMA` / CTAS / `SELECT` / `DROP` through Polaris.
-- A bare `docker compose` needs `COMPOSE_ENV_FILES=<repo>/.env` (the Makefile exports it).
+- A bare `docker compose` needs `COMPOSE_ENV_FILES=<repo>/.env` (the Makefile sets it in its recipes only).
 - Secrets exist only in `.env` and reach containers through Compose variables. SeaweedFS renders its `s3.json` identities file
   from `S3_*` into a tmpfs at start. No Docker socket is mounted anywhere.
-- Startup order: postgres, seaweedfs -> polaris-bootstrap -> polaris -> polaris-catalog-init (buckets `landing` and
-  `warehouse`, catalog `lakehouse`, principal `pipeline`, namespaces `bronze`/`silver`/`gold`; all idempotent) -> trino.
-- Clients inside Compose use `http://seaweedfs-s3:8333` (path style, static key); on the host `http://127.0.0.1:8333`.
+- Startup order: postgres, seaweedfs -> polaris-bootstrap -> polaris -> polaris-catalog-init (buckets `S3_BUCKET_LANDING` and
+  `S3_BUCKET_WAREHOUSE`, catalog `POLARIS_CATALOG`, principal `POLARIS_PIPELINE_PRINCIPAL`, namespaces `bronze`/`silver`/`gold`; all idempotent) -> trino.
+- Nothing hard-codes endpoints or the catalog name; they come from `.env` (defaults from `.env.example`): `S3_ENDPOINT`
+  (`http://seaweedfs-s3:8333`), `S3_REGION` (`us-east-1`), `POLARIS_URL` (`http://polaris:8181`) and `POLARIS_CATALOG`
+  (`lakehouse`, also Trino's catalog name), `S3_BUCKET_LANDING` (`landing`), `S3_BUCKET_WAREHOUSE` (`warehouse`),
+  `POLARIS_PIPELINE_PRINCIPAL` (`pipeline`) and `POLARIS_REALM` (`POLARIS`). Namespaces `bronze`/`silver`/`gold` are fixed. Clients use path style and the static key; host runs set
+  `S3_ENDPOINT=http://127.0.0.1:8333`. An older `.env` without the eight non-secret names must have them added.
   Curl's `--aws-sigv4` mis-signs keys containing a raw `=` (Hive `dt=...`): percent-encode it as `%3D` when testing by hand.
 
 ## Warning: do not regenerate `.env` over existing volumes
 Postgres roles and the SeaweedFS identity are created from the `.env` values at first start; Polaris keeps its realm and
-principals in Postgres. If you delete `.env` and regenerate it while the data volumes exist, the new secrets no longer match
-and Postgres, Polaris and S3 access break. Reset together: `docker compose -f deploy/compose/docker-compose.yml --profile '*' down -v`,
-then `rm .env`, then `make up`. `make env` never overwrites, so this only happens if you delete `.env` yourself.
+principals in Postgres. If `.env` is deleted and regenerated while the data volumes exist, the new secrets no longer match
+and Postgres, Polaris and S3 access break. To start from scratch use `make reset CONFIRM=yes`: it runs `down -v` with the
+right env file and deletes `.env` only if that succeeded; then `make up` creates fresh secrets and volumes together.
+`make env` never overwrites, so the mismatch only happens if `.env` is deleted by hand.

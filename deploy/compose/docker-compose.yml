@@ -68,6 +68,7 @@ services:
     environment:
       <<: *polaris-db
       JAVA_OPTS_APPEND: -Xmx320m
+      POLARIS_REALM: ${POLARIS_REALM:?add to .env, see .env.example}
       POLARIS_ROOT_CLIENT_ID: ${POLARIS_ROOT_CLIENT_ID:?run make env}
       POLARIS_ROOT_CLIENT_SECRET: ${POLARIS_ROOT_CLIENT_SECRET:?run make env}
     volumes:
@@ -83,10 +84,11 @@ services:
     environment:
       <<: *polaris-db
       JAVA_OPTS_APPEND: -Xmx700m
+      POLARIS_REALM_CONTEXT_REALMS: ${POLARIS_REALM:?add to .env, see .env.example}
       # Polaris's own S3 access (metadata reads/writes) uses the static SeaweedFS key (ADR-0003 s4)
       AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?run make env}
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?run make env}
-      AWS_REGION: us-east-1
+      AWS_REGION: ${S3_REGION:?add to .env, see .env.example}
     ports:
       - "127.0.0.1:8181:8181"
       - "127.0.0.1:8182:8182"
@@ -115,6 +117,13 @@ services:
       POLARIS_PIPELINE_CLIENT_SECRET: ${POLARIS_PIPELINE_CLIENT_SECRET:?run make env}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:?run make env}
       S3_SECRET_KEY: ${S3_SECRET_KEY:?run make env}
+      S3_ENDPOINT: ${S3_ENDPOINT:?add to .env, see .env.example}
+      S3_REGION: ${S3_REGION:?add to .env, see .env.example}
+      POLARIS_URL: ${POLARIS_URL:?add to .env, see .env.example}
+      POLARIS_CATALOG: ${POLARIS_CATALOG:?add to .env, see .env.example}
+      S3_BUCKET_LANDING: ${S3_BUCKET_LANDING:?add to .env, see .env.example}
+      S3_BUCKET_WAREHOUSE: ${S3_BUCKET_WAREHOUSE:?add to .env, see .env.example}
+      POLARIS_PIPELINE_PRINCIPAL: ${POLARIS_PIPELINE_PRINCIPAL:?add to .env, see .env.example}
     volumes:
       - ./polaris/catalog-init.sh:/catalog-init.sh:ro
     depends_on:
@@ -132,11 +141,15 @@ services:
       POLARIS_PIPELINE_CLIENT_SECRET: ${POLARIS_PIPELINE_CLIENT_SECRET:?run make env}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:?run make env}
       S3_SECRET_KEY: ${S3_SECRET_KEY:?run make env}
+      S3_ENDPOINT: ${S3_ENDPOINT:?add to .env, see .env.example}
+      S3_REGION: ${S3_REGION:?add to .env, see .env.example}
+      POLARIS_URL: ${POLARIS_URL:?add to .env, see .env.example}
+      POLARIS_CATALOG: ${POLARIS_CATALOG:?add to .env, see .env.example}
     volumes:
       - ./trino/config.properties:/etc/trino/config.properties:ro
       - ./trino/jvm.config:/etc/trino/jvm.config:ro
       - ./trino/node.properties:/etc/trino/node.properties:ro
-      - ./trino/catalog/lakehouse.properties:/etc/trino/catalog/lakehouse.properties:ro
+      - ./trino/catalog/catalog.properties.tmpl:/etc/trino/catalog/${POLARIS_CATALOG:?add to .env, see .env.example}.properties:ro
     ports:
       - "127.0.0.1:8090:8080"
     depends_on:

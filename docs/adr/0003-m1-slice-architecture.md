@@ -53,7 +53,8 @@ Iceberg runtime 1.12.0 (`iceberg-spark-runtime-4.1_2.13` + `iceberg-aws-bundle`)
   `polaris.config.drop-with-purge.enabled=true`. Trino's Iceberg `DROP TABLE` always requests a purge and dbt-trino drops tables,
   and Polaris refuses both by default. Risk: the shared pipeline principal can permanently delete table data under the
   allowed location `s3://warehouse/` (not `landing`). Accepted for M1: the data is regenerable from the seeded generator and the
-  stack is localhost-only. Revisit in M3 with per-persona grants.
+  stack is localhost-only. Revisit in M3 with per-persona grants. The catalog name is the variable `POLARIS_CATALOG`
+  (default `lakehouse`) and the endpoints are `S3_ENDPOINT` and `POLARIS_URL`; no file hard-codes them.
 
 ### 4. Credentials and clients
 - No STS and no vended credentials in M1. Every client (Polaris itself, Trino, Spark, DuckDB, dbt through Trino) uses **static
