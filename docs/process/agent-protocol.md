@@ -40,6 +40,38 @@ at the current head matches, every commit on the first-parent chain after `QA-Co
 already on the pinned base tip, CI is green on the head and the branch is up to date. **PRs that touch `scripts/update_pr.py`,
 `scripts/prdiff.py`, `scripts/qa_diff.py` or `.claude/settings.json` get explicit QA scrutiny of what the scripts can call.**
 
+## Keeping branches current and avoiding conflicts
+Agents cannot merge, rebase or force-push (`git merge:*` is denied until P3, issue #65, lands). A conflict with `main` therefore cannot
+be repaired in place today and costs a fresh branch, a new PR and a QA round. These rules prevent most of them and say what happens
+when one still occurs. Team process; no permission change.
+- **Hot files.** Files that many tasks touch (`Makefile`, `.github/workflows/*`, `tests/unit/test_makefile.py`,
+  `.claude/settings.json`, `CLAUDE.md`, `docs/process/*`, `pyproject.toml`, `uv.lock`) are listed in each task issue under "Hot files".
+  The Staff Engineer does **not** run two tasks in parallel that list the same hot file: they are serialized in the parallelism map, or
+  split first (chore #62 will turn the Makefile, workflows and Makefile tests into per-area files).
+- **Short-lived branches.** One task, one small PR. A task that cannot finish quickly is split.
+- **Check before you open the PR.** Before the first push the agent runs `git fetch origin` and `git rev-list --count HEAD..origin/main`.
+  If the count is not 0 and the branch has no PR yet, it stops and returns `RESULT: BLOCKED` (it cannot merge `main` in yet); the
+  Staff Engineer starts a fresh branch from `main` and the agent re-applies its work.
+- **Push first, then update.** Once a PR exists, an agent that finds its branch behind (a) pushes its own commits, (b) runs
+  `python3 scripts/update_pr.py <n>` (GitHub performs the merge asynchronously and answers 202), (c) waits until
+  `gh pr view <n> --json headRefOid` shows a new head, (d) runs `git pull --ff-only`, and only then commits more work. It never
+  updates while holding unpushed commits (local and remote would diverge and `--ff-only` would refuse). If GitHub reports a conflict,
+  the agent stops and returns `RESULT: BLOCKED` with the conflicting files; it does not improvise.
+- **Conflict scan after every merge.** After each merge to `main` the Staff Engineer lists the open PRs that now conflict
+  (`scripts/pr_conflicts.py` once it exists, issue #61; until then `gh pr list --json number,headRefName,mergeable`, where
+  `mergeable: CONFLICTING` marks a conflict; `mergeStateStatus` shows BLOCKED for every PR while review is required), updates the clean
+  ones with `update_pr.py` as above, and starts the conflict handling below for the others immediately, while the resolution is small.
+- **What QA's approval survives.** A clean `update_pr.py` merge keeps QA's approval only if the PR carries a `QA-Diff` line, none of the
+  PR's own files also changed on `main` (otherwise the fingerprint changes: ADR-0004 s3 and s4), the chain is merge-only and CI is
+  green. Hot files are the likeliest to change on both sides, so expect QA to review again when a PR touches one.
+- **When a conflict happens (today).** The Staff Engineer starts a fresh branch from `main`, the owning agent re-applies its work
+  (files that did not conflict via `git checkout <old head> -- <path>`, conflicting files by hand against `main`), opens a new PR that
+  supersedes the old one, and QA reviews it against the head it reviewed before (identical files can be compared byte for byte; the
+  hand-merged files get the attention).
+- **When a conflict happens (after P3, issue #65).** The owning agent runs the allow-listed `scripts/merge_main.py` on its own
+  branch, resolves, commits and pushes normally. Because a resolution changes a PR file, QA then does a **delta review** of the merge
+  commit's combined diff and not a full re-review. Until P3 is merged this flow does not exist.
+
 ## Stack lock
 Only one agent uses the running Docker stack/ports at a time: `make stack-lock` before, `make stack-unlock` after (always, even on failure).
 The lock lives in the git common dir (`<repo>/.git/stack-lock`), so it is shared by every worktree.
