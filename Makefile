@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help sync lint fmt test check conventions pr-ready stack-lock stack-unlock
+.PHONY: help sync lint fmt test check conventions pr-ready doctor stack-lock stack-unlock
 
 UV ?= uv
 BASE ?= origin/main
@@ -30,6 +30,9 @@ conventions: ## Conventional Commits/Branch + Agent trailer on this branch (BASE
 pr-ready: ## ready-for-merge gate: make pr-ready PR=<n>
 	@test -n "$(PR)" || { echo "usage: make pr-ready PR=<n>"; exit 2; }
 	@python3 scripts/pr_ready.py $(PR)
+
+doctor: ## preflight: Docker, RAM, arch, ports (DOCTOR_ARGS="--strict --json --profile core")
+	@python3 -I scripts/doctor.py $(DOCTOR_ARGS)
 
 stack-lock: ## take the lock on the running Docker stack and ports
 	@mkdir .stack-lock 2>/dev/null && echo "$$(git branch --show-current) $$(date -u +%FT%TZ)" > .stack-lock/owner && echo "stack lock taken" \

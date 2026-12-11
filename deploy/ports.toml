@@ -1,0 +1,13 @@
+# Single source of truth for host ports, read by scripts/doctor.py (and later compose .env generation).
+# Placeholder assignment from docs/research/0001-make-doctor.md section 4; final mapping belongs to ADR-0002.
+# Containers keep their internal defaults; only the host side differs. Avoid 5000/7000 (AirPlay), 80/443.
+
+[profiles.core]
+seaweedfs-master = 9333
+seaweedfs-volume = 9340
+seaweedfs-filer = 8889
+seaweedfs-s3 = 8333
+polaris-api = 8181
+polaris-mgmt = 8182
+trino = 8090
+postgres = 5432
