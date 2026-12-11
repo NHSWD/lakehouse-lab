@@ -25,7 +25,7 @@ from pathlib import Path
 
 PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
 
-# Provisional thresholds (GiB of the Docker VM's MemTotal). ADR-0002 (RAM budget) will own the final numbers.
+# Thresholds (GiB of the Docker VM's MemTotal), final per ADR-0002 (docs/adr/0002-ram-budget-and-compose-profiles.md).
 RAM_PASS_MIN_GIB = 22
 RAM_PASS_MAX_GIB = 26
 RAM_FAIL_BELOW_GIB = 12
