@@ -50,3 +50,16 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q
+
+  budget-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: RAM budget of every documented profile combination (ADR-0002)
+        run: |
+          f=deploy/compose/docker-compose.yml
+          if [ ! -f "$f" ]; then
+            echo "no real compose file yet (services land in M1): using the test fixture"
+            f=tests/fixtures/compose/docker-compose.yml
+          fi
+          python3 -I scripts/budget.py --compose-file "$f" smoke

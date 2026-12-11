@@ -1,16 +1,18 @@
 .DEFAULT_GOAL := help
-.PHONY: help sync lint fmt test check conventions pr-ready doctor stack-lock stack-unlock
+.PHONY: help sync lint fmt test check conventions pr-ready doctor up stack-lock stack-unlock
 
 UV ?= uv
 BASE ?= origin/main
-# Shell level: PR, BASE and DOCTOR_ARGS reach recipes only as exported variables used quoted ("$$PR") and are
+# Shell level: PR, BASE, DOCTOR_ARGS and PROFILES reach recipes only as exported variables used quoted ("$$PR") and are
 # validated with `case` first, so PR='1; cmd' cannot inject shell commands.
 # Make level: GNU Make expands $(shell ...) inside ANY command-line variable before the recipe runs, and no Makefile
 # can prevent that. Hence the permission allow list contains only exact `make <target>` strings (no `*`); anything
 # with arguments prompts. Use `python3 scripts/pr_ready.py <n>` for an unprompted gate run.
-export PR BASE DOCTOR_ARGS
+export PR BASE DOCTOR_ARGS PROFILES
 # One lock for every worktree: the git common dir is shared (a plain relative path would be per-worktree).
-STACK_LOCK = "$$(git rev-parse --path-format=absolute --git-common-dir)/stack-lock"
+# Absolute compose path, used by both the guard and `up` so they cannot diverge (make -f /path/Makefile up).
+COMPOSE_FILE_ABS := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))deploy/compose/docker-compose.yml
+STACK_LOCK ="$$(git rev-parse --path-format=absolute --git-common-dir)/stack-lock"
 
 help: ## list targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -43,6 +45,13 @@ pr-ready: ## ready-for-merge gate: make pr-ready PR=<n>
 doctor: ## preflight: Docker, RAM, arch, ports (DOCTOR_ARGS="--strict --json --profile core")
 	@case "$$DOCTOR_ARGS" in *[!A-Za-z0-9\ ._=-]*) echo "invalid DOCTOR_ARGS (allowed: A-Za-z0-9 space . _ = -)"; exit 2;; esac; \
 		python3 -I scripts/doctor.py $$DOCTOR_ARGS
+
+up: ## budget-guarded start: make up PROFILES=etl,bi (core always included; refuses above 20 GiB, ADR-0002)
+	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
+		f="$(COMPOSE_FILE_ABS)"; \
+		python3 -I scripts/budget.py --compose-file "$$f" check --profiles "$$PROFILES" || exit $$?; \
+		norm="$$(python3 -I scripts/budget.py normalize --profiles "$$PROFILES")" || exit $$?; \
+		COMPOSE_PROFILES="$$norm" docker compose -f "$$f" up -d
 
 stack-lock: ## take the lock on the running Docker stack and ports (shared by all worktrees)
 	@lock=$(STACK_LOCK); mkdir "$$lock" 2>/dev/null && echo "$$(git branch --show-current) $$(pwd) $$(date -u +%FT%TZ)" > "$$lock/owner" && echo "stack lock taken: $$lock" \

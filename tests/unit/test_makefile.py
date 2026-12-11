@@ -71,3 +71,16 @@ def test_stack_lock_is_shared_across_worktrees(tmp_path):
     assert make("stack-lock", cwd=other).returncode == 0
     assert make("stack-unlock", cwd=other).returncode == 0
     assert not (main / ".git" / "stack-lock").exists()
+
+
+@pytest.mark.parametrize("profiles", ["etl; echo INJECTED", "$$(echo INJECTED)", "`id`", "a|b", "a>b", "'x'"])
+def test_up_rejects_unsafe_profiles(profiles):
+    r = make("up", f"PROFILES={profiles}")
+    assert r.returncode == 2
+    assert "invalid PROFILES" in r.stdout
+
+
+def test_up_unknown_profile_is_usage_error_and_does_not_start_anything():
+    r = make("up", "PROFILES=nope")
+    assert r.returncode == 2
+    assert "unknown profile" in r.stderr

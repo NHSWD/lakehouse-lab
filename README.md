@@ -11,3 +11,12 @@ Ports come from `deploy/ports.toml`, one table per profile (`core` default, `etl
 
 Exit codes of `python3 scripts/doctor.py`: `0` no FAIL, `1` any FAIL, `2` usage error. Under `make doctor`, GNU make reports any failing recipe as exit `2`, so use the script directly if you need to tell FAIL from a usage error. Options go through `DOCTOR_ARGS`:
 `make doctor DOCTOR_ARGS="--strict"` (WARN fails too) or `DOCTOR_ARGS="--json"` (machine-readable).
+
+## Start the stack: `make up PROFILES=...`
+
+`make up PROFILES=etl,bi` starts the selected Compose profiles; `core` is always included, and an unknown profile is a
+usage error (exit 2). Before starting anything, `scripts/budget.py` renders the config (`docker compose config --format json`),
+sums `mem_limit` of the selected services and refuses, with a per-profile breakdown, when the sum exceeds 20 GiB or when any
+service has no `mem_limit` or is not in exactly one profile (ADR-0002). The budget table is `deploy/budgets.toml`; the
+documented combinations in it are checked in CI by `python3 scripts/budget.py smoke`. `PROFILES` accepts only `a-z 0-9 , space -`.
+Like `make pr-ready PR=...`, `make up PROFILES=...` carries an argument, so it is not in the permission allow list and prompts.

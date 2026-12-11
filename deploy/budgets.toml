@@ -1,0 +1,35 @@
+# RAM budget table. Single source of truth for scripts/budget.py (`make up` guard and the CI smoke step).
+# Numbers are ADR-0002 (docs/adr/0002-ram-budget-and-compose-profiles.md) sections 1, 2 and 4: change them only via an ADR.
+# All values are GiB. Per-profile figures are ESTIMATES until the post-M1 `docker stats` review replaces them.
+
+[budget]
+limit_gib = 20 # ADR-0002 s1: sum of mem_limit of running services must be <= this
+
+[profiles] # per-profile budgets, ADR-0002 s2; `core` is always selected
+core = 6
+etl = 7
+governance = 6
+bi = 3
+ai = 2
+obs = 1.5
+
+# Documented combinations (ADR-0002 s2), each checked by `scripts/budget.py smoke` in CI.
+[[combination]]
+name = "core only"
+profiles = ["core"]
+
+[[combination]]
+name = "M1/M2 demo"
+profiles = ["core", "etl"]
+
+[[combination]]
+name = "M3"
+profiles = ["core", "etl", "governance"]
+
+[[combination]]
+name = "M4"
+profiles = ["core", "etl", "bi", "obs"]
+
+[[combination]]
+name = "M5 persona demo"
+profiles = ["core", "governance", "bi", "ai"]
