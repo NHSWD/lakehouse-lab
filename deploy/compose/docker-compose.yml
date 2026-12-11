@@ -1,0 +1,154 @@
+# `core` profile (ADR-0002, ADR-0003). Run through `make up` (budget guard + generated .env); a bare `docker compose`
+# needs `--env-file ../../.env`. Every service has exactly one profile and a mem_limit (scripts/budget.py sums them).
+# No Docker socket is mounted anywhere. Host ports come from deploy/ports.toml and bind 127.0.0.1 only.
+name: lakehouse
+
+x-polaris-db: &polaris-db
+  POLARIS_PERSISTENCE_TYPE: relational-jdbc
+  QUARKUS_DATASOURCE_DB_KIND: postgresql
+  QUARKUS_DATASOURCE_USERNAME: polaris
+  QUARKUS_DATASOURCE_PASSWORD: ${POLARIS_DB_PASSWORD:?run make env}
+  QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres:5432/polaris?currentSchema=polaris_schema
+
+services:
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    profiles: [core]
+    mem_limit: 1g
+    entrypoint: ["/bin/sh", "/seaweedfs-entrypoint.sh"]
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?run make env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?run make env}
+    volumes:
+      - seaweedfs-data:/data
+      - ./seaweedfs/entrypoint.sh:/seaweedfs-entrypoint.sh:ro
+    tmpfs:
+      - /run/s3:mode=0755
+    networks:
+      default:
+        aliases: [seaweedfs-s3]
+    ports:
+      - "127.0.0.1:9333:9333"
+      - "127.0.0.1:9340:8080"
+      - "127.0.0.1:8889:8888"
+      - "127.0.0.1:8333:8333"
+    healthcheck:
+      # any HTTP answer from the S3 port (anonymous requests get 403) plus a healthy master
+      test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:8333/ && curl -sf http://localhost:9333/cluster/status >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+  postgres:
+    image: postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    profiles: [core]
+    mem_limit: 512m
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make env}
+      POLARIS_DB_PASSWORD: ${POLARIS_DB_PASSWORD:?run make env}
+      DAGSTER_DB_PASSWORD: ${DAGSTER_DB_PASSWORD:?run make env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d polaris"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  polaris-bootstrap:
+    image: apache/polaris-admin-tool:1.9.1@sha256:813fddcd6e335e31e754d50fd47c3a3fb3e7fbbd20f015556a45990152c57e56
+    profiles: [core]
+    mem_limit: 512m
+    restart: "no"
+    entrypoint: ["/bin/sh", "/bootstrap.sh"]
+    environment:
+      <<: *polaris-db
+      JAVA_OPTS_APPEND: -Xmx320m
+      POLARIS_ROOT_CLIENT_ID: ${POLARIS_ROOT_CLIENT_ID:?run make env}
+      POLARIS_ROOT_CLIENT_SECRET: ${POLARIS_ROOT_CLIENT_SECRET:?run make env}
+    volumes:
+      - ./polaris/bootstrap.sh:/bootstrap.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  polaris:
+    image: apache/polaris:1.9.1@sha256:f2a9a03f4e6ef40045c629bbd0d83d404f638e5900759438f5f4b6711a93d61c
+    profiles: [core]
+    mem_limit: 1g
+    environment:
+      <<: *polaris-db
+      JAVA_OPTS_APPEND: -Xmx700m
+      # Polaris's own S3 access (metadata reads/writes) uses the static SeaweedFS key (ADR-0003 s4)
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?run make env}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?run make env}
+      AWS_REGION: us-east-1
+    ports:
+      - "127.0.0.1:8181:8181"
+      - "127.0.0.1:8182:8182"
+    depends_on:
+      polaris-bootstrap:
+        condition: service_completed_successfully
+      seaweedfs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8182/q/health/ready >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  polaris-catalog-init:
+    image: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
+    profiles: [core]
+    mem_limit: 64m
+    restart: "no"
+    entrypoint: ["/bin/sh", "/catalog-init.sh"]
+    environment:
+      POLARIS_ROOT_CLIENT_ID: ${POLARIS_ROOT_CLIENT_ID:?run make env}
+      POLARIS_ROOT_CLIENT_SECRET: ${POLARIS_ROOT_CLIENT_SECRET:?run make env}
+      POLARIS_PIPELINE_CLIENT_ID: ${POLARIS_PIPELINE_CLIENT_ID:?run make env}
+      POLARIS_PIPELINE_CLIENT_SECRET: ${POLARIS_PIPELINE_CLIENT_SECRET:?run make env}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?run make env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?run make env}
+    volumes:
+      - ./polaris/catalog-init.sh:/catalog-init.sh:ro
+    depends_on:
+      polaris:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+
+  trino:
+    image: trinodb/trino:484@sha256:0d22d9d4333a49dbb3194118d9a14e6726ed90f7eb76afdfe883df90a8b6ece1
+    profiles: [core]
+    mem_limit: 2560m
+    environment:
+      POLARIS_PIPELINE_CLIENT_ID: ${POLARIS_PIPELINE_CLIENT_ID:?run make env}
+      POLARIS_PIPELINE_CLIENT_SECRET: ${POLARIS_PIPELINE_CLIENT_SECRET:?run make env}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?run make env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?run make env}
+    volumes:
+      - ./trino/config.properties:/etc/trino/config.properties:ro
+      - ./trino/jvm.config:/etc/trino/jvm.config:ro
+      - ./trino/node.properties:/etc/trino/node.properties:ro
+      - ./trino/catalog/lakehouse.properties:/etc/trino/catalog/lakehouse.properties:ro
+    ports:
+      - "127.0.0.1:8090:8080"
+    depends_on:
+      polaris-catalog-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "bash", "-c", "i=$$(curl -sf http://localhost:8080/v1/info) && [[ $$i == *'\"starting\":false'* ]]"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+volumes:
+  seaweedfs-data:
+  postgres-data:

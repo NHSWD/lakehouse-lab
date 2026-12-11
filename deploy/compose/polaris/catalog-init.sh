@@ -1,0 +1,69 @@
+#!/bin/sh
+# Idempotent: buckets, catalog, pipeline principal + grants, namespaces (ADR-0003 s3, s4). Safe to re-run.
+# Uses only curl (image curlimages/curl has no jq): JSON is built with printf and tokens are cut out with sed.
+set -eu
+POLARIS=http://polaris:8181
+S3=http://seaweedfs-s3:8333
+CAT=lakehouse
+fail() { echo "catalog-init: $*" >&2; exit 1; }
+
+# --- buckets (S3 PUT bucket is idempotent: 200 or 409 BucketAlreadyOwnedByYou)
+for b in landing warehouse; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT --user "$S3_ACCESS_KEY:$S3_SECRET_KEY" \
+    --aws-sigv4 "aws:amz:us-east-1:s3" "$S3/$b")
+  case "$code" in 200|409) echo "bucket $b: ok ($code)";; *) fail "bucket $b: HTTP $code";; esac
+done
+
+# --- root token
+tok=$(curl -s -X POST "$POLARIS/api/catalog/v1/oauth/tokens" \
+  --data-urlencode grant_type=client_credentials --data-urlencode "client_id=$POLARIS_ROOT_CLIENT_ID" \
+  --data-urlencode "client_secret=$POLARIS_ROOT_CLIENT_SECRET" --data-urlencode scope=PRINCIPAL_ROLE:ALL \
+  | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p')
+[ -n "$tok" ] || fail "no root token"
+MGMT="$POLARIS/api/management/v1"
+# api METHOD PATH [BODY]: prints the HTTP code, response body goes to /tmp/resp
+api() {
+  if [ $# -ge 3 ]; then
+    curl -s -o /tmp/resp -w '%{http_code}' -X "$1" "$MGMT$2" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d "$3"
+  else
+    curl -s -o /tmp/resp -w '%{http_code}' -X "$1" "$MGMT$2" -H "Authorization: Bearer $tok"
+  fi
+}
+# ok_or_exists LABEL CODE: 2xx and 409 (already exists) are fine
+ok_or_exists() { case "$2" in 2??|409) echo "$1: ok ($2)";; *) echo "$1: HTTP $2" >&2; cat /tmp/resp >&2; exit 1;; esac; }
+
+# --- catalog (drop-with-purge: Trino and dbt-trino drop tables with purge=true, which Polaris refuses by default;
+# the property applies at creation, an existing catalog keeps its properties: `make down` + volume removal to reset)
+body=$(printf '{"catalog":{"name":"%s","type":"INTERNAL","properties":{"default-base-location":"s3://warehouse/","polaris.config.drop-with-purge.enabled":"true"},"storageConfigInfo":{"storageType":"S3","allowedLocations":["s3://warehouse/"],"endpoint":"%s","endpointInternal":"%s","pathStyleAccess":true,"stsUnavailable":true,"region":"us-east-1"}}}' "$CAT" "$S3" "$S3")
+ok_or_exists "catalog $CAT" "$(api POST /catalogs "$body")"
+
+# --- pipeline principal (created with the supplied credentials; see ADR-0003 s4 / s9 proof 1)
+code=$(api POST /principals "$(printf '{"principal":{"name":"pipeline"},"credentialRotationRequired":false}')")
+case "$code" in
+  2??) echo "principal pipeline: created" ;;
+  409) echo "principal pipeline: exists" ;;
+  *) echo "principal: HTTP $code" >&2; cat /tmp/resp >&2; exit 1 ;;
+esac
+# set the supplied credentials every run (idempotent)
+code=$(api POST /principals/pipeline/reset "$(printf '{"clientId":"%s","clientSecret":"%s"}' "$POLARIS_PIPELINE_CLIENT_ID" "$POLARIS_PIPELINE_CLIENT_SECRET")")
+case "$code" in 2??) echo "pipeline credentials: set to supplied pair";; *) echo "reset with supplied credentials: HTTP $code" >&2; cat /tmp/resp >&2; exit 1;; esac
+
+# --- roles and grants
+ok_or_exists "principal role pipeline_role" "$(api POST /principal-roles '{"principalRole":{"name":"pipeline_role"}}')"
+ok_or_exists "assign principal role" "$(api PUT /principals/pipeline/principal-roles '{"principalRole":{"name":"pipeline_role"}}')"
+ok_or_exists "catalog role pipeline_manage" "$(api POST /catalogs/$CAT/catalog-roles '{"catalogRole":{"name":"pipeline_manage"}}')"
+ok_or_exists "grant CATALOG_MANAGE_CONTENT" "$(api PUT /catalogs/$CAT/catalog-roles/pipeline_manage/grants '{"grant":{"type":"catalog","privilege":"CATALOG_MANAGE_CONTENT"}}')"
+ok_or_exists "bind catalog role" "$(api PUT /principal-roles/pipeline_role/catalog-roles/$CAT '{"catalogRole":{"name":"pipeline_manage"}}')"
+
+# --- namespaces, created as the pipeline principal
+ptok=$(curl -s -X POST "$POLARIS/api/catalog/v1/oauth/tokens" \
+  --data-urlencode grant_type=client_credentials --data-urlencode "client_id=$POLARIS_PIPELINE_CLIENT_ID" \
+  --data-urlencode "client_secret=$POLARIS_PIPELINE_CLIENT_SECRET" --data-urlencode scope=PRINCIPAL_ROLE:ALL \
+  | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p')
+[ -n "$ptok" ] || fail "pipeline principal cannot get a token with the supplied credentials"
+for ns in bronze silver gold; do
+  code=$(curl -s -o /tmp/resp -w '%{http_code}' -X POST "$POLARIS/api/catalog/v1/$CAT/namespaces" \
+    -H "Authorization: Bearer $ptok" -H 'Content-Type: application/json' -d "{\"namespace\":[\"$ns\"],\"properties\":{}}")
+  ok_or_exists "namespace $ns" "$code"
+done
+echo "catalog-init: done"
