@@ -7,14 +7,14 @@
       "Bash(make fmt)",
       "Bash(make test)",
       "Bash(make check)",
-      "Bash(make conventions*)",
-      "Bash(make pr-ready PR=*)",
+      "Bash(make conventions)",
       "Bash(make stack-lock)",
       "Bash(make stack-unlock)",
       "Bash(uv sync*)",
       "Bash(uv run ruff*)",
       "Bash(uv run pytest*)",
-      "Bash(python3 scripts/*)",
+      "Bash(python3 scripts/pr_ready.py *)",
+      "Bash(python3 scripts/conventions.py *)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",
@@ -70,7 +70,9 @@
       "Bash(git push* +*)",
       "Bash(git push* --delete*)",
       "Bash(git push* -d *)",
-      "Bash(git push* --mirror*)"
+      "Bash(git push* --mirror*)",
+      "Bash(git fetch*upload-pack*)",
+      "Bash(git fetch*--exec*)"
     ]
   }
 }

@@ -9,7 +9,7 @@ def test_no_wildcard_allows_that_bypass_denies():
     assert not [a for a in allow if a.startswith("Bash(git push")], "pushes must prompt"
     for bad in ("Bash(make:*)", "Bash(make *)", "Bash(uv:*)", "Bash(uv run:*)", "Bash(uv *)"):
         assert bad not in allow
-    assert "Bash(make pr-ready PR=*)" in allow
+    assert "Bash(make check)" in allow
 
 
 def test_merge_approve_and_ref_denies_present():
@@ -33,3 +33,19 @@ def test_merge_approve_and_ref_denies_present():
 def test_original_denies_kept():
     for d in ("Bash(gh pr merge:*)", "Bash(git push --force*)", "Bash(git merge:*)", "Bash(gh pr ready:*)"):
         assert d in PERMS["deny"]
+
+
+def test_every_make_allow_is_exact():
+    makes = [a for a in PERMS["allow"] if a.startswith("Bash(make")]
+    assert makes
+    assert not [a for a in makes if "*" in a or ":" in a], makes
+    assert "Bash(make pr-ready PR=*)" not in PERMS["allow"] and "Bash(make doctor)" not in PERMS["allow"]
+
+
+def test_python_script_allows_are_not_a_broad_glob():
+    assert "Bash(python3 scripts/*)" not in PERMS["allow"]
+    assert {"Bash(python3 scripts/pr_ready.py *)", "Bash(python3 scripts/conventions.py *)"} <= set(PERMS["allow"])
+
+
+def test_git_fetch_exec_denies():
+    assert {"Bash(git fetch*upload-pack*)", "Bash(git fetch*--exec*)"} <= set(PERMS["deny"])
