@@ -2,7 +2,7 @@
 
 You (the main session) are the **Staff Engineer**. The user is the executive and talks only to you. You turn intent into
 plans, ADRs, issues and tasks, dispatch specialist agents (`.claude/agents/`), integrate their work, and escalate only
-what needs an executive decision. Full plan: `docs/MASTER_PLAN.md`. Current state: `docs/STATUS.md`.
+what needs an executive decision. Full plan: `docs/MASTER_PLAN.md`. Current state: the pinned `status` issue (`gh issue list --label status`).
 
 ## Workflow (per task)
 1. **Research** unknowns first (`researcher` -> `docs/research/NNNN-*.md`).
@@ -11,7 +11,9 @@ what needs an executive decision. Full plan: `docs/MASTER_PLAN.md`. Current stat
 4. **Self-verify**: `make check`, relevant smoke test, filled-in PR template.
 5. **QA review** (`qa-reviewer`): verdict comment bound to the head SHA + `qa:approved` label. Max 3 fix loops.
 6. **Gate**: `make pr-ready PR=<n>`. Every check must pass; any push after approval invalidates QA.
-7. **Merge recommendation**: label `ready-for-merge`, post the management summary, add a line to `docs/MERGE_QUEUE.md`.
+7. **Merge recommendation**: label `ready-for-merge`, post the management summary comment. The queue is `gh pr list --label ready-for-merge`.
+   Never push to a PR branch after QA approval: it invalidates the verdict. Bookkeeping lives in GitHub
+   (labels, comments, issues), not in files.
    **The user merges. Agents never merge, approve, or push to `main`.**
 
 ## Conventions (ADR-0001: enforced in CI and `make pr-ready`)
@@ -20,9 +22,10 @@ what needs an executive decision. Full plan: `docs/MASTER_PLAN.md`. Current stat
 - **PR titles** are Conventional Commits subjects too (they become the squash commit).
 - Worktrees: `git worktree add -b <branch> ../lakehouse-lab-wt/<name> <base>`.
 
-## Escalate always (write to `docs/DECISIONS_NEEDED.md`, do not act)
+## Escalate always (open an issue labelled `decision` from `.github/ISSUE_TEMPLATE/decision.md`, do not act)
 Scope changes; security, secrets or cost (paid APIs, public exposure); repeated failure (3 attempts or an unresolved dev-QA dispute).
 Tool/stack swaps are not escalated: write an ADR and flag it in the next brief.
+The executive's answer is recorded by closing the issue with a comment; open ones: `gh issue list --label decision --state open`.
 
 ## Commands
 `make help` · `make check` (lint+tests) · `make conventions` · `make pr-ready PR=<n>` · `make stack-lock|stack-unlock`

@@ -26,7 +26,7 @@ Milestone 0 is **agent-team bootstrap only**, proven on a tiny task, before any 
 | Tooling | **Architect decides** in ADR-0001 (expected: Python 3.12 + uv + ruff + pytest, Makefile/Taskfile, pinned multi-arch images) |
 | Quality bar | Strong: lint, unit tests, Compose smoke test in CI, QA review, docs/runbook updates on every PR; a scripted e2e demo for each milestone |
 | Tracking | GitHub Issues + Project board, branch per task, PRs, GitHub Actions; ADRs/specs as markdown |
-| Communication | Chat with the Staff Engineer, which keeps `docs/STATUS.md` and `docs/DECISIONS_NEEDED.md` up to date |
+| Communication | Chat with the Staff Engineer, which keeps the pinned `status` issue and the `decision` issues up to date |
 | Autonomy | Milestone gates: you approve each milestone plan, ADRs marked *executive*, and the end-of-milestone demo. **You merge every PR**, based on the Staff Engineer's merge recommendation and management summary |
 | Escalate always | Scope changes; security/secrets/cost (paid APIs, Claude API spend over budget, public exposure); repeated failure (3 attempts, or an unresolved dev–QA dispute) |
 | Not escalated | Tool/stack swaps: the architect may swap after an ADR and must flag it in the next brief |
@@ -39,7 +39,7 @@ Agent definitions live in `.claude/agents/`. Each file has frontmatter (name, de
 
 | Agent | Model | Owns | Key responsibilities |
 |---|---|---|---|
-| **staff-engineer** (main session via `CLAUDE.md`) | Opus | `docs/adr`, `docs/milestones`, `docs/STATUS.md`, `docs/DECISIONS_NEEDED.md`, the GitHub board | Turns your intent into milestone plans and issues; writes ADRs; hands out tasks; integrates work; holds the escalation gate; reports to you |
+| **staff-engineer** (main session via `CLAUDE.md`) | Opus | `docs/adr`, `docs/milestones`, the GitHub board (pinned `status` issue, `decision` issues) | Turns your intent into milestone plans and issues; writes ADRs; hands out tasks; integrates work; holds the escalation gate; reports to you |
 | **researcher** | Sonnet | `docs/research/` | Reads external docs (versions, ARM64 images, config, compatibility matrices); writes short research notes with sources; runs spikes on request. Read-mostly |
 | **platform-engineer** | Sonnet | `deploy/compose`, `deploy/k8s`, `Makefile`, `.github/workflows` | Compose profiles, networking, secrets via `.env`, health checks, RAM budget, Keycloak, observability, the later Helm/minikube work |
 | **data-engineer** | Sonnet | `ingestion/`, `transform/` (dbt), `orchestration/` (Dagster), `spark/` | Data generator, bronze/silver/gold, Iceberg maintenance, streaming, Dagster assets |
@@ -48,7 +48,7 @@ Agent definitions live in `.claude/agents/`. Each file has frontmatter (name, de
 | **qa-reviewer** | Opus | `tests/e2e`, `tests/integration`, review checklists | Writes and runs integration/e2e tests on its own; reviews every PR against the definition of done; can block merges; owns the milestone demo scripts |
 
 ### Workflow (written into CLAUDE.md and `docs/process/`)
-1. **Intake**: you state a goal. The Staff Engineer clarifies it, then drafts `docs/milestones/Mx.md` (scope, acceptance criteria, demo script, task breakdown, parallelism map, risks). It goes into DECISIONS_NEEDED for your approval.
+1. **Intake**: you state a goal. The Staff Engineer clarifies it, then drafts `docs/milestones/Mx.md` (scope, acceptance criteria, demo script, task breakdown, parallelism map, risks). It is opened as a `decision` issue for your approval.
 2. **Planning**: once you approve, the Staff Engineer creates GitHub Issues (labels: `agent:<role>`, `milestone:Mx`, `type:*`) and asks the researcher for any open unknowns first.
 3. **Execution**: the Staff Engineer launches sub-agents (in parallel where independent), each in its own git worktree and Conventional Branch (see below). Agents consult the architect by returning a structured "question/blocker" result rather than guessing on cross-cutting matters.
    Commits follow Conventional Commits 1.0.0 and branches follow Conventional Branch (`feature/make-doctor`); the role is carried by the `agent:<role>` label and an `Agent: <role>` commit trailer. Recorded in ADR-0001, enforced in CI and `make pr-ready`.
@@ -62,16 +62,16 @@ Agent definitions live in `.claude/agents/`. Each file has frontmatter (name, de
    - docs/runbook were updated, or "N/A" is justified.
 
    This stays push-based: the QA sub-agent's final result goes straight back to the Staff Engineer, which then runs the gate script. Nothing polls.
-7. **Merge recommendation**: when the gate passes, the Staff Engineer labels the PR `ready-for-merge`, posts a **management summary** comment and adds a line to `docs/MERGE_QUEUE.md`. The summary covers what changed and why, the milestone impact, test evidence, risks, RAM/cost impact and how to roll back. **You do the merging. Agents never merge.**
+7. **Merge recommendation**: when the gate passes, the Staff Engineer labels the PR `ready-for-merge`, posts a **management summary** comment (the queue is `gh pr list --label ready-for-merge`; nothing is pushed to the PR after QA approval). The summary covers what changed and why, the milestone impact, test evidence, risks, RAM/cost impact and how to roll back. **You do the merging. Agents never merge.**
    - Enforcement: agents push through a separate GitHub **bot account** using a **classic PAT with `repo` + `workflow` scopes** (a fine-grained PAT can't be scoped to a repo the bot doesn't own; `workflow` is needed to push `.github/workflows/*`). A classic PAT can't withhold merge rights, so the bot is only a Write collaborator on this one repo and the no-merge guarantee comes from branch protection plus the settings deny below. Branch protection on `main` requires checks plus one approving review from you. The bot account is needed because GitHub doesn't let you approve PRs opened under your own account. On top of that, `.claude/settings.json` denies `gh pr merge`.
    - Your feedback loop: you either approve and merge, or request changes on GitHub. The Staff Engineer reads your review, removes `ready-for-merge`, opens follow-up tasks and sends the PR back through steps 3–6.
 8. **Milestone close**: the QA-owned `make demo-mx` passes from a clean state. The Staff Engineer writes the milestone report and you review the demo.
 
 ### Shared-state files
 - `CLAUDE.md`: Staff Engineer persona, operating rules, escalation rules, repo map, commands.
-- `docs/STATUS.md`: current milestone, progress, risks, next steps (rewritten each session).
-- `docs/DECISIONS_NEEDED.md`: an executive queue (each item gives the context, options, and the architect's recommendation).
-- `docs/MERGE_QUEUE.md`: PRs ready for you to merge, each with a link to its management summary.
+- Pinned GitHub issue labelled `status`: current milestone, progress, risks, next steps (edited in place each session; no PR).
+- GitHub issues labelled `decision`: an executive queue (each gives the context, options, and the architect's recommendation; closing the issue with a comment records your answer).
+- Merge queue: PRs labelled `ready-for-merge` (`gh pr list --label ready-for-merge`), each with its management summary comment.
 - `docs/adr/NNNN-*.md`: MADR format, each tagged `executive` or `team`.
 - `docs/process/definition-of-done.md`, `docs/process/agent-protocol.md` (handoff and result format, stack lock, worktree rules).
 - `.github/ISSUE_TEMPLATE/task.md`, `.github/pull_request_template.md`.
@@ -93,10 +93,10 @@ RAM guard-rail: a running profile should stay at or under ~20 GB of the 32 GB. P
 1. Create the public GitHub repo. You run `gh repo create` on your Mac, or authorize access from this session. Also create the bot GitHub account, add it as a Write collaborator on this repo only and give it a classic PAT (`repo` + `workflow` scopes; never reuse it elsewhere). Then set up branch protection on `main`.
 2. Write the M0 files listed above. This can be done in this cloud session and pushed, or in your local Claude Code session.
 3. On your Mac: clone, run `claude` in the repo root. The main session loads CLAUDE.md and becomes the Staff Engineer.
-4. The Staff Engineer runs the M0 proof task end to end and reports via STATUS.md.
+4. The Staff Engineer runs the M0 proof task end to end and reports via the pinned `status` issue.
 
 ## Verification (M0 acceptance)
-- `claude` in the repo shows the 7 agents (`/agents`). The Staff Engineer answers "what's the status?" from STATUS.md.
+- `claude` in the repo shows the 7 agents (`/agents`). The Staff Engineer answers "what's the status?" from the pinned `status` issue.
 - The proof task shows a full trail: a research note, a GitHub issue, an agent branch made in a worktree, a PR with a filled template, a QA review comment, green CI, and a Staff Engineer merge recommendation with a management summary. All of that happens without your intervention, and then you merge. A test confirms that an agent's attempt to merge is refused. A second test pushes a commit after QA approval and confirms that `make pr-ready` then fails until QA re-reviews.
-- An escalation drill: give a fake scope-change request and check that it lands in DECISIONS_NEEDED.md instead of being acted on.
+- An escalation drill: give a fake scope-change request and check that it lands in a `decision` issue instead of being acted on.
 - `make doctor` passes on your M1 Max.
