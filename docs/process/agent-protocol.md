@@ -34,10 +34,12 @@ Only one agent uses the running Docker stack/ports at a time: `make stack-lock` 
 The lock lives in the git common dir (`<repo>/.git/stack-lock`), so it is shared by every worktree.
 
 ## Make input and permissions
-`make pr-ready PR=<n>` accepts digits only and `make conventions BASE=<ref>` safe ref characters only; values reach the shell as
-quoted variables. Allow rules are explicit targets (`make check`, `make pr-ready PR=*`, `uv run ruff*`, ...), never `make:*`/`uv:*`.
-In the gate, a required CI check must be `success` (skipped/neutral does not count) and the latest run per check name wins.
-
-## Gate and merge
-`make pr-ready PR=<n>` is read-only. When it passes the Staff Engineer labels `ready-for-merge`, posts the management summary, and
-appends to `docs/MERGE_QUEUE.md`. **Only the executive merges.**
+Validation: `make pr-ready PR=<n>` accepts digits only, `make conventions BASE=<ref>` safe ref characters only, `make doctor
+DOCTOR_ARGS=...` only `[A-Za-z0-9 ._=-]`; values are exported and used quoted, so **shell-level** injection (`PR='1; cmd'`) is
+prevented. **Make-level** expansion (`PR='$(shell cmd)1'`, any extra `X='$(shell ...)'`) happens before the recipe and cannot be
+prevented by the Makefile. Therefore the allow list holds only exact `make <target>` strings without `*` (`make check`, `make
+conventions`, ...); `make pr-ready` and `make doctor` are not allowed, so they prompt. Unprompted gate runs use `python3 scripts/pr_ready.py <n>`
+(allowed as `python3 scripts/pr_ready.py *`, which validates its own argv). `uv` is allowed only as `uv sync*`, `uv run ruff*`, `uv run pytest*`.
+`git fetch*upload-pack*` and `*--exec*` are denied (arbitrary command execution). `make stack-unlock` has no owner check: anyone may release the lock.
+In the gate, a required CI check must be `success` (skipped/neutral does not count), the latest run per check name wins, and a run
+without `startedAt` counts as the newest.

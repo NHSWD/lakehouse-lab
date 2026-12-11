@@ -43,8 +43,8 @@ Agents push through a bot account using a **classic PAT with `repo` and `workflo
 fine-grained PAT cannot be scoped to it; `workflow` is required to push `.github/workflows/*`). A classic PAT cannot withhold merge
 rights, so "agents never merge" is enforced by layers: the bot is only a Write collaborator, `main` branch protection requires
 checks plus an approving review from the executive, and `.claude/settings.json` denies `gh pr merge`, approvals (any flag order), `gh api` merge/ref/write-method calls, pushes to `main`
-(including refspecs) and force/delete pushes. There is no `git push` allow rule, so pushes prompt; allow rules for `make` and `uv`
-are explicit targets, not wildcards (amended by the D1 hardening, issue #5). QA verdicts are bound to the head SHA, so any later push
+(including refspecs) and force/delete pushes. There is no `git push` allow rule, so pushes prompt; allow rules for `make` are exact strings without `*` (the Makefile validates input against shell injection, but cannot stop Make-level
+`$(shell ...)` expansion, so any argument must prompt) and `uv` is limited to `sync`, `run ruff`, `run pytest` (amended by the D1 hardening, issue #5). QA verdicts are bound to the head SHA, so any later push
 invalidates approval, and only comments by an `OWNER`, `MEMBER` or `COLLABORATOR` count as verdicts.
 
 ## Consequences
