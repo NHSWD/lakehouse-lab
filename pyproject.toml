@@ -7,6 +7,9 @@ dependencies = []
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8"]
+ingestion = [
+    "boto3>=1.44.23",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
@@ -18,3 +21,6 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.uv]
+default-groups = ["dev", "ingestion"]
