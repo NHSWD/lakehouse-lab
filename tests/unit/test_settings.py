@@ -74,7 +74,7 @@ def test_adr_0004_allow_rules_are_exact_script_rules_and_no_deny_was_removed():
     assert {"Bash(python3 scripts/update_pr.py *)", "Bash(python3 scripts/qa_diff.py *)"} <= set(PERMS["allow"])
     scripts = [a for a in PERMS["allow"] if a.startswith("Bash(python3 scripts/")]
     assert sorted(scripts) == sorted(
-        f"Bash(python3 scripts/{s}.py *)" for s in ("pr_ready", "conventions", "update_pr", "qa_diff")
+        f"Bash(python3 scripts/{s}.py *)" for s in ("pr_ready", "conventions", "update_pr", "qa_diff", "merge_main")
     )
     for d in ("Bash(gh api*-X*)", "Bash(gh api*--method*)", "Bash(gh api*merge*)", "Bash(gh api * -X PUT *merge*)"):
         assert d in PERMS["deny"]
@@ -83,3 +83,9 @@ def test_adr_0004_allow_rules_are_exact_script_rules_and_no_deny_was_removed():
     old = subprocess.run(["git", "show", "origin/main:.claude/settings.json"], cwd=root, capture_output=True, text=True)
     if old.returncode == 0:
         assert set(json.loads(old.stdout)["permissions"]["deny"]) <= set(PERMS["deny"])
+
+
+def test_merge_main_wrapper_is_the_only_merge_allow_and_git_merge_stays_denied():
+    assert [a for a in PERMS["allow"] if "merge" in a] == ["Bash(python3 scripts/merge_main.py *)"]
+    assert "Bash(git merge:*)" in PERMS["deny"]
+    assert not [a for a in PERMS["allow"] if a.startswith(("Bash(git merge", "Bash(git push", "Bash(python3 -"))]
