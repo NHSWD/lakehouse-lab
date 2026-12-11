@@ -80,6 +80,18 @@ def test_up_rejects_unsafe_profiles(profiles):
     assert "invalid PROFILES" in r.stdout
 
 
+def test_up_runs_budget_py_from_the_makefile_directory(tmp_path):
+    r = make("-n", "up", "PROFILES=etl", cwd=tmp_path)
+    assert f'python3 -I "{ROOT / "scripts" / "budget.py"}"' in r.stdout
+    assert "-I scripts/budget.py" not in r.stdout
+
+
+def test_up_guard_works_from_another_cwd(tmp_path):
+    r = make("up", "PROFILES=nope", cwd=tmp_path)
+    assert r.returncode == 2
+    assert "unknown profile" in r.stderr
+
+
 def test_up_unknown_profile_is_usage_error_and_does_not_start_anything():
     r = make("up", "PROFILES=nope")
     assert r.returncode == 2

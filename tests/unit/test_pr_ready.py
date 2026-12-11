@@ -37,6 +37,7 @@ def make_pr(**over):
         "statusCheckRollup": [
             {"__typename": "CheckRun", "name": "conventions", "status": "COMPLETED", "conclusion": "SUCCESS"},
             {"__typename": "CheckRun", "name": "lint-test", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"__typename": "CheckRun", "name": "budget-smoke", "status": "COMPLETED", "conclusion": "SUCCESS"},
         ],
     }
     pr.update(over)
@@ -83,6 +84,21 @@ def test_missing_label_fails():
 def test_ci_pending_or_missing_fails():
     pending = [{"__typename": "CheckRun", "name": "lint-test", "status": "IN_PROGRESS", "conclusion": ""}]
     assert "CI green on latest commit" in failing(run(make_pr(statusCheckRollup=pending)))
+
+
+def test_missing_budget_smoke_job_fails_the_gate():
+    assert "budget-smoke" in p.REQUIRED_CHECKS
+    rollup = [c for c in make_pr()["statusCheckRollup"] if c["name"] != "budget-smoke"]
+    results = run(make_pr(statusCheckRollup=rollup))
+    assert failing(results) == ["CI green on latest commit"]
+    assert "budget-smoke" in results["CI green on latest commit"].detail
+
+
+def test_skipped_budget_smoke_fails_the_gate():
+    rollup = [
+        {**c, "conclusion": "SKIPPED"} if c["name"] == "budget-smoke" else c for c in make_pr()["statusCheckRollup"]
+    ]
+    assert "CI green on latest commit" in failing(run(make_pr(statusCheckRollup=rollup)))
 
 
 def test_behind_base_fails():
@@ -158,7 +174,11 @@ def _run(name, conclusion, started, status="COMPLETED"):
 
 def test_required_check_skipped_or_neutral_is_not_passing():
     for concl in ("SKIPPED", "NEUTRAL"):
-        roll = [_run("conventions", "SUCCESS", "t1"), _run("lint-test", concl, "t1")]
+        roll = [
+            _run("conventions", "SUCCESS", "t1"),
+            _run("budget-smoke", "SUCCESS", "t1"),
+            _run("lint-test", concl, "t1"),
+        ]
         assert failing(run(make_pr(statusCheckRollup=roll))) == ["CI green on latest commit"], concl
 
 
@@ -172,7 +192,7 @@ def test_duplicate_runs_latest_wins_regardless_of_order():
         _run("lint-test", "SUCCESS", "2026-01-01T10:00:00Z"),
         _run("lint-test", "CANCELLED", "2026-01-01T11:00:00Z"),
     )
-    base = [_run("conventions", "SUCCESS", "2026-01-01T10:00:00Z")]
+    base = [_run(n, "SUCCESS", "2026-01-01T10:00:00Z") for n in ("conventions", "budget-smoke")]
     # newer cancelled run hides an older success, in either list order
     assert "CI green on latest commit" in failing(run(make_pr(statusCheckRollup=base + [ok, cancelled])))
     assert "CI green on latest commit" in failing(run(make_pr(statusCheckRollup=base + [cancelled, ok])))
@@ -185,7 +205,7 @@ def test_duplicate_runs_latest_wins_regardless_of_order():
 def test_run_without_started_at_counts_as_newest():
     old_ok = _run("lint-test", "SUCCESS", "2026-01-01T10:00:00Z")
     queued = {"__typename": "CheckRun", "name": "lint-test", "status": "QUEUED", "conclusion": None}
-    base = [_run("conventions", "SUCCESS", "2026-01-01T10:00:00Z")]
+    base = [_run(n, "SUCCESS", "2026-01-01T10:00:00Z") for n in ("conventions", "budget-smoke")]
     for order in ([old_ok, queued], [queued, old_ok]):
         assert "CI green on latest commit" in failing(run(make_pr(statusCheckRollup=base + order)))
 

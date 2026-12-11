@@ -9,10 +9,13 @@ BASE ?= origin/main
 # can prevent that. Hence the permission allow list contains only exact `make <target>` strings (no `*`); anything
 # with arguments prompts. Use `python3 scripts/pr_ready.py <n>` for an unprompted gate run.
 export PR BASE DOCTOR_ARGS PROFILES
+# Absolute paths from the Makefile's own directory, so `make -f /path/Makefile up` works from any cwd and the guard
+# and `up` use the same compose file.
+MAKEFILE_DIR := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))
+COMPOSE_FILE_ABS := $(MAKEFILE_DIR)deploy/compose/docker-compose.yml
+BUDGET_PY := $(MAKEFILE_DIR)scripts/budget.py
 # One lock for every worktree: the git common dir is shared (a plain relative path would be per-worktree).
-# Absolute compose path, used by both the guard and `up` so they cannot diverge (make -f /path/Makefile up).
-COMPOSE_FILE_ABS := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))deploy/compose/docker-compose.yml
-STACK_LOCK ="$$(git rev-parse --path-format=absolute --git-common-dir)/stack-lock"
+STACK_LOCK = "$$(git rev-parse --path-format=absolute --git-common-dir)/stack-lock"
 
 help: ## list targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -49,8 +52,8 @@ doctor: ## preflight: Docker, RAM, arch, ports (DOCTOR_ARGS="--strict --json --p
 up: ## budget-guarded start: make up PROFILES=etl,bi (core always included; refuses above 20 GiB, ADR-0002)
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
 		f="$(COMPOSE_FILE_ABS)"; \
-		python3 -I scripts/budget.py --compose-file "$$f" check --profiles "$$PROFILES" || exit $$?; \
-		norm="$$(python3 -I scripts/budget.py normalize --profiles "$$PROFILES")" || exit $$?; \
+		python3 -I "$(BUDGET_PY)" --compose-file "$$f" check --profiles "$$PROFILES" || exit $$?; \
+		norm="$$(python3 -I "$(BUDGET_PY)" normalize --profiles "$$PROFILES")" || exit $$?; \
 		COMPOSE_PROFILES="$$norm" docker compose -f "$$f" up -d
 
 stack-lock: ## take the lock on the running Docker stack and ports (shared by all worktrees)

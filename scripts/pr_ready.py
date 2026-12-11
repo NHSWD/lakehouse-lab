@@ -16,7 +16,7 @@ from dataclasses import dataclass
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 import conventions  # noqa: E402
 
-REQUIRED_CHECKS = ("conventions", "lint-test")
+REQUIRED_CHECKS = ("conventions", "lint-test", "budget-smoke")
 # Only verdicts from people with write access count: the repo is public, anyone can comment.
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 QA_VERDICT_RE = re.compile(r"^QA-Verdict:\s*(?P<verdict>[A-Z_]+)\s*$", re.MULTILINE)

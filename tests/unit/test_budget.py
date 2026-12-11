@@ -186,8 +186,37 @@ def test_smoke_runs_every_documented_combination(tmp_path):
     f.write_text("")
     calls = []
     assert b.main(["--compose-file", str(f), "smoke"], runner_for(cfg(a=("core", "1g")), calls=calls)) == 0
-    assert len(calls) == len(TABLE.combinations) >= 4
+    assert len(calls) == len(TABLE.combinations) + 1 >= 5  # every combination, plus the all-profiles pass
     assert b.main(["--compose-file", str(f), "smoke"], runner_for(cfg(a=("core", "30g")))) == 1
+
+
+def test_smoke_also_validates_all_profiles_with_wildcard(tmp_path):
+    f = tmp_path / "c.yml"
+    f.write_text("")
+    calls = []
+    assert b.main(["--compose-file", str(f), "smoke"], runner_for(cfg(a=("core", "1g")), calls=calls)) == 0
+    assert calls[-1] == ["docker", "compose", "-f", str(f), "--profile", "*", "config", "--format", "json"]
+
+
+def test_smoke_catches_misspelled_profile_outside_documented_combinations(tmp_path, capsys):
+    f = tmp_path / "c.yml"
+    f.write_text("")
+    config = cfg(a=("core", "1g"), typo=("governence", "1g"))
+    assert b.main(["--compose-file", str(f), "smoke"], runner_for(config)) == 1
+    assert "unknown profile 'governence'" in capsys.readouterr().err
+
+
+def test_all_profiles_pass_does_not_budget_the_total(tmp_path):
+    f = tmp_path / "c.yml"
+    f.write_text("")
+    r = b.check_all_profiles(TABLE, f, runner_for(cfg(a=("core", "30g"))))
+    assert r.errors == []
+
+
+def test_tiny_services_do_not_display_as_zero():
+    assert b._gib(0) == "0"
+    assert b._gib(64 * 2**20) == "0.06"
+    assert b._gib(2**20) == "<0.01"
 
 
 # ---- end to end against real `docker compose config` (skipped without Docker)
