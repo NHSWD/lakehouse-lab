@@ -33,6 +33,20 @@ gate uses the **latest verdict comment written by an `OWNER`, `MEMBER` or `COLLA
 Only one agent uses the running Docker stack/ports at a time: `make stack-lock` before, `make stack-unlock` after (always, even on failure).
 The lock lives in the git common dir (`<repo>/.git/stack-lock`), so it is shared by every worktree.
 
+## Bookkeeping lives in GitHub, not in files
+Status, the merge queue and decisions are derived from GitHub, so they never need a PR of their own:
+- **Status**: one pinned issue labelled `status`, edited in place by the Staff Engineer.
+- **Merge queue**: `gh pr list --label ready-for-merge`; the management summary is a PR comment.
+- **Decisions**: issues labelled `decision` (template `.github/ISSUE_TEMPLATE/decision.md`: context, options,
+  recommendation). The executive's answer is a closing comment.
+- **History**: `git log`, `gh pr list --state all`, closed `decision` issues.
+- **No pushes after QA approval.** A push changes the head SHA and invalidates the verdict. Anything that must be kept
+  in a file (an ADR, a research note, docs) is written **before** QA reviews, so QA reviews exactly what merges.
+
+## Gate and merge
+`make pr-ready PR=<n>` (or `python3 scripts/pr_ready.py <n>`) is read-only. When it passes, the Staff Engineer labels
+`ready-for-merge` and posts the management summary as a PR comment. **Only the executive merges.**
+
 ## Make input and permissions
 Validation: `make pr-ready PR=<n>` accepts digits only, `make conventions BASE=<ref>` safe ref characters only, `make doctor
 DOCTOR_ARGS=...` only `[A-Za-z0-9 ._=-]`; values are exported and used quoted, so **shell-level** injection (`PR='1; cmd'`) is
