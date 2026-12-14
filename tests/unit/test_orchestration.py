@@ -23,8 +23,11 @@ def test_the_image_copies_every_part_of_the_code_location():
     allowed = (DAGSTER / "Dockerfile.dockerignore").read_text()
     for package in ("ingestion", "orchestration", "spark", "transform"):
         assert re.search(rf"^COPY --chown=dagster:dagster {package} ", dockerfile, re.M), package
-    for path in ("ingestion/*.py", "orchestration/*.py", "spark/*.py", "transform/models/**", "transform/macros/**"):
+    for path in ("ingestion/*.py", "orchestration/*.py", "spark/*.py"):
         assert f"\n!{path}\n" in allowed, path
+    for part in ("macros", "models", "tests"):
+        rules = [r for r in allowed.splitlines() if r.startswith(f"!transform/{part}")]
+        assert rules == [f"!transform/{part}/**/*.sql", f"!transform/{part}/**/*.yml"], part
 
 
 def test_the_build_context_denies_everything_by_default():
