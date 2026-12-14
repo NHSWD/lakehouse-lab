@@ -40,8 +40,7 @@ prevent most conflicts and say what happens when one still occurs. Team process;
   updates while holding unpushed commits (local and remote would diverge and `--ff-only` would refuse). If GitHub reports a conflict,
   the agent stops and returns `RESULT: BLOCKED` with the conflicting files; it does not improvise.
 - **Conflict scan after every merge.** After each merge to `main` the Staff Engineer lists the open PRs that now conflict
-  (`scripts/pr_conflicts.py` once it exists, issue #61; until then `gh pr list --json number,headRefName,mergeable`, where
-  `mergeable: CONFLICTING` marks a conflict; `mergeStateStatus` shows BLOCKED for every PR while review is required) and starts the
+  (`python3 scripts/pr_conflicts.py`; `mergeStateStatus` shows BLOCKED for every PR while review is required) and starts the
   conflict handling below for them immediately, while the resolution is small.
 - **What QA's approval survives.** A clean `update_pr.py` merge keeps QA's approval only if the PR carries a `QA-Diff` line, none of the
   PR's own files also changed on `main` (otherwise the fingerprint changes: ADR-0004 s3 and s4), the chain is merge-only and CI is
@@ -67,7 +66,7 @@ prevented by the Makefile. Therefore the allow list holds only exact `make <targ
 conventions`, ...); `make pr-ready` and `make doctor` are not allowed, so they prompt. Unprompted gate runs use `python3 scripts/pr_ready.py <n>`
 (allowed as `python3 scripts/pr_ready.py *`, which validates its own argv). The same trust model covers `python3 scripts/conventions.py *`,
 `python3 scripts/update_pr.py *` (digits-only argv; the only allowed write, see Gate and merge) and `python3 scripts/qa_diff.py *` (digits plus a 40-hex SHA, GET only);
-`python3 scripts/merge_main.py *` (argv exactly `merge` or `abort`; see below); `make update-pr` is not allow-listed. Direct `gh api -X`/`--method` stays denied. `uv` is allowed only as `uv sync*`, `uv run ruff*`, `uv run pytest*`.
+`python3 scripts/merge_main.py *` (argv exactly `merge` or `abort`; see below) and `python3 scripts/pr_conflicts.py *` (no arguments, GET only); `make update-pr` is not allow-listed. Direct `gh api -X`/`--method` stays denied. `uv` is allowed only as `uv sync*`, `uv run ruff*`, `uv run pytest*`.
 `git fetch` is allowed only as exact strings (`git fetch`, `git fetch origin`, `git fetch -q origin`, `git fetch --prune origin`, `git fetch origin main`), because git accepts abbreviated options (`--upl=<cmd>` runs a program) that substring denies cannot catch; the `git fetch*upload-pack*`, `*--exec*` and `*--u*` denies are best-effort defence in depth. `conventions.py commits` rejects a range starting with `-`. `make stack-unlock` has no owner check: anyone may release the lock.
 In the gate, a required CI check must be `success` (skipped/neutral does not count), the latest run per check name wins, and a run
 without `startedAt` counts as the newest.

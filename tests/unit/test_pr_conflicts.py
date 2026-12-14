@@ -9,7 +9,6 @@ from scripts import prdiff
 
 OWNER, REPO = "o", "r"
 TIP = "a" * 40
-HEAD = "b" * 40
 
 
 class Fake:
@@ -32,13 +31,13 @@ class Fake:
             return {
                 "mergeable": seq[min(i, len(seq) - 1)],
                 "mergeable_state": pr.get("state", "clean"),
-                "head": {"sha": HEAD, "ref": pr["ref"], "repo": {"full_name": pr.get("repo", "o/r")}},
+                "head": {"sha": f"{n:040x}", "ref": pr["ref"], "repo": {"full_name": pr.get("repo", "o/r")}},
                 "base": {"ref": "main"},
             }
         if path == "repos/o/r/branches/main":
             return {"commit": {"sha": TIP}}
-        if m := re.fullmatch(rf"repos/o/r/compare/{TIP}\.\.\.{HEAD}", path):
-            return {"behind_by": next(iter(p["behind"] for p in self.prs.values()))}
+        if m := re.fullmatch(rf"repos/o/r/compare/{TIP}\.\.\.([0-9a-f]{{40}})", path):
+            return {"behind_by": self.prs[int(m[1], 16)]["behind"]}
         raise AssertionError(path)
 
 
@@ -56,6 +55,11 @@ def test_clean():
 def test_behind_but_clean_mergeable():
     lines, _ = run({2: dict(ref="feature/b", behind=3)})
     assert lines == ["#2 feature/b behind_by=3 behind"]
+
+
+def test_behind_count_is_per_pr():
+    lines, _ = run({1: dict(ref="feature/a", behind=0), 2: dict(ref="feature/b", behind=5)})
+    assert lines == ["#1 feature/a behind_by=0 clean", "#2 feature/b behind_by=5 behind"]
 
 
 def test_conflicting_false_and_dirty():
@@ -94,7 +98,29 @@ def test_only_get_allowlisted_paths_and_main_exit_codes(monkeypatch, capsys):
     ]
     monkeypatch.setattr(pc.prdiff, "gh_get", Fake({1: dict(ref="feature/a", behind=2)}))
     assert pc.main(["pr_conflicts.py"]) == 0
+
+
+def test_100_open_prs_exits_nonzero_without_partial_output(monkeypatch, capsys):
+    monkeypatch.setattr(pc.prdiff, "repo_slug", lambda: (OWNER, REPO))
+    fake = Fake({n: dict(ref=f"feature/{n}", behind=0) for n in range(1, prdiff.PER_PAGE + 1)})
+    monkeypatch.setattr(pc.prdiff, "gh_get", fake)
+    assert pc.main(["pr_conflicts.py"]) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and "100 or more open PRs" in err
+    assert len(fake.calls) == 1
+
+
+def test_usage_goes_to_stderr(capsys):
     assert pc.main(["pr_conflicts.py", "x"]) == 2
+    out, err = capsys.readouterr()
+    assert out == "" and err.startswith("usage:")
+
+
+def test_missing_gh_is_a_clean_error(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert pc.main(["pr_conflicts.py"]) == 2
+    out, err = capsys.readouterr()
+    assert out == "" and err == "error: gh not found on PATH\n"
 
 
 @pytest.mark.parametrize(
