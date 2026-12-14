@@ -11,6 +11,7 @@ from pathlib import Path
 import dagster as dg
 from dagster_dbt import DagsterDbtTranslator, DbtCliResource, DbtProject, dbt_assets
 
+from ingestion import landing
 from ingestion import orders as gen
 from spark import bronze_orders as bronze_job
 
@@ -25,30 +26,44 @@ class GenerateConfig(dg.Config):
     seed: int = gen.Config.seed
     days: int = gen.DEFAULT_DAYS
     start_date: str = gen.DEFAULT_START_DATE.isoformat()
+    day: int = gen.Config.day  # simulated day to land up to; 0 = history only
 
 
 @dg.asset(group_name="landing", kinds={"python", "s3"})
 def generated_orders(config: GenerateConfig) -> dg.MaterializeResult:
-    """Synthetic orders written to the landing bucket, replacing the files of an earlier run."""
+    """Synthetic orders and order items added to the immutable landing bucket; the same input is a no-op."""
     cfg = gen.Config(
-        seed=config.seed, orders=config.orders, days=config.days, start_date=date.fromisoformat(config.start_date)
+        seed=config.seed,
+        orders=config.orders,
+        days=config.days,
+        start_date=date.fromisoformat(config.start_date),
+        day=config.day,
     )
-    man = gen.write_orders(cfg, gen.S3Sink())
+    manifests = gen.write_orders(cfg, landing.S3Sink())
     return dg.MaterializeResult(
         metadata={
-            "rows_written": man.rows_written,
-            "duplicates_injected": man.duplicates_injected,
-            "invalid_injected": man.invalid_injected,
-            "files": len(man.files),
+            f"{entity}_{name}": value
+            for entity, man in manifests.items()
+            for name, value in (
+                ("rows_written", man["rows_written"]),
+                ("duplicates_injected", man["duplicates_injected"]),
+                ("invalid_injected", man["invalid_injected"]),
+                ("files", len(man["files"])),
+            )
         }
     )
 
 
 @dg.asset(deps=[generated_orders], group_name="landing", kinds={"s3"})
 def landing_files() -> dg.MaterializeResult:
-    """The landed CSV files, checked against the manifest (checksums and row total)."""
-    man = gen.verify_landing(gen.S3Sink())
-    return dg.MaterializeResult(metadata={"files": len(man["files"]), "rows": man["rows_written"]})
+    """The landed CSV files, checked against the manifests (checksums and row totals)."""
+    sink = landing.S3Sink()
+    mans = {entity: landing.verify_landing(sink, entity) for entity in gen.ENTITY_COLUMNS}
+    return dg.MaterializeResult(
+        metadata={
+            f"{e}_{k}": v for e, m in mans.items() for k, v in (("files", len(m["files"])), ("rows", m["rows_written"]))
+        }
+    )
 
 
 @dg.asset(deps=[landing_files], group_name="bronze", kinds={"spark", "iceberg"})

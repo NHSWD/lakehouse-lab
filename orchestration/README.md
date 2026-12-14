@@ -4,8 +4,8 @@ Dagster code location with the M1 asset graph (ADR-0003 s6). Materialization is 
 
 | Asset | Runs | Does |
 |---|---|---|
-| `generated_orders` | `ingestion/` | writes the synthetic orders to the landing bucket, replacing an earlier run's files |
-| `landing_files` | `ingestion/` | checks the landed files against the manifest |
+| `generated_orders` | `ingestion/` | adds the synthetic orders and order items to the immutable landing bucket (`ingestion/README.md`) |
+| `landing_files` | `ingestion/` | checks the landed files against the manifests |
 | `bronze_orders` | `spark/bronze_orders.py` | loads them into Iceberg `bronze.orders` through Spark Connect |
 | `silver/orders`, `gold/daily_revenue`, `gold/orders_by_status` | `transform/` (`dbt build`) | dbt tests appear as asset checks |
 
@@ -26,6 +26,9 @@ ops:
     config:
       orders: 1000000
 ```
+
+`day` (default 0) lands the simulated days up to that one. Changing `orders`, `seed`, `days` or `start_date` on a loaded
+stack needs a reset (`ingestion/README.md`).
 
 The code is baked into the image, so run `make up PROFILES=etl` again after changing `ingestion/`, `orchestration/`,
 `spark/` or `transform/`. The graph is checked by `make smoke-etl`.

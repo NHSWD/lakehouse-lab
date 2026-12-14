@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ingestion import orders
+from ingestion import landing, orders
 from spark import bronze_orders as job
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,11 +18,11 @@ def test_landing_contract_matches_the_generator():
 
 
 def test_expected_rows_from_a_real_manifest_adds_up(tmp_path):
-    man = orders.write_orders(orders.Config(orders=300, days=3), orders.LocalSink(tmp_path))
+    man = orders.write_orders(orders.Config(orders=300, days=3), landing.LocalSink(tmp_path))["orders"]
     manifest = json.loads((tmp_path / orders.MANIFEST_KEY).read_text())
     expected = job.expected_rows(manifest, "some-bucket")
-    assert set(expected) == {f"s3a://some-bucket/{f['key']}" for f in man.files}
-    assert sum(expected.values()) == man.rows_written
+    assert set(expected) == {f"s3a://some-bucket/{f['key']}" for f in man["files"]}
+    assert sum(expected.values()) == man["rows_written"]
 
 
 @pytest.mark.parametrize(
