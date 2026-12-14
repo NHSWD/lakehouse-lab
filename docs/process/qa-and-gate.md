@@ -31,21 +31,26 @@ prevent most conflicts and say what happens when one still occurs. Team process;
   The Staff Engineer does **not** run two tasks in parallel that list the same hot file: they are serialized in the parallelism map, or
   split first (chore #62 will turn the Makefile, workflows and Makefile tests into per-area files).
 - **Short-lived branches.** One task, one small PR. A task that cannot finish quickly is split.
-- **Check before you open the PR.** Before the first push the agent runs `git fetch origin` and `git rev-list --count HEAD..refs/remotes/origin/main`.
-  If the count is not 0 and the branch has no PR yet, it runs `python3 scripts/merge_main.py merge` before the first push and, on a conflict,
-  resolves it as described in 'Resolving conflicts on your own branch'.
-- **Push first, then update.** Once a PR exists, an agent that finds its branch behind (a) pushes its own commits, (b) runs
-  `python3 scripts/update_pr.py <n>` (GitHub performs the merge asynchronously and answers 202), (c) waits until
-  `gh pr view <n> --json headRefOid` shows a new head, (d) runs `git pull --ff-only`, and only then commits more work. It never
-  updates while holding unpushed commits (local and remote would diverge and `--ff-only` would refuse). If GitHub reports a conflict,
-  the agent stops and returns `RESULT: BLOCKED` with the conflicting files; it does not improvise.
+- **Check before you open the PR.** Before the first push the agent runs `git fetch origin` and `git log --oneline HEAD..refs/remotes/origin/main`.
+  If that lists any commit and the branch has no PR yet, it runs `python3 scripts/merge_main.py merge` before the first push and, on a conflict,
+  resolves it as described in 'Resolving conflicts on your own branch'. A moved `main` is never a reason to start a fresh branch.
+- **Push first, then update.** Once a PR exists, an agent that finds its branch behind (a) pushes its own commits with `git push`
+  (prompts), (b) runs `python3 scripts/update_pr.py <n>` (GitHub performs the merge asynchronously and answers 202), (c) polls
+  `gh pr view <n> --json headRefOid` for up to about 2 minutes until it shows a new head, (d) runs
+  `git pull --ff-only origin <branch>` (prompts), and only then commits more work. It never updates while holding unpushed commits
+  (local and remote would diverge and `--ff-only` would refuse). If GitHub reports a conflict, or the head has not changed after
+  2 minutes, the agent stops and returns `RESULT: BLOCKED` with the conflicting files or the unchanged head SHA; it does not
+  improvise. For a conflict, the Staff Engineer re-dispatches an agent to do the conflict step ('When a conflict happens').
 - **Conflict scan after every merge.** After each merge to `main` the Staff Engineer lists the open PRs that now conflict
   (`python3 scripts/pr_conflicts.py`; `mergeStateStatus` shows BLOCKED for every PR while review is required) and starts the
-  conflict handling below for them immediately, while the resolution is small.
+  conflict handling below for them immediately, while the resolution is small. The Staff Engineer also closes any PR that the merge
+  superseded.
 - **What QA's approval survives.** A clean `update_pr.py` merge keeps QA's approval only if the PR carries a `QA-Diff` line, none of the
   PR's own files also changed on `main` (otherwise the fingerprint changes: ADR-0004 s3 and s4), the chain is merge-only and CI is
   green. Hot files are the likeliest to change on both sides, so expect QA to review again when a PR touches one.
-- **When a conflict happens.** The owning agent runs `python3 scripts/merge_main.py merge` on its own branch, resolves, commits and pushes
+- **When a conflict happens.** The Staff Engineer dispatches an agent to the PR's worktree and branch. If `update_pr.py` has merged into the
+  branch since the last pull, the agent first runs `git pull --ff-only origin <branch>` (prompts; otherwise its later push is not a
+  fast-forward). It then runs `python3 scripts/merge_main.py merge`, resolves, commits and pushes
   normally (full flow, limits and the QA pre-step: 'Resolving conflicts on your own branch'). Because a resolution changes a PR file, QA does a
   **delta review** of the merge commit, but only after the pre-step there passes; otherwise QA reviews the whole PR. If the agent cannot
   resolve it, it runs `merge_main.py abort` and returns `RESULT: BLOCKED` with the conflicting files.
@@ -82,7 +87,7 @@ are trusted (a hostile `.git/config` or hook can run code on any git command). O
 (`core.fsmonitor`), a fake `git` on `PATH`, `PYTHONPATH`/`sitecustomize`, `SSH_ASKPASS` and a `core.hooksPath` pointing into a tracked directory can all run
 code too. `.gitattributes` alone runs nothing (a `merge=` driver executes only if config defines it). Guardrail, not boundary (see below).
 
-Flow: `python3 scripts/merge_main.py merge`. Clean: run `make check`, push normally (prompts). Conflict: the script exits 1, lists the files and leaves the
+Flow: after an `update_pr.py` merge, `git pull --ff-only origin <branch>` first (prompts); then `python3 scripts/merge_main.py merge`. Clean: run `make check`, push normally (prompts). Conflict: the script exits 1, lists the files and leaves the
 merge in progress; resolve them, `git add`, `git commit` (no `--amend`, no rebase), `make check`, push normally. To give up: `merge_main.py abort`.
 Before QA approval this is an ordinary push. After approval an authored push invalidates the verdict (see Bookkeeping). The gate does not care who
 made a merge: a **clean** `merge_main.py merge` that changes none of the PR's files can carry over like an `update_pr.py` merge (ADR-0004), but a conflict
