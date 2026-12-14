@@ -23,9 +23,10 @@ The report is printed and written to `build/m1-demo-report.md`. A failed check g
 | Check | Meaning |
 |---|---|
 | Dagster lineage and materialization | this run materialized all 6 assets, generate to gold |
-| dbt tests | every asset check of this run passed |
+| dbt tests | every test listed in `EXPECTED_TESTS` (`tests/e2e/demo_m1.py`) exists, and every asset check of this run passed |
 | landing, bronze | rows counted in the landed files = manifest = `bronze.orders` |
 | silver | `rows_written - duplicates_injected - invalid_injected`, unique `order_id` |
+| silver against source | every `order_id` has the `amount` and `status` of its row in the landed files |
 | gold | both gold tables add up to silver |
 | Trino = DuckDB | the same gold query returns identical rows in both engines |
 
