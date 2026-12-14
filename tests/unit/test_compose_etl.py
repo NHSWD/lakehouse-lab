@@ -23,7 +23,7 @@ def mem(body: str) -> int:
 
 
 def test_etl_services_have_limits_and_health_checks():
-    assert set(ETL) == {"spark", "dagster-daemon", "dagster-webserver"}
+    assert set(ETL) == {"spark", "dagster-daemon", "dagster-webserver", "shop-api", "redpanda", "jupyterlab"}
     for name, body in ETL.items():
         assert "healthcheck:" in body, name
         assert mem(body) > 0
@@ -42,11 +42,28 @@ def test_spark_driver_heap_is_at_most_70_percent_of_mem_limit():
     assert budget.parse_mem(heap) <= 0.7 * mem(ETL["spark"])
 
 
+def test_images_are_built_here_or_pinned_by_digest():
+    for name, body in ETL.items():
+        image = re.search(r"^    image: (\S+)", body, re.M).group(1)
+        assert image.startswith("lakehouse/") or re.search(r":[^@]+@sha256:[0-9a-f]{64}$", image), name
+
+
+@pytest.mark.parametrize("name", ["shop-api", "redpanda"])
+def test_internal_services_publish_no_host_port(name):
+    assert "ports:" not in ETL[name]
+
+
+def test_jupyterlab_cannot_start_without_a_token():
+    assert "JUPYTER_TOKEN: ${JUPYTER_TOKEN:?" in ETL["jupyterlab"]
+    dockerfile = (COMPOSE_DIR / "jupyter" / "Dockerfile").read_text()
+    assert not re.search(r"(token|password)=", ETL["jupyterlab"] + dockerfile, re.I)
+
+
 def test_no_docker_socket_is_mounted():
     assert "docker.sock" not in COMPOSE
 
 
-@pytest.mark.parametrize("image", ["spark", "dagster"])
+@pytest.mark.parametrize("image", ["spark", "dagster", "jupyter"])
 def test_images_and_downloads_are_pinned(image):
     text = (COMPOSE_DIR / image / "Dockerfile").read_text()
     froms = re.findall(r"^FROM (\S+)", text, re.M)
@@ -55,10 +72,11 @@ def test_images_and_downloads_are_pinned(image):
     assert all(re.search(r"--checksum=sha256:[0-9a-f]{64}", a) for a in adds)
 
 
-def test_python_requirements_are_hash_locked_and_match_the_direct_pins():
-    lock = (COMPOSE_DIR / "dagster" / "requirements.txt").read_text()
+@pytest.mark.parametrize("image", ["dagster", "jupyter"])
+def test_python_requirements_are_hash_locked_and_match_the_direct_pins(image):
+    lock = (COMPOSE_DIR / image / "requirements.txt").read_text()
     locked = dict(re.findall(r"^([a-z0-9][a-z0-9._-]*)==([^\s;\\]+)", lock, re.M))
-    direct = (COMPOSE_DIR / "dagster" / "requirements.in").read_text()
+    direct = (COMPOSE_DIR / image / "requirements.in").read_text()
     pins = re.findall(r"^([a-z0-9][a-z0-9-]*)==(\S+)", direct, re.M)
     assert pins and all(locked[name] == version for name, version in pins)
     blocks = re.split(r"^(?=[a-z0-9])", lock, flags=re.M)[1:]

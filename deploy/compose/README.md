@@ -1,6 +1,6 @@
 # Compose: `core` and `etl` profiles
 
-Design: `docs/adr/0003-m1-slice-architecture.md`; budgets: ADR-0002 and `deploy/budgets.toml`; host ports: `deploy/ports.toml`.
+Design: `docs/adr/0003-m1-slice-architecture.md` and `docs/adr/0005-m2-ingestion-architecture.md`; budgets: ADR-0002 and `deploy/budgets.toml`; host ports: `deploy/ports.toml`.
 The tables show the default host ports; each is a `PORT_<NAME>` variable in `.env` (see the root README to change one).
 
 | Service | Image (tag@digest, multi-arch index) | `mem_limit` | Host port (127.0.0.1) | Health check |
@@ -20,14 +20,42 @@ The tables show the default host ports; each is a `PORT_<NAME>` variable in `.en
 | spark (Spark Connect, `local[*]`) | built from `spark/` (Spark 4.1.4, Iceberg 1.12.0) | 3 GiB (driver 2g) | 4040 UI; Connect 15002 is internal only | Connect port + UI API |
 | dagster-daemon (code server + daemon) | built from `dagster/` | 1.5 GiB | none | gRPC health + daemon liveness |
 | dagster-webserver | same image | 1 GiB | 3010 | `/server_info` |
+| shop-api (mock REST source) | the dagster image (`python -m ingestion.shop_api`) | 128 MiB | none; `shop-api:8000` | `/health` |
+| redpanda (Kafka broker) | redpandadata/redpanda v26.3.2 | 768 MiB (`--memory 512M`) | none; `redpanda:9092` | admin `/v1/status/ready` |
+| jupyterlab | built from `jupyter/` | 768 MiB | 8888 | authenticated `/api/status` |
 
-`etl` total 5.5 GiB of 8; `core+etl` 11.06 GiB of 14.
+`etl` total 7.12 GiB of 8; `core+etl` 12.69 GiB of 14.
+
+Measured with `docker stats` after `make smoke-etl` (ADR-0002, M1 Max, 2026-12-14; peak is the cgroup `memory.peak`):
+
+| Service | Used / limit | Peak |
+|---|---|---|
+| spark | 1194 / 3072 MiB | 1205 MiB |
+| dagster-daemon | 281 / 1536 MiB | 514 MiB |
+| dagster-webserver | 129 / 1024 MiB | |
+| redpanda | 137 / 768 MiB | 163 MiB |
+| jupyterlab (no notebook open) | 71 / 768 MiB | 180 MiB |
+| shop-api | 13 / 128 MiB | 28 MiB |
+
+`etl` used 1.8 GiB and `core` 1.55 GiB (Trino 1089, Polaris 320, SeaweedFS 147, Postgres 28 MiB).
+
+## JupyterLab
+Open `http://127.0.0.1:8888` and log in with `JUPYTER_TOKEN` from `.env`. `make up` and `make env` add it to an older `.env`;
+`make down` needs it there too. Without the token every API request is refused. The notebook holds the pipeline principal and
+the static S3 key (ADR-0005 s7). Files created in the container are **not kept** after `make down`.
+
+## Redpanda and the shop API
+Both are reachable only on the Compose network and have no authentication. Redpanda is under the Redpanda Community License
+(source-available); its metrics reporting to the vendor is off. Topics live on the `redpanda-data` volume, so `make down` keeps
+them and `make reset` drops them.
 
 - Both images are built locally by `make up` (the first build downloads a few hundred MB; later builds are cached). Base
   images are pinned by digest, JARs by SHA-256 and Python packages by hash. After editing `dagster/requirements.in` run
-  `uv pip compile deploy/compose/dagster/requirements.in --python-version 3.12 --universal --generate-hashes -o deploy/compose/dagster/requirements.txt`.
+  `uv pip compile deploy/compose/dagster/requirements.in --python-version 3.12 --universal --generate-hashes -o deploy/compose/dagster/requirements.txt`
+  (the same with `jupyter/` for the JupyterLab image).
 - `make smoke-etl` (needs the stack up) checks health and both UIs, then writes a scratch Iceberg table through Spark Connect
-  from a `landing` CSV, reads it with Trino and DuckDB (REST attach) and removes it.
+  from a `landing` CSV, reads it with Trino and DuckDB (REST attach) and removes it. It also calls the shop API, does a
+  Redpanda round trip on a scratch topic, checks that JupyterLab refuses requests without the token and runs its clients.
 - The code location (`orchestration/`, with `ingestion/`, `spark/` and `transform/`) is baked into the Dagster image, so its
   build context is the repo root, restricted by `dagster/Dockerfile.dockerignore`; `make up` rebuilds after a code change.
   Runs execute in the `dagster-daemon` container, one run at a time, all steps in one process (1.5 GiB limit; measured peak

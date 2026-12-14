@@ -8,7 +8,7 @@ export COMPOSE_ENV_FILES
 dc() { docker compose -f "$F" --profile core --profile etl "$@"; }
 fail() { echo "FAIL: $*" >&2; dc ps -a >&2 || true; exit 1; }
 
-for s in spark dagster-daemon dagster-webserver; do
+for s in spark dagster-daemon dagster-webserver shop-api redpanda jupyterlab; do
   st="$(dc ps --format '{{.Health}}' "$s")"
   [ "$st" = healthy ] || fail "$s is not healthy ($st)"
   echo "ok: $s healthy"
@@ -48,4 +48,66 @@ echo "ok: asset graph generate -> bronze -> silver -> gold is loaded"
 dc exec -T dagster-daemon dbt --version >/dev/null || fail "dbt is not runnable in the code location"
 echo "ok: dbt runs in the code-location container"
 dc exec -T dagster-daemon python - < "$ROOT/deploy/compose/dagster/smoke_etl.py" || fail "data path"
+
+# shop API: no host port, so call it from the code location the way ingestion will (it answers 429 now and then)
+dc exec -T dagster-daemon python - <<'EOF' || fail "shop API"
+import json, sys, time, urllib.error, urllib.request
+
+for entity, want in (("customers", 2020), ("products", 505)):
+    for attempt in range(3):
+        try:
+            res = urllib.request.urlopen(f"http://shop-api:8000/{entity}?page_size=1", timeout=10)
+            break
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == 2:
+                raise
+            time.sleep(int(e.headers.get("Retry-After", "1")))
+    total = json.load(res)["total"]
+    if total != want:
+        sys.exit(f"{entity}: total {total}, expected {want}")
+    print(f"ok: shop API /{entity} serves {total} records")
+EOF
+
+# Redpanda: a round trip through the advertised in-network address, on a scratch topic
+rpk() { dc exec -T redpanda rpk -X brokers=redpanda:9092 "$@"; }
+topic="smoke_$$"
+rpk topic create "$topic" -p 3 >/dev/null || fail "Redpanda topic create"
+printf 'ping\n' | rpk topic produce "$topic" >/dev/null || fail "Redpanda produce"
+got="$(rpk topic consume "$topic" -n 1 -o start -f '%v')" || fail "Redpanda consume"
+rpk topic delete "$topic" >/dev/null || fail "Redpanda topic delete"
+[ "$got" = ping ] || fail "Redpanda returned '$got'"
+echo "ok: Redpanda produce and consume on redpanda:9092"
+
+# JupyterLab from the host: refused without the token or with a wrong one, served with it
+jupyter="$(dc port jupyterlab 8888)" || fail "JupyterLab port is not published"
+status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+for path in api/status api/contents api/kernels; do
+  code="$(status "http://$jupyter/$path")"
+  [ "$code" = 403 ] || fail "JupyterLab /$path without the token: HTTP $code"
+done
+code="$(status -H 'Authorization: token wrong' "http://$jupyter/api/contents")"
+[ "$code" = 403 ] || fail "JupyterLab with a wrong token: HTTP $code"
+code="$(status "http://$jupyter/lab")"
+[ "$code" = 302 ] || fail "JupyterLab /lab without the token: HTTP $code (want a redirect to the login page)"
+echo "ok: JupyterLab refuses requests without the token"
+# the header goes through stdin, so the token never shows in a process list or in the output
+code="$(dc exec -T jupyterlab sh -c 'printf "Authorization: token %s" "$JUPYTER_TOKEN"' | status -H @- "http://$jupyter/api/contents")"
+[ "$code" = 200 ] || fail "JupyterLab with the token: HTTP $code"
+echo "ok: JupyterLab serves requests with the token on $jupyter"
+
+# the notebook clients, with the extensions installed at build time
+dc exec -T jupyterlab python - <<'EOF' || fail "notebook clients"
+import os
+
+import duckdb
+import trino
+from pyspark.sql import SparkSession
+
+duckdb.connect().execute("LOAD httpfs; LOAD iceberg; LOAD avro")
+cur = trino.dbapi.connect(host=os.environ["TRINO_HOST"], port=int(os.environ["TRINO_PORT"]), user="smoke").cursor()
+cur.execute("SELECT 1")
+assert cur.fetchone()[0] == 1
+assert SparkSession.builder.getOrCreate().sql("SELECT 1").first()[0] == 1
+print("ok: DuckDB extensions, Trino and Spark Connect work in JupyterLab")
+EOF
 echo "etl smoke passed"

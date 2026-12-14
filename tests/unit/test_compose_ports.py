@@ -26,6 +26,7 @@ PUBLISHED = {
     ("trino", 8080): "trino",
     ("spark", 4040): "spark-ui",
     ("dagster-webserver", 3000): "dagster",
+    ("jupyterlab", 8888): "jupyterlab",
 }
 ENTRY = re.compile(r'- "127\.0\.0\.1:\$\{(PORT_[A-Z0-9_]+):\?run make env\}:(\d+)"')
 

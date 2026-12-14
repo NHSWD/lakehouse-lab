@@ -263,7 +263,87 @@ services:
       retries: 30
       start_period: 20s
 
+  # mock shop REST API (ADR-0005 s3): the Dagster image already holds ingestion/, stdlib only; no host port
+  shop-api:
+    image: lakehouse/dagster:1.13.33
+    pull_policy: never # built by dagster-daemon above
+    profiles: [etl]
+    mem_limit: 128m
+    init: true
+    entrypoint: ["python", "-m", "ingestion.shop_api", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 8s
+      retries: 10
+      start_period: 5s
+
+  # Kafka broker for the clickstream (ADR-0005 s4). No host port: clients use redpanda:9092 on the Compose network,
+  # unauthenticated like Spark Connect. Metrics reporting to the vendor is off.
+  redpanda:
+    image: redpandadata/redpanda:v26.3.2@sha256:ba4172f2ca0b196344b96a41e0ce557ddd3fab46523b0724df313ab87886ecdd
+    profiles: [etl]
+    mem_limit: 768m
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=512M
+      - --kafka-addr=internal://0.0.0.0:9092
+      - --advertise-kafka-addr=internal://redpanda:9092
+      - --set
+      - redpanda.enable_metrics_reporter=false # rpk needs the value as its own argument
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:9644/v1/status/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  # notebooks (ADR-0005 s7): token login, localhost only; holds the pipeline principal and the static S3 key
+  jupyterlab:
+    image: lakehouse/jupyterlab:4.6.7
+    build: ./jupyter
+    profiles: [etl]
+    mem_limit: 768m
+    init: true
+    environment:
+      JUPYTER_TOKEN: ${JUPYTER_TOKEN:?run make env} # an empty token would disable authentication
+      POLARIS_PIPELINE_CLIENT_ID: ${POLARIS_PIPELINE_CLIENT_ID:?run make env}
+      POLARIS_PIPELINE_CLIENT_SECRET: ${POLARIS_PIPELINE_CLIENT_SECRET:?run make env}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?run make env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?run make env}
+      S3_ENDPOINT: ${S3_ENDPOINT:?add to .env, see .env.example}
+      S3_REGION: ${S3_REGION:?add to .env, see .env.example}
+      POLARIS_URL: ${POLARIS_URL:?add to .env, see .env.example}
+      POLARIS_CATALOG: ${POLARIS_CATALOG:?add to .env, see .env.example}
+      SPARK_REMOTE: ${SPARK_REMOTE:?add to .env, see .env.example}
+      TRINO_HOST: ${TRINO_HOST:?add to .env, see .env.example}
+      TRINO_PORT: ${TRINO_PORT:?add to .env, see .env.example}
+    ports:
+      - "127.0.0.1:${PORT_JUPYTERLAB:?run make env}:8888"
+    depends_on:
+      spark:
+        condition: service_healthy
+      trino:
+        condition: service_healthy
+    healthcheck:
+      # an authenticated endpoint, so the check also covers the token; the token stays out of the command line
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, urllib.request as u; u.urlopen(u.Request('http://localhost:8888/api/status', headers={'Authorization': 'token ' + os.environ['JUPYTER_TOKEN']}), timeout=4)"
+      interval: 10s
+      timeout: 8s
+      retries: 30
+      start_period: 15s
+
 volumes:
   seaweedfs-data:
   postgres-data:
   dagster-storage:
+  redpanda-data:
