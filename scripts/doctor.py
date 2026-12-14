@@ -4,7 +4,8 @@
 Every check is a pure function of injected inputs (subprocess runner, socket factory, platform info),
 so unit tests need no Docker. See docs/research/0001-make-doctor.md.
 
-Ports are those of deploy/ports.toml, replaced by any `PORT_<NAME>` set in the env file.
+Ports are those of deploy/ports.toml, replaced by any `PORT_<NAME>` set in the env file or the shell
+(the shell wins, as in Docker Compose).
 
 Exit codes: 0 no FAIL (WARN allowed unless --strict), 1 any FAIL (or WARN with --strict), 2 usage/internal error.
 """
@@ -22,7 +23,7 @@ import socket
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -359,7 +360,7 @@ def check_ports(
             "ports",
             FAIL,
             f"profile {profile}: ports already in use: {desc}",
-            "stop the owning process or set another PORT_<NAME> in .env",
+            "stop the owning process or set another PORT_<NAME> in .env (a shell value overrides it)",
         )
     if unknown:
         desc = ", ".join(f"{n}:{p}" for n, p in unknown)
@@ -394,21 +395,23 @@ def load_ports(path: Path, profile: str) -> dict[str, int]:
     return dict(ports)
 
 
-def apply_overrides(ports: dict[str, int], env_file: Path) -> dict[str, int]:
+def apply_overrides(ports: dict[str, int], env_file: Path, environ: Mapping[str, str] = os.environ) -> dict[str, int]:
     try:
         values = gen_env.read_values(env_file.read_text())
     except FileNotFoundError:
-        return ports
+        values = {}
     except (OSError, UnicodeDecodeError) as e:
         raise UsageError(f"cannot read env file {env_file}: {e}") from e
     out = dict(ports)
     for name in ports:
         var = gen_env.port_var(name)
-        raw = values.get(var, "")
+        raw, source = environ.get(var, ""), "the shell environment"
+        if not raw:
+            raw, source = values.get(var, ""), str(env_file)
         if not raw:
             continue
         if not raw.isdecimal() or not 1 <= int(raw) <= 65535:
-            raise UsageError(f"invalid {var} in {env_file}: {raw!r}")
+            raise UsageError(f"invalid {var} in {source}: {raw!r}")
         out[name] = int(raw)
     return out
 
@@ -481,7 +484,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--env-file",
         type=Path,
         default=Path(os.environ.get("LAKEHOUSE_ENV_FILE") or ROOT / ".env"),
-        help="env file whose PORT_<NAME> values override the ports file",
+        help="env file whose PORT_<NAME> values override the ports file (shell PORT_<NAME> values override both)",
     )
     p.add_argument("--strict", action="store_true", help="treat warnings as failures")
     p.add_argument("--json", action="store_true", help="machine-readable output")
