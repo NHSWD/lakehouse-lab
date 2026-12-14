@@ -25,3 +25,8 @@ def test_updates_only_approved_prs_through_the_guarded_script():
     assert re.findall(r"\$\(list ([a-z:-]+)\)", WORKFLOW) == ["qa:approved", "ready-for-merge"]
     assert 'python3 scripts/update_pr.py "$n"' in WORKFLOW
     assert "gh api" not in WORKFLOW
+
+
+def test_actions_are_pinned_to_a_commit():
+    refs = re.findall(r"uses: \S+@(\S+)", WORKFLOW)
+    assert refs and all(re.fullmatch(r"[0-9a-f]{40}", ref) for ref in refs)

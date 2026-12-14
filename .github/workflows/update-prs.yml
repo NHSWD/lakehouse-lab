@@ -20,14 +20,14 @@ jobs:
     if: vars.PR_UPDATER_APP_ID != ''  # not configured yet: skip instead of failing
     environment: pr-updater
     steps:
-      - uses: actions/create-github-app-token@v2
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
         id: token
         with:
-          app-id: ${{ vars.PR_UPDATER_APP_ID }}
+          client-id: ${{ vars.PR_UPDATER_APP_ID }}  # the App ID is accepted here too
           private-key: ${{ secrets.PR_UPDATER_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
       - name: Update branches of approved PRs
