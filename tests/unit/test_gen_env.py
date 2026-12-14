@@ -27,12 +27,15 @@ NON_SECRET = {
     "S3_BUCKET_WAREHOUSE": "warehouse",
     "POLARIS_PIPELINE_PRINCIPAL": "pipeline",
     "POLARIS_REALM": "POLARIS",
+    "SPARK_REMOTE": "sc://spark:15002",
+    "TRINO_HOST": "trino",
+    "TRINO_PORT": "8080",
 }
 
 
 def test_example_names_are_the_adr_0003_contract():
     names = re.findall(r"^([A-Z][A-Z0-9_]*)=", (ROOT / ".env.example").read_text(), re.M)
-    assert names == NAMES + list(NON_SECRET)  # the nine ADR s4 secrets, then the eight non-secret settings
+    assert names == NAMES + list(NON_SECRET)  # the nine ADR s4 secrets, then the non-secret settings
 
 
 def test_creates_0600_with_values_and_never_overwrites(tmp_path, capsys):

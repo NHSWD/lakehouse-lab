@@ -1,0 +1,10 @@
+# Direct pins of the Dagster code-location image (ADR-0003 s1). Regenerate requirements.txt after any change (README).
+dagster==1.13.33
+dagster-webserver==1.13.33
+dagster-postgres==0.29.33
+dagster-dbt==0.29.33
+dbt-core==1.12.8
+dbt-trino==1.12.0
+duckdb==2.0.1
+pyspark-client==4.1.4
+boto3

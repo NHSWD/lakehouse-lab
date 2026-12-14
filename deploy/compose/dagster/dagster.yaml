@@ -1,0 +1,18 @@
+# Instance config (DAGSTER_HOME). Run, event and schedule storage live in the shared Postgres (ADR-0003 s6).
+storage:
+  postgres:
+    postgres_db:
+      hostname: postgres
+      port: 5432
+      db_name: dagster
+      username: dagster
+      password:
+        env: DAGSTER_DB_PASSWORD
+
+# one run at a time: the code container has 1.5 GiB and Spark has one driver
+concurrency:
+  runs:
+    max_concurrent_runs: 1
+
+telemetry:
+  enabled: false
