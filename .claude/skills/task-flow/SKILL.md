@@ -16,5 +16,4 @@ description: Per-task workflow for the Staff Engineer: research, issue, worktree
    The summary opens with an explicit recommendation: approve/merge or hold.
 7. Bookkeeping lives in GitHub (labels, comments, issues), not in files.
 
-After any merge to `main`, run `python3 scripts/update_pr.py <n>` once per open PR (ADR-0004).
 Never push to a PR branch after QA approval: an authored commit invalidates the verdict.

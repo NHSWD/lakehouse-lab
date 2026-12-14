@@ -25,7 +25,6 @@ Use the `task-flow` skill (`.claude/skills/task-flow/SKILL.md`). Path-specific r
 ## Gotchas
 - A push by an author after QA approval invalidates the verdict.
 - Merging `main` into a PR branch does not invalidate it if the PR's file blobs are unchanged and CI is green (ADR-0004).
-  Do it with `python3 scripts/update_pr.py <n>` after every merge to `main`, once per open PR.
 - On your own branch, merge `main` with `python3 scripts/merge_main.py merge|abort`. Raw `git merge` is denied.
 - Never weaken the permission denies in `.claude/settings.json`; they are part of the safety model.
 

@@ -1,0 +1,45 @@
+name: update-prs
+
+# Brings approved PR branches up to date after a merge to main (ADR-0004 section 5).
+# A GitHub App token is used so that CI runs on the updated head without manual approval.
+# The private key must live in the `pr-updater` environment, restricted to `main`.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-prs
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    if: vars.PR_UPDATER_APP_ID != ''  # not configured yet: skip instead of failing
+    environment: pr-updater
+    steps:
+      - uses: actions/create-github-app-token@v2
+        id: token
+        with:
+          app-id: ${{ vars.PR_UPDATER_APP_ID }}
+          private-key: ${{ secrets.PR_UPDATER_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Update branches of approved PRs
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          # Only approved PRs: updating one still being worked on can diverge from unpushed commits.
+          list() { gh pr list --state open --base main --label "$1" --limit 100 --json number --jq '.[].number'; }
+          approved=$(list qa:approved)
+          ready=$(list ready-for-merge)
+          failed=0
+          for n in $(printf '%s\n' $approved $ready | sort -un); do
+            python3 scripts/update_pr.py "$n" || failed=1
+          done
+          exit "$failed"
