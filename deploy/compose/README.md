@@ -1,6 +1,7 @@
 # Compose: `core` and `etl` profiles
 
 Design: `docs/adr/0003-m1-slice-architecture.md`; budgets: ADR-0002 and `deploy/budgets.toml`; host ports: `deploy/ports.toml`.
+The tables show the default host ports; each is a `PORT_<NAME>` variable in `.env` (see the root README to change one).
 
 | Service | Image (tag@digest, multi-arch index) | `mem_limit` | Host port (127.0.0.1) | Health check |
 |---|---|---|---|---|
@@ -38,7 +39,7 @@ Design: `docs/adr/0003-m1-slice-architecture.md`; budgets: ADR-0002 and `deploy/
   network; the Dagster UI has no login and is bound to `127.0.0.1`.
 
 ## Use
-- `make up` generates `.env` (git-ignored, 0600, never overwritten) from `.env.example`, runs the budget guard, then
+- `make up` generates `.env` (git-ignored, 0600, existing values never overwritten) from `.env.example` and `deploy/ports.toml`, runs the budget guard, then
   `docker compose up -d --wait --build`. `make down` removes containers and keeps data volumes; to reset all data run
   `make reset CONFIRM=yes` (also deletes `.env`). Needed after changing the catalog
   properties in `polaris/catalog-init.sh`, because an existing catalog keeps its properties.
@@ -60,4 +61,4 @@ Postgres roles and the SeaweedFS identity are created from the `.env` values at 
 principals in Postgres. If `.env` is deleted and regenerated while the data volumes exist, the new secrets no longer match
 and Postgres, Polaris and S3 access break. To start from scratch use `make reset CONFIRM=yes`: it runs `down -v` with the
 right env file and deletes `.env` only if that succeeded; then `make up` creates fresh secrets and volumes together.
-`make env` never overwrites, so the mismatch only happens if `.env` is deleted by hand.
+`make env` never overwrites a value, so the mismatch only happens if `.env` is deleted by hand.

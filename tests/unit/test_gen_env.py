@@ -45,7 +45,7 @@ def test_creates_0600_with_values_and_never_overwrites(tmp_path, capsys):
     assert gen_env.main(["--example", str(ROOT / ".env.example"), "--env", str(env)]) == 0
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
     values = dict(line.split("=", 1) for line in env.read_text().splitlines() if "=" in line and line[0] != "#")
-    assert list(values) == NAMES + list(NON_SECRET)
+    assert list(values) == NAMES + list(NON_SECRET) + list(gen_env.load_ports(ROOT / "deploy" / "ports.toml"))
     assert {k: values[k] for k in NON_SECRET} == NON_SECRET
     secrets_ = [values[n] for n in NAMES]
     assert all(len(v) >= 20 for v in secrets_) and len(set(secrets_)) == len(NAMES)

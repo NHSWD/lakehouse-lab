@@ -12,6 +12,15 @@ Ports come from `deploy/ports.toml`, one table per profile (`core` default, `etl
 Exit codes of `python3 scripts/doctor.py`: `0` no FAIL, `1` any FAIL, `2` usage error. Under `make doctor`, GNU make reports any failing recipe as exit `2`, so use the script directly if you need to tell FAIL from a usage error. Options go through `DOCTOR_ARGS`:
 `make doctor DOCTOR_ARGS="--strict"` (WARN fails too) or `DOCTOR_ARGS="--json"` (machine-readable).
 
+### Change a host port
+
+To move a port on your machine, edit its `PORT_<NAME>` line in `.env` (e.g. `PORT_TRINO` for the `trino` entry of
+`deploy/ports.toml`) and run `make up`. Compose, `make doctor` and the smoke tests follow it.
+
+`deploy/ports.toml` holds the project defaults. `make up` and `make env` add the variables a `.env` lacks and keep the ones
+it has, so to take a changed default, delete that line from `.env`. Settings that carry a host address, such as
+`S3_ENDPOINT` for host runs, are changed separately.
+
 ## Start the stack: `make up PROFILES=...`
 
 `make up PROFILES=etl,bi` starts the selected Compose profiles; `core` is always included, and an unknown profile is a

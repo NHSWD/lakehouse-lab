@@ -4,6 +4,8 @@
 Every check is a pure function of injected inputs (subprocess runner, socket factory, platform info),
 so unit tests need no Docker. See docs/research/0001-make-doctor.md.
 
+Ports are those of deploy/ports.toml, replaced by any `PORT_<NAME>` set in the env file.
+
 Exit codes: 0 no FAIL (WARN allowed unless --strict), 1 any FAIL (or WARN with --strict), 2 usage/internal error.
 """
 
@@ -11,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import errno
+import importlib.util
 import json
 import os
 import platform
@@ -33,7 +36,12 @@ HOST_RAM_MIN_GIB = 31  # a "32 GB" Mac reports slightly less
 
 COMPOSE_PROJECT = "lakehouse"  # `name:` in deploy/compose/docker-compose.yml
 DEFAULT_PROFILE = "core"
-DEFAULT_PORTS_FILE = Path(__file__).resolve().parent.parent / "deploy" / "ports.toml"
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_PORTS_FILE = ROOT / "deploy" / "ports.toml"
+# loaded by path: `python3 -I scripts/doctor.py` has no import path to the sibling script
+_spec = importlib.util.spec_from_file_location("gen_env", Path(__file__).with_name("gen_env.py"))
+gen_env = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(gen_env)
 GIB = 2**30
 TIMEOUT = 15
 
@@ -351,7 +359,7 @@ def check_ports(
             "ports",
             FAIL,
             f"profile {profile}: ports already in use: {desc}",
-            "stop the owning process or change the host port in deploy/ports.toml",
+            "stop the owning process or set another PORT_<NAME> in .env",
         )
     if unknown:
         desc = ", ".join(f"{n}:{p}" for n, p in unknown)
@@ -384,6 +392,25 @@ def load_ports(path: Path, profile: str) -> dict[str, int]:
         if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
             raise UsageError(f"invalid port for {name!r} in profile {profile!r}: {port!r}")
     return dict(ports)
+
+
+def apply_overrides(ports: dict[str, int], env_file: Path) -> dict[str, int]:
+    try:
+        values = gen_env.read_values(env_file.read_text())
+    except FileNotFoundError:
+        return ports
+    except (OSError, UnicodeDecodeError) as e:
+        raise UsageError(f"cannot read env file {env_file}: {e}") from e
+    out = dict(ports)
+    for name in ports:
+        var = gen_env.port_var(name)
+        raw = values.get(var, "")
+        if not raw:
+            continue
+        if not raw.isdecimal() or not 1 <= int(raw) <= 65535:
+            raise UsageError(f"invalid {var} in {env_file}: {raw!r}")
+        out[name] = int(raw)
+    return out
 
 
 # ---------------------------------------------------------------- output / main
@@ -450,6 +477,12 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"port profile (default {DEFAULT_PROFILE})",
     )
     p.add_argument("--ports-file", type=Path, default=DEFAULT_PORTS_FILE, help="TOML file with the profile port tables")
+    p.add_argument(
+        "--env-file",
+        type=Path,
+        default=Path(os.environ.get("LAKEHOUSE_ENV_FILE") or ROOT / ".env"),
+        help="env file whose PORT_<NAME> values override the ports file",
+    )
     p.add_argument("--strict", action="store_true", help="treat warnings as failures")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     return p
@@ -458,7 +491,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)  # argparse exits 2 on usage errors
     try:
-        ports = load_ports(args.ports_file, args.profile)
+        ports = apply_overrides(load_ports(args.ports_file, args.profile), args.env_file)
         plat = gather_platform(subprocess_runner)
         results = run_checks(subprocess_runner, socket.socket, plat, ports, args.profile, has_ipv6=socket.has_ipv6)
     except UsageError as e:

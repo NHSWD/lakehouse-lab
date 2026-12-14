@@ -57,7 +57,7 @@ doctor: ## preflight: Docker, RAM, arch, ports (DOCTOR_ARGS="--strict --json --p
 	@case "$$DOCTOR_ARGS" in *[!A-Za-z0-9\ ._=-]*) echo "invalid DOCTOR_ARGS (allowed: A-Za-z0-9 space . _ = -)"; exit 2;; esac; \
 		python3 -I scripts/doctor.py $$DOCTOR_ARGS
 
-env: ## generate the git-ignored .env (0600) from .env.example; never overwrites
+env: ## generate the git-ignored .env (0600) or add missing PORT_* variables; never overwrites a value
 	python3 -I $(MAKEFILE_DIR)scripts/gen_env.py --env "$$LAKEHOUSE_ENV_FILE"
 
 up: ## budget-guarded start: make up PROFILES=etl,bi (core always included; refuses above 20 GiB, ADR-0002)

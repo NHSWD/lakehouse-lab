@@ -15,18 +15,20 @@ for s in spark dagster-daemon dagster-webserver; do
 done
 
 # the published UIs, from the host
-curl -sf -o /dev/null http://127.0.0.1:4040/api/v1/applications || fail "Spark UI on 4040"
-echo "ok: Spark UI answers on 127.0.0.1:4040"
+spark_ui="$(dc port spark 4040)" || fail "Spark UI port is not published"
+dagster="$(dc port dagster-webserver 3000)" || fail "Dagster port is not published"
+curl -sf -o /dev/null "http://$spark_ui/api/v1/applications" || fail "Spark UI on $spark_ui"
+echo "ok: Spark UI answers on $spark_ui"
 q='{"query":"{ workspaceOrError { ... on Workspace { locationEntries { name loadStatus locationOrLoadError { __typename } } } } }"}'
-res="$(curl -sf -H 'Content-Type: application/json' -d "$q" http://127.0.0.1:3010/graphql)" || fail "Dagster UI on 3010"
+res="$(curl -sf -H 'Content-Type: application/json' -d "$q" "http://$dagster/graphql")" || fail "Dagster UI on $dagster"
 case "$res" in
-  *'"__typename":"RepositoryLocation"'*) echo "ok: Dagster (127.0.0.1:3010) loaded the code location" ;;
+  *'"__typename":"RepositoryLocation"'*) echo "ok: Dagster ($dagster) loaded the code location" ;;
   *) fail "Dagster code location not loaded: $res" ;;
 esac
 
 # the asset graph, with lineage from generate to gold
 q='{"query":"{ assetNodes { assetKey { path } dependencyKeys { path } } }"}'
-res="$(curl -sf -H 'Content-Type: application/json' -d "$q" http://127.0.0.1:3010/graphql)" || fail "Dagster asset query"
+res="$(curl -sf -H 'Content-Type: application/json' -d "$q" "http://$dagster/graphql")" || fail "Dagster asset query"
 printf '%s' "$res" | python3 -I -c '
 import json, sys
 nodes = json.load(sys.stdin)["data"]["assetNodes"]
