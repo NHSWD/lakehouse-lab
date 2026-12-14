@@ -79,7 +79,7 @@ reset: ## DESTROY all stack data: remove volumes and .env together (needs CONFIR
 smoke-core: ## core boot smoke: health, buckets, Polaris token, Trino CREATE SCHEMA/CTAS/SELECT/DROP (needs `make up`)
 	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/smoke_core.sh
 
-smoke-etl: ## etl smoke: health, UIs, Spark Connect write, Trino + DuckDB read (needs `make up PROFILES=etl`)
+smoke-etl: ## etl smoke: health, UIs, Spark/Trino/DuckDB, shop API, Redpanda, JupyterLab (needs `make up PROFILES=etl`)
 	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/smoke_etl.sh
 
 demo-m1: ## M1 demo: start etl, run the slice via Dagster, verify it (ORDERS=1000 to scale; needs the stack lock)

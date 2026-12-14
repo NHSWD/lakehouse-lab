@@ -1,0 +1,7 @@
+# Direct pins of the JupyterLab image (ADR-0005 s7); client versions match the servers. Regenerate requirements.txt after
+# any change (../README.md).
+jupyterlab==4.6.7
+duckdb==2.0.1
+trino==0.341.0
+pyspark-client==4.1.4
+pandas==3.1.2

@@ -17,6 +17,7 @@ NAMES = [
     "POLARIS_PIPELINE_CLIENT_SECRET",
     "S3_ACCESS_KEY",
     "S3_SECRET_KEY",
+    "JUPYTER_TOKEN",
 ]
 
 
@@ -35,9 +36,9 @@ NON_SECRET = {
 }
 
 
-def test_example_names_are_the_adr_0003_contract():
+def test_example_names_are_the_adr_contract():
     names = re.findall(r"^([A-Z][A-Z0-9_]*)=", (ROOT / ".env.example").read_text(), re.M)
-    assert names == NAMES + list(NON_SECRET)  # the nine ADR s4 secrets, then the non-secret settings
+    assert names == NAMES + list(NON_SECRET)  # the ADR secrets (0003 s4, 0005 s7), then the non-secret settings
 
 
 def test_creates_0600_with_values_and_never_overwrites(tmp_path, capsys):
@@ -53,6 +54,20 @@ def test_creates_0600_with_values_and_never_overwrites(tmp_path, capsys):
     assert gen_env.main(["--example", str(ROOT / ".env.example"), "--env", str(env)]) == 0
     assert env.read_text() == before
     assert "left untouched" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("old", ["POSTGRES_PASSWORD=keep\n", "POSTGRES_PASSWORD=keep\nJUPYTER_TOKEN=\n"])
+def test_existing_env_gets_a_jupyter_token_once_and_no_other_secret(tmp_path, capsys, old):
+    env = tmp_path / ".env"
+    env.write_text(old)
+    assert gen_env.main(["--env", str(env)]) == 0
+    values = gen_env.read_values(env.read_text())
+    assert re.fullmatch(r"[0-9a-f]{48}", values["JUPYTER_TOKEN"])
+    assert values["POSTGRES_PASSWORD"] == "keep" and "S3_SECRET_KEY" not in values
+    assert values["JUPYTER_TOKEN"] not in capsys.readouterr().out
+    before = env.read_text()
+    assert gen_env.main(["--env", str(env)]) == 0
+    assert env.read_text() == before
 
 
 def test_gitignore_covers_env():

@@ -2,7 +2,8 @@
 """Generate a git-ignored `.env` (mode 0600) from `.env.example`; never overwrites an existing value (ADR-0003 s4).
 
 Every variable in the template with an empty value gets a random value; a non-empty template value is kept.
-Each host port in deploy/ports.toml becomes `PORT_<NAME>`; an existing file only gets the port variables it lacks.
+Each host port in deploy/ports.toml becomes `PORT_<NAME>`. An existing file only gets the port variables
+and LATE_SECRETS it lacks.
 Usage: gen_env.py [--example PATH] [--env PATH] [--ports-file PATH]. Exit 0 ok, 2 on usage error. Stdlib only.
 """
 
@@ -19,6 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LINE = re.compile(r"^([A-Z][A-Z0-9_]*)=(.*)$")
 ASSIGN = re.compile(r"^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=(.*)$")
+# Secrets no data volume was initialised with, so generating them into an existing .env cannot break a stack.
+LATE_SECRETS = ("JUPYTER_TOKEN",)
 
 
 def port_var(name: str) -> str:
@@ -45,15 +48,21 @@ def load_ports(path: Path) -> dict[str, int]:
     return ports
 
 
-def port_lines(ports: dict[str, int]) -> str:
-    return "".join(f"{name}={port}\n" for name, port in ports.items())
+def assignments(values: dict) -> str:
+    return "".join(f"{name}={value}\n" for name, value in values.items())
 
 
-def add_ports(env: Path, ports: dict[str, int]) -> None:
-    """Append the port variables `env` lacks (or has empty); report values that differ from ports.toml."""
+def random_value(name: str) -> str:
+    # hex: safe in JDBC URLs, JSON and shell; S3 access key is 20 chars, everything else 32 or 48
+    return secrets.token_hex(10 if name.endswith(("CLIENT_ID", "ACCESS_KEY")) else 24)
+
+
+def add_missing(env: Path, ports: dict[str, int]) -> None:
+    """Append the port variables and late secrets `env` lacks (or has empty); report changed ports."""
     text = env.read_text()
     values = read_values(text)
-    missing = {name: port for name, port in ports.items() if not values.get(name)}
+    missing = {name: str(port) for name, port in ports.items() if not values.get(name)}
+    missing |= {name: random_value(name) for name in LATE_SECRETS if not values.get(name)}
     for name, port in ports.items():
         if name not in missing and values[name] != str(port):
             print(f"{env}: {name}={values[name]} kept (ports.toml: {port})")
@@ -61,7 +70,7 @@ def add_ports(env: Path, ports: dict[str, int]) -> None:
         print(f"{env} exists: left untouched")
         return
     with open(env, "a") as f:
-        f.write(("" if not text or text.endswith("\n") else "\n") + port_lines(missing))
+        f.write(("" if not text or text.endswith("\n") else "\n") + assignments(missing))
     print(f"{env}: added {', '.join(missing)}")
 
 
@@ -70,10 +79,7 @@ def generate(example: str) -> str:
     for line in example.splitlines():
         m = LINE.match(line)
         if m and not m.group(2).strip():
-            name = m.group(1)
-            # hex: safe in JDBC URLs, JSON and shell; S3 access key is 20 chars, everything else 32 or 48
-            n = 10 if name.endswith(("CLIENT_ID", "ACCESS_KEY")) else 24
-            line = f"{name}={secrets.token_hex(n)}"
+            line = f"{m.group(1)}={random_value(m.group(1))}"
         out.append(line)
     return "\n".join(out) + "\n"
 
@@ -98,13 +104,13 @@ def main(argv: list[str] | None = None) -> int:
         fd = os.open(a.env, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
         try:
-            add_ports(a.env, ports)
+            add_missing(a.env, ports)
         except (OSError, UnicodeDecodeError) as e:
             print(f"gen_env: cannot update {a.env}: {e}", file=sys.stderr)
             return 2
         return 0
     with os.fdopen(fd, "w") as f:
-        f.write(text + port_lines(ports))
+        f.write(text + assignments(ports))
     print(f"{a.env} created (mode 0600)")
     return 0
 
