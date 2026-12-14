@@ -12,15 +12,15 @@
 Duplicates and invalid rows are kept; cleaning is silver's job (dbt).
 
 ## Run by hand
-Needs `make up PROFILES=etl`, run from the repo root. Until the Dagster asset graph (#39) triggers it, pipe the job into the
-code-location container, which has the Spark Connect client and the environment:
+The Dagster asset `bronze_orders` runs this job (`orchestration/README.md`). To run only this step, with the stack up
+(`make up PROFILES=etl`), from the repo root:
 
 ```sh
-# 1. generate the landing files from the host (credentials from .env; S3 is published on 127.0.0.1:8333)
+# 1. generate the landing files from the host (credentials and bucket from .env; S3 is published on 127.0.0.1:8333)
 (set -a; . ./.env; set +a; S3_ENDPOINT=http://127.0.0.1:8333 uv run python -m ingestion)
-# 2. load them into bronze
+# 2. load them into bronze, in the code-location container (Spark Connect client and environment)
 COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.yml --profile core --profile etl \
-  exec -T dagster-daemon python - < spark/bronze_orders.py
+  exec -T -w /opt/dagster/code dagster-daemon python -m spark.bronze_orders
 ```
 
 The job fails if a file's row count differs from the manifest, before writing (landing) and after (bronze).

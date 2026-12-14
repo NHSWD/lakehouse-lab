@@ -15,17 +15,15 @@ wins.
 Environment (all required): `TRINO_HOST`, `TRINO_PORT`, `POLARIS_CATALOG`.
 
 ## Run by hand
-Needs `make up PROFILES=etl` and a loaded `bronze.orders` (`spark/README.md`), run from the repo root. The project is not in
-the image yet (the asset graph, #39, wires it in), so copy it into the code-location container, which has dbt:
+The Dagster dbt assets run this project (`orchestration/README.md`). To run only dbt, with the stack up and a loaded
+`bronze.orders`, from the repo root:
 
 ```sh
-export COMPOSE_ENV_FILES="$PWD/.env"
-dc() { docker compose -f deploy/compose/docker-compose.yml --profile core --profile etl "$@"; }
-# as the container user, so dbt can write target/ (`compose cp` would keep the host uid)
-COPYFILE_DISABLE=1 tar --no-xattrs -C transform --exclude target --exclude logs -cf - . | dc exec -T dagster-daemon \
-  sh -c 'rm -rf /tmp/transform && mkdir /tmp/transform && tar -xf - -C /tmp/transform'
-dc exec -T -w /tmp/transform dagster-daemon dbt build --profiles-dir .
+COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.yml --profile core --profile etl \
+  exec -T -w /opt/dagster/code/transform dagster-daemon dbt build --profiles-dir .
 ```
+
+The project is baked into the image; run `make up PROFILES=etl` again after changing it.
 
 ## Reconciliation and its limit (M1)
 For a clean load, `silver.orders` rows = `rows_written - duplicates_injected - invalid_injected` of the landing manifest.

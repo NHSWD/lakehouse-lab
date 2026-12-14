@@ -27,9 +27,10 @@ Design: `docs/adr/0003-m1-slice-architecture.md`; budgets: ADR-0002 and `deploy/
   `uv pip compile deploy/compose/dagster/requirements.in --python-version 3.12 --universal --generate-hashes -o deploy/compose/dagster/requirements.txt`.
 - `make smoke-etl` (needs the stack up) checks health and both UIs, then writes a scratch Iceberg table through Spark Connect
   from a `landing` CSV, reads it with Trino and DuckDB (REST attach) and removes it.
-- The code location is a placeholder (`dagster/code/definitions.py`) until the asset graph lands (issue #39). Runs execute in
-  the `dagster-daemon` container, one run at a time. Steps of a multiprocess run each cost a Python interpreter; keep step
-  concurrency low within 1.5 GiB.
+- The code location (`orchestration/`, with `ingestion/`, `spark/` and `transform/`) is baked into the Dagster image, so its
+  build context is the repo root, restricted by `dagster/Dockerfile.dockerignore`; `make up` rebuilds after a code change.
+  Runs execute in the `dagster-daemon` container, one run at a time, all steps in one process (1.5 GiB limit; measured peak
+  about 0.9 GiB at 1M orders).
 - Clients in the code location read `SPARK_REMOTE` (`sc://spark:15002`), `TRINO_HOST` and `TRINO_PORT` from `.env`.
   An older `.env` must have these three added.
 - Spark's configuration, including the pipeline credential and S3 key, is rendered at start into a tmpfs

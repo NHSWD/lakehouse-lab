@@ -5,7 +5,8 @@ source column as a raw string and adds `_source_file` and `_ingested_at`. The ta
 and the write replaces exactly the partitions of the files read, in one Iceberg commit: new files are appended and
 re-running the job never duplicates rows. Rows from files that are no longer in the manifest stay.
 
-This file is self-contained so it can be piped into a container that has `pyspark-client` and `boto3` (see README.md).
+The Dagster asset `bronze_orders` calls `run()`; `python -m spark.bronze_orders` runs it by hand (see README.md).
+This file imports only the standard library at module level, plus `boto3` and `pyspark-client` when it runs.
 Environment (all required): SPARK_REMOTE, POLARIS_CATALOG, S3_BUCKET_LANDING, S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY,
 S3_SECRET_KEY.
 """
@@ -104,17 +105,24 @@ def load(spark, table: str, expected: dict[str, int]) -> int:
     return bronze.count()
 
 
-def main() -> None:
-    cfg = settings(os.environ)
+def run(env: Mapping[str, str]) -> dict:
+    """Load the files of the landing manifest into bronze; used by main() and the Dagster asset."""
+    cfg = settings(env)
     expected = expected_rows(read_manifest(cfg), cfg["S3_BUCKET_LANDING"])
     table = f"{cfg['POLARIS_CATALOG']}.bronze.orders"
 
     from pyspark.sql import SparkSession
 
     spark = SparkSession.builder.getOrCreate()  # SPARK_REMOTE
-    total = load(spark, table, expected)
-    rows = sum(expected.values())
-    print(f"table={table} files={len(expected)} landing_rows={rows} table_rows={total}")
+    try:
+        total = load(spark, table, expected)
+    finally:
+        spark.stop()  # releases the server-side Spark Connect session
+    return {"table": table, "files": len(expected), "landing_rows": sum(expected.values()), "table_rows": total}
+
+
+def main() -> None:
+    print(" ".join(f"{k}={v}" for k, v in run(os.environ).items()))
 
 
 if __name__ == "__main__":

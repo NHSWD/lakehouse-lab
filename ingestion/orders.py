@@ -11,6 +11,11 @@ Schema (fixed, header row always present, column order stable):
     status       str   one of STATUSES; "unknown" in `bad_status` invalid rows
     amount       str   decimal with 2 places, > 0; negative in `negative_amount` invalid rows
 
+Writing to S3 (`S3Sink`) reads S3_BUCKET_LANDING, S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY and S3_SECRET_KEY, all
+required and without defaults; the values live in .env.example. The bucket must exist: it is never created here
+(SeaweedFS would create it implicitly on the first write, so it is checked first). `LocalSink` needs none of them.
+A run first removes the manifest and the earlier run's `orders/` files, so no stale file stays in landing.
+
 Layout: s3://<bucket>/orders/dt=YYYY-MM-DD/orders-NNNNN.csv, dt = the date part of order_ts of the rows in the file
 (for `bad_timestamp` rows, the dt of the partition they were assigned to). Manifest:
 s3://<bucket>/_manifests/orders/manifest.json (outside `orders/` so a Spark read of `orders/dt=*` never picks it up).
@@ -28,7 +33,8 @@ import io
 import json
 import os
 import random
-from collections.abc import Iterator
+import re
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
@@ -42,9 +48,11 @@ MAX_ORDERS = 1_000_000
 DEFAULT_START_DATE = date(2026, 1, 1)
 DEFAULT_DAYS = 30
 ROWS_PER_FILE = 50_000
-BUCKET = "landing"
 SOURCE = "orders"
 MANIFEST_KEY = f"_manifests/{SOURCE}/manifest.json"
+# the only keys a run may delete: files this generator wrote
+DATA_KEY = re.compile(rf"{SOURCE}/dt=\d{{4}}-\d\d-\d\d/{SOURCE}-\d{{5,}}\.csv")
+S3_ENV = ("S3_BUCKET_LANDING", "S3_ENDPOINT", "S3_REGION", "S3_ACCESS_KEY", "S3_SECRET_KEY")
 
 
 @dataclass(frozen=True)
@@ -67,7 +75,11 @@ class Config:
 
 
 class Sink(Protocol):
+    def prepare(self) -> None: ...
+
     def put(self, key: str, data: bytes) -> None: ...
+
+    def get(self, key: str) -> bytes: ...
 
 
 class LocalSink:
@@ -76,33 +88,70 @@ class LocalSink:
     def __init__(self, root: Path) -> None:
         self.root = Path(root)
 
+    def prepare(self) -> None:
+        """Remove the manifest, then the data files of an earlier run."""
+        (self.root / MANIFEST_KEY).unlink(missing_ok=True)
+        for path in self.root.glob(f"{SOURCE}/dt=*/*.csv"):
+            if DATA_KEY.fullmatch(path.relative_to(self.root).as_posix()):
+                path.unlink()
+
     def put(self, key: str, data: bytes) -> None:
         path = self.root / key
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
 
+    def get(self, key: str) -> bytes:
+        return (self.root / key).read_bytes()
+
 
 class S3Sink:
-    """Writes to an S3 bucket (SeaweedFS, path-style). Credentials come from the environment only."""
+    """Writes to the landing bucket (SeaweedFS, path-style). Every setting comes from the environment (S3_ENV)."""
 
-    def __init__(self, bucket: str = BUCKET, endpoint: str | None = None, client=None) -> None:
-        self.bucket = bucket
+    def __init__(self, env: Mapping[str, str] | None = None, client=None) -> None:
+        env = os.environ if env is None else env
+        # an injected client brings its own endpoint and credentials
+        required = S3_ENV if client is None else S3_ENV[:1]
+        missing = [name for name in required if not env.get(name)]
+        if missing:
+            raise ValueError(f"missing environment variables: {', '.join(missing)}")
+        self.bucket = env["S3_BUCKET_LANDING"]
         if client is None:
             import boto3
             from botocore.config import Config as BotoConfig
 
             client = boto3.client(
                 "s3",
-                endpoint_url=endpoint or os.environ.get("S3_ENDPOINT", "http://seaweedfs-s3:8333"),
-                aws_access_key_id=os.environ["S3_ACCESS_KEY"],
-                aws_secret_access_key=os.environ["S3_SECRET_KEY"],
-                region_name=os.environ.get("S3_REGION", "us-east-1"),
+                endpoint_url=env["S3_ENDPOINT"],
+                aws_access_key_id=env["S3_ACCESS_KEY"],
+                aws_secret_access_key=env["S3_SECRET_KEY"],
+                region_name=env["S3_REGION"],
                 config=BotoConfig(s3={"addressing_style": "path"}),
             )
         self.client = client
 
+    def prepare(self) -> None:
+        """Fail if the bucket is missing (before any write), then remove the manifest and an earlier run's files."""
+        from botocore.exceptions import ClientError
+
+        try:
+            self.client.head_bucket(Bucket=self.bucket)
+        except ClientError as e:
+            code = e.response.get("Error", {}).get("Code")
+            raise RuntimeError(
+                f"landing bucket {self.bucket!r} (S3_BUCKET_LANDING) is not accessible (HTTP {code}); "
+                "the generator does not create buckets"
+            ) from e
+        self.client.delete_object(Bucket=self.bucket, Key=MANIFEST_KEY)
+        pages = self.client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=f"{SOURCE}/")
+        stale = [o["Key"] for page in pages for o in page.get("Contents", []) if DATA_KEY.fullmatch(o["Key"])]
+        for key in stale:
+            self.client.delete_object(Bucket=self.bucket, Key=key)
+
     def put(self, key: str, data: bytes) -> None:
         self.client.put_object(Bucket=self.bucket, Key=key, Body=data)
+
+    def get(self, key: str) -> bytes:
+        return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
 
 
 @dataclass
@@ -184,6 +233,7 @@ def partition_key(day: date, file_no: int) -> str:
 def write_orders(cfg: Config, sink: Sink) -> Manifest:
     """Generate and write all files, then the manifest last (its presence marks a complete run)."""
     parts, man = generate(cfg)
+    sink.prepare()
     for day in sorted(parts):
         for n, chunk in enumerate(_chunks(parts[day], cfg.rows_per_file)):
             buf = io.StringIO(newline="")
@@ -195,4 +245,18 @@ def write_orders(cfg: Config, sink: Sink) -> Manifest:
             sink.put(key, data)
             man.files.append({"key": key, "rows": len(chunk), "sha256": hashlib.sha256(data).hexdigest()})
     sink.put(MANIFEST_KEY, man.to_json().encode())
+    return man
+
+
+def verify_landing(sink: Sink) -> dict:
+    """Check the landed files against the manifest (checksums, row total); returns the manifest."""
+    man = json.loads(sink.get(MANIFEST_KEY))
+    for f in man["files"]:
+        if hashlib.sha256(sink.get(f["key"])).hexdigest() != f["sha256"]:
+            raise ValueError(f"landing file {f['key']} does not match its manifest checksum")
+    rows = sum(f["rows"] for f in man["files"])
+    if not man["files"] or rows != man["rows_written"]:
+        raise ValueError(
+            f"landing manifest is inconsistent: files add up to {rows}, rows_written {man['rows_written']}"
+        )
     return man
