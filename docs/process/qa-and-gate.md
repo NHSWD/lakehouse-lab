@@ -53,7 +53,8 @@ prevent most conflicts and say what happens when one still occurs. Team process;
 
 ## Gate and merge
 After **any merge to `main`** the Staff Engineer runs `python3 scripts/update_pr.py <n>` (or `make update-pr PR=<n>`, which prompts) for each open PR,
-then the gate. The script's only write is `PUT /repos/{o}/{r}/pulls/{n}/update-branch` with `expected_head_sha`; it rejects every other method and endpoint.
+then the gate. The `update-prs` workflow does this for PRs labelled `qa:approved` or `ready-for-merge` once its App is configured
+(ADR-0004 s5); run it by hand for any other PR, or for all of them until then. The script's only write is `PUT /repos/{o}/{r}/pulls/{n}/update-branch` with `expected_head_sha`; it rejects every other method and endpoint.
 Because update-branch merges the base INTO the head branch, `update_pr.py` also refuses (no PUT is sent) unless the PR is open, its head is in this
 same repo (not a fork), and the head ref is neither the default branch nor `main` and passes the Conventional Branch check (ADR-0004 s2).
 Filenames or base branch names with unusual characters (spaces, control characters) simply get no carry-over.

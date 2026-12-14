@@ -76,10 +76,14 @@ blob and is caught.
 (a mode-only change to any other file shows up as a new `changed` entry and is caught); the list-truncation case is refused
 rather than hashed partially; interaction between the PR and new `main` content is covered only by CI.
 
-### 5. Not decided here
-An Action that updates branches automatically on every push to `main`. Commits made with `GITHUB_TOKEN` do not trigger workflows, so
-the required checks would never run on the new head; a PAT would be needed, which is a secrets matter and goes to the executive as
-its own decision if wanted. Until then the Staff Engineer runs the script in-session.
+### 5. Updating from CI (decided 2026-12-14 by the executive, issue #77; replaces "not decided here")
+`.github/workflows/update-prs.yml` runs `update_pr.py` on every push to `main`, for open PRs labelled `qa:approved` or
+`ready-for-merge` only: updating a branch an agent is still working on can diverge from its unpushed commits.
+- **Token.** A short-lived GitHub App token (contents and pull requests: write). With `GITHUB_TOKEN`, CI on the updated head
+  would wait for manual approval. A PAT would be tied to a person and live longer.
+- **Key.** Secret `PR_UPDATER_PRIVATE_KEY` in the `pr-updater` environment, deployment branches restricted to `main`, so a
+  workflow edited on a feature branch cannot read it. Variable `PR_UPDATER_APP_ID` is repository-level; the job is skipped without it.
+- **Limits.** The App must not be able to bypass branch protection on `main`. Conflicting PRs still need their owner.
 
 ## Alternatives considered
 - **Tooling only**: no gate change, but a QA run per open PR per merge.
