@@ -1,6 +1,7 @@
 # `core` and `etl` profiles (ADR-0002, ADR-0003). Run through `make up` (budget guard + generated .env); a bare `docker compose`
 # needs `--env-file ../../.env`. Every service has exactly one profile and a mem_limit (scripts/budget.py sums them).
-# No Docker socket is mounted anywhere. Host ports come from deploy/ports.toml and bind 127.0.0.1 only.
+# No Docker socket is mounted anywhere. Host ports are PORT_* variables (defaults: deploy/ports.toml)
+# and bind 127.0.0.1 only.
 name: lakehouse
 
 x-polaris-db: &polaris-db
@@ -28,10 +29,10 @@ services:
       default:
         aliases: [seaweedfs-s3]
     ports:
-      - "127.0.0.1:9333:9333"
-      - "127.0.0.1:9340:8080"
-      - "127.0.0.1:8889:8888"
-      - "127.0.0.1:8333:8333"
+      - "127.0.0.1:${PORT_SEAWEEDFS_MASTER:?run make env}:9333"
+      - "127.0.0.1:${PORT_SEAWEEDFS_VOLUME:?run make env}:8080"
+      - "127.0.0.1:${PORT_SEAWEEDFS_FILER:?run make env}:8888"
+      - "127.0.0.1:${PORT_SEAWEEDFS_S3:?run make env}:8333"
     healthcheck:
       # any HTTP answer from the S3 port (anonymous requests get 403) plus a healthy master
       test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:8333/ && curl -sf http://localhost:9333/cluster/status >/dev/null"]
@@ -52,7 +53,7 @@ services:
       - postgres-data:/var/lib/postgresql/data
       - ./postgres/init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${PORT_POSTGRES:?run make env}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d polaris"]
       interval: 5s
@@ -90,8 +91,8 @@ services:
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?run make env}
       AWS_REGION: ${S3_REGION:?add to .env, see .env.example}
     ports:
-      - "127.0.0.1:8181:8181"
-      - "127.0.0.1:8182:8182"
+      - "127.0.0.1:${PORT_POLARIS_API:?run make env}:8181"
+      - "127.0.0.1:${PORT_POLARIS_MGMT:?run make env}:8182"
     depends_on:
       polaris-bootstrap:
         condition: service_completed_successfully
@@ -151,7 +152,7 @@ services:
       - ./trino/node.properties:/etc/trino/node.properties:ro
       - ./trino/catalog/catalog.properties.tmpl:/etc/trino/catalog/${POLARIS_CATALOG:?add to .env, see .env.example}.properties:ro
     ports:
-      - "127.0.0.1:8090:8080"
+      - "127.0.0.1:${PORT_TRINO:?run make env}:8080"
     depends_on:
       polaris-catalog-init:
         condition: service_completed_successfully
@@ -184,7 +185,7 @@ services:
       - /run/spark-conf:mode=0700,uid=185,gid=185
     # Spark Connect (15002) is internal only and unauthenticated (ADR-0003 s5); only the UI is published
     ports:
-      - "127.0.0.1:4040:4040"
+      - "127.0.0.1:${PORT_SPARK_UI:?run make env}:4040"
     depends_on:
       polaris-catalog-init:
         condition: service_completed_successfully
@@ -251,7 +252,7 @@ services:
       - ./dagster/workspace.yaml:/opt/dagster/home/workspace.yaml:ro
       - dagster-storage:/opt/dagster/home/storage
     ports:
-      - "127.0.0.1:3010:3000"
+      - "127.0.0.1:${PORT_DAGSTER:?run make env}:3000"
     depends_on:
       dagster-daemon:
         condition: service_healthy

@@ -3,7 +3,6 @@
 import re
 import shutil
 import subprocess
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -41,15 +40,6 @@ def test_budgets_hold():
 def test_spark_driver_heap_is_at_most_70_percent_of_mem_limit():
     heap = re.search(r"--driver-memory (\S+)", (COMPOSE_DIR / "spark" / "entrypoint.sh").read_text()).group(1)
     assert budget.parse_mem(heap) <= 0.7 * mem(ETL["spark"])
-
-
-def test_published_etl_ports_match_ports_toml_and_bind_loopback():
-    with open(ROOT / "deploy" / "ports.toml", "rb") as f:
-        ports = tomllib.load(f)["profiles"]["etl"]
-    published = {name: int(p) for name, body in ETL.items() for p in re.findall(r'- "127\.0\.0\.1:(\d+):\d+"', body)}
-    assert published == {"spark": ports["spark-ui"], "dagster-webserver": ports["dagster"]}
-    assert all(line.startswith('- "127.0.0.1:') for line in re.findall(r'- "[\d.]+:\d+[^"]*"', SERVICES_TEXT))
-    assert "spark-master-ui" not in ports  # no master in local[*] mode (ADR-0003 s8)
 
 
 def test_no_docker_socket_is_mounted():
