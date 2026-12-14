@@ -1,4 +1,4 @@
-# Single source of truth for host ports, read by scripts/doctor.py (and later compose .env generation).
+# Single source of truth for host ports, read by scripts/doctor.py and scripts/gen_env.py (compose .env).
 # Mapping decided in ADR-0002 section 5, one table per profile. Services whose ADR is still pending are left out (see comments).
 # `[host_native.<profile>]` lists ports owned by host processes outside Docker (e.g. Ollama): doctor never probes them,
 # so a running host service is not reported as a conflict. They still count for the no-duplicates unit test.

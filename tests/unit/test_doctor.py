@@ -498,3 +498,27 @@ def test_host_native_ollama_is_not_probed_for_conflicts():
 
     res = d.check_ports(d.load_ports(PORTS_FILE, "ai"), "ai", factory, runner_for(), True, False)
     assert res.status == d.PASS
+
+
+@pytest.mark.parametrize(
+    "env_text,environ,expected",
+    [
+        (None, {}, 8080),
+        (None, {"PORT_TRINO": "9001"}, 9001),
+        ("PORT_TRINO=9000\n", {}, 9000),
+        ("PORT_TRINO=9000\n", {"PORT_TRINO": "9001"}, 9001),
+        ("PORT_TRINO=9000\n", {"PORT_TRINO": ""}, 9000),
+        ("PORT_TRINO=nope\n", {"PORT_TRINO": "9001"}, 9001),
+    ],
+)
+def test_apply_overrides_precedence(tmp_path, env_text, environ, expected):
+    env = tmp_path / ".env"
+    if env_text is not None:
+        env.write_text(env_text)
+    assert d.apply_overrides({"trino": 8080}, env, environ) == {"trino": expected}
+
+
+@pytest.mark.parametrize("raw", ["abc", "0", "65536", "-1"])
+def test_apply_overrides_invalid_shell_value(tmp_path, raw):
+    with pytest.raises(d.UsageError, match="invalid PORT_TRINO in the shell environment"):
+        d.apply_overrides({"trino": 8080}, tmp_path / ".env", {"PORT_TRINO": raw})
