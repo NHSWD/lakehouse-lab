@@ -15,7 +15,7 @@ contracts the M2 tasks (#117-#123, #89) build against. Research note 0003 has th
 ### 1. Landing is immutable (#89)
 - A run only adds files and extends the manifest. It never deletes or overwrites a data file (this replaces the M1 generator's
   cleanup). Rerunning the same input is a no-op; a key that exists with different content fails the run.
-- One cumulative manifest per source, `_manifests/<source>/manifest.json`, lists `{key, rows, sha256}` for every file.
+- One cumulative manifest per entity, `_manifests/<entity>/manifest.json` (`orders`, `order_items`, `customers`, `products`), lists `{key, rows, sha256}` for every file.
   `rows_written` and the generator's injected-row counts are totals over all runs. Data is written first, the manifest last.
 - The bronze loader reads only listed files. It **fails before writing** if bronze holds a `_source_file` that the manifest no
   longer lists.
@@ -53,10 +53,13 @@ Initial records carry `updated_at` = the history start date, so the first `dim_c
 - Redpanda data is on a named volume, so `make down` keeps topic offsets in step with the checkpoint and `make reset` drops
   table, checkpoint and topic together.
 - **Producer:** a one-shot Compose service (about 64 MiB) that creates the topic `clickstream` (3 partitions) if missing, sends
-  a deterministic set of JSON events and exits.
+  a deterministic set of JSON events and exits. `make up` must not start it (`scale: 0`, run with `docker compose run`;
+  #120 proves this); it still counts in the budget.
 - **Sink:** Spark Structured Streaming over Spark Connect, run by a Dagster asset with `trigger(availableNow=True)` and
   `awaitTermination()`. No sink container and no continuous query (a new session could not monitor or stop it).
   Checkpoint: `s3a://warehouse/_checkpoints/bronze.clickstream`, outside every table location.
+- The reader sets `startingOffsets=earliest` (the streaming default is `latest`, which would skip everything produced before
+  the first run) and keeps `failOnDataLoss=true`.
 - `bronze.clickstream` keeps the raw JSON string plus `kafka_partition`, `kafka_offset`, `kafka_timestamp`, `_ingested_at`.
   **No column is ever named `_partition`** (an Iceberg metadata column; maintenance then fails). Delivery is at-least-once;
   silver removes duplicates by `event_id`.
@@ -82,7 +85,8 @@ products keep the latest valid version per key. M1 gold tables keep their names.
 Dagster jobs call `lakehouse.system.*` through Spark Connect in this order: `rewrite_data_files`, `rewrite_manifests`,
 `expire_snapshots`, `remove_orphan_files`. Orphan removal needs `prefix_listing => true` and **stays `dry_run`** until it has
 been seen to find a planted orphan (#122). `expire_snapshots` age and `retain_last` are run config, so the demo can expire
-fresh snapshots. Rewrites during active appends are unverified: maintenance and the sink do not run at the same time.
+fresh snapshots. Rewrites during active appends are unverified, so maintenance and the sink never run at the same time: both
+declare one Dagster concurrency pool with limit 1 (#120 declares it on the sink, #122 on maintenance).
 
 ### 7. JupyterLab
 Own image from the pinned `python:3.12-slim` with hash-locked `jupyterlab==4.6.7`, `duckdb==2.0.1`, `trino==0.341.0`,

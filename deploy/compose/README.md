@@ -21,7 +21,7 @@ The tables show the default host ports; each is a `PORT_<NAME>` variable in `.en
 | dagster-daemon (code server + daemon) | built from `dagster/` | 1.5 GiB | none | gRPC health + daemon liveness |
 | dagster-webserver | same image | 1 GiB | 3010 | `/server_info` |
 
-`etl` total 5.5 GiB of 7; `core+etl` 11.06 GiB of 13.
+`etl` total 5.5 GiB of 8; `core+etl` 11.06 GiB of 14.
 
 - Both images are built locally by `make up` (the first build downloads a few hundred MB; later builds are cached). Base
   images are pinned by digest, JARs by SHA-256 and Python packages by hash. After editing `dagster/requirements.in` run

@@ -100,7 +100,7 @@ Redpanda, JupyterLab, the shop API and the producer (about 1.7), which does not 
 
 ## Alternatives considered
 - **Sum observed usage instead of limits**: reflects reality, but is not reproducible and cannot run before the stack is up.
-- **One flat profile set (everything or nothing)**: simpler, but exceeds the 20 GiB budget by 5.5 GiB.
+- **One flat profile set (everything or nothing)**: simpler, but exceeds the 20 GiB budget by 6.5 GiB.
 - **Ollama in Docker**: uniform, but CPU-only on macOS and it would consume VM budget; rejected.
 - **Larger VM (28 GiB)**: leaves macOS and Claude Code about 4 GiB and swapping; rejected.
 
