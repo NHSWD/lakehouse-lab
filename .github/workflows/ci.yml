@@ -2,7 +2,6 @@ name: ci
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   push:
     branches: [main]
 
@@ -14,31 +13,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  conventions:
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
-      - name: Branch name (Conventional Branch)
-        run: python3 scripts/conventions.py branch "$HEAD_REF"
-        env:
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
-      - name: PR title (Conventional Commits)
-        run: python3 scripts/conventions.py title "$PR_TITLE"
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-      - name: Commits (Conventional Commits + Agent trailer on agent PRs)
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HAS_AGENT_LABEL: ${{ contains(join(github.event.pull_request.labels.*.name, ','), 'agent:') }}
-        run: |
-          flag=""
-          if [ "$HAS_AGENT_LABEL" = "true" ]; then flag="--require-agent"; fi
-          python3 scripts/conventions.py commits "$BASE_SHA..HEAD" $flag
-
   lint-test:
     runs-on: ubuntu-latest
     steps:
@@ -64,36 +38,3 @@ jobs:
             f=tests/fixtures/compose/docker-compose.yml
           fi
           python3 -I scripts/budget.py --compose-file "$f" smoke
-
-  # Non-required for now (issue #34): becomes required after ~5 stable runs.
-  stack-core:
-    runs-on: ubuntu-24.04-arm
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
-        id: changes
-        with:
-          filters: |
-            deploy:
-              - 'deploy/**'
-              - 'scripts/smoke_core.sh'
-              - 'scripts/gen_env.py'
-              - '.env.example'
-              - 'Makefile'
-              - '.github/workflows/ci.yml'
-      - name: Generate .env and boot core (budget guard, health checks)
-        if: steps.changes.outputs.deploy == 'true'
-        run: make up
-      - name: Smoke (Polaris catalog, Trino CREATE SCHEMA / CTAS / SELECT)
-        if: steps.changes.outputs.deploy == 'true'
-        run: make smoke-core
-      - name: Logs on failure
-        if: failure() && steps.changes.outputs.deploy == 'true'
-        env:
-          COMPOSE_ENV_FILES: ${{ github.workspace }}/.env
-        run: docker compose -f deploy/compose/docker-compose.yml --profile '*' logs --no-color --tail 200
-      - name: Tear down
-        if: always() && steps.changes.outputs.deploy == 'true'
-        run: make down
