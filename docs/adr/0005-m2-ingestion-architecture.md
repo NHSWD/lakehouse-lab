@@ -54,7 +54,8 @@ Initial records carry `updated_at` = the history start date, so the first `dim_c
   table, checkpoint and topic together.
 - **Producer:** a one-shot Compose service (about 64 MiB) that creates the topic `clickstream` (3 partitions) if missing, sends
   a deterministic set of JSON events and exits. `make up` must not start it (`scale: 0`, run with `docker compose run`;
-  #120 proves this); it still counts in the budget.
+  #120 proves this). The budget guard
+  counts a `scale: 0` service as 0, so s8 reserves the producer's 0.0625 GiB by hand.
 - **Sink:** Spark Structured Streaming over Spark Connect, run by a Dagster asset with `trigger(availableNow=True)` and
   `awaitTermination()`. No sink container and no continuous query (a new session could not monitor or stop it).
   Checkpoint: `s3a://warehouse/_checkpoints/bronze.clickstream`, outside every table location.
@@ -86,7 +87,8 @@ Dagster jobs call `lakehouse.system.*` through Spark Connect in this order: `rew
 `expire_snapshots`, `remove_orphan_files`. Orphan removal needs `prefix_listing => true` and **stays `dry_run`** until it has
 been seen to find a planted orphan (#122). `expire_snapshots` age and `retain_last` are run config, so the demo can expire
 fresh snapshots. Rewrites during active appends are unverified, so maintenance and the sink never run at the same time: both
-declare one Dagster concurrency pool with limit 1 (#120 declares it on the sink, #122 on maintenance).
+declare one Dagster concurrency pool (#120 on the sink, #122 on maintenance). A pool is unlimited until a limit is set:
+#120 sets it to 1 in `dagster.yaml`.
 
 ### 7. JupyterLab
 Own image from the pinned `python:3.12-slim` with hash-locked `jupyterlab==4.6.7`, `duckdb==2.0.1`, `trino==0.341.0`,
