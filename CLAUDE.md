@@ -29,7 +29,6 @@ Use the `task-flow` skill (`.claude/skills/task-flow/SKILL.md`). Path-specific r
 - Never weaken the permission denies in `.claude/settings.json`; they are part of the safety model.
 
 ## Token budget (executive request, 2026-12-11)
-- Until M2 ships: no new process tooling, process ADRs or protocol docs unless the executive asks.
 - Before starting a task, run `gh pr list` and `gh issue list` to confirm it is not already in flight or superseded.
 - Fewer, bigger, serialized PRs: at most 1-2 open at a time, never two touching the same hot file.
 - Agents reply in <= 15 lines and quote only failing lines. Do not re-run checks QA already ran at the same SHA.
