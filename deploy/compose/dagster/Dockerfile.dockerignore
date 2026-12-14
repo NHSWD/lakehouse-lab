@@ -8,6 +8,9 @@
 !spark/*.py
 !transform/dbt_project.yml
 !transform/profiles.yml
-!transform/macros/**
-!transform/models/**
-!transform/tests/**
+!transform/macros/**/*.sql
+!transform/macros/**/*.yml
+!transform/models/**/*.sql
+!transform/models/**/*.yml
+!transform/tests/**/*.sql
+!transform/tests/**/*.yml
