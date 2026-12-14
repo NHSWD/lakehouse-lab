@@ -1,5 +1,6 @@
 import errno
 import json
+import re
 import socket
 import subprocess
 from pathlib import Path
@@ -309,6 +310,19 @@ def test_stack_running():
     assert not d.stack_running(runner_for(1, "abc"), info_ok())
     assert not d.stack_running(runner_for(exc=FileNotFoundError()), info_ok())
     assert not d.stack_running(runner_for(0, "abc"), d.DockerInfo(False, "unreachable"))
+
+
+def test_stack_running_filters_on_the_compose_project_name():
+    compose = (Path(__file__).resolve().parents[2] / "deploy" / "compose" / "docker-compose.yml").read_text()
+    name = re.search(r"^name: (\S+)$", compose, re.M).group(1)
+    seen = []
+
+    def run(argv, t):
+        seen.append(argv)
+        return 0, "abc\n", ""
+
+    assert d.stack_running(run, info_ok())
+    assert f"label=com.docker.compose.project={name}" in seen[0]
 
 
 def test_port_owner_edge_cases():

@@ -31,7 +31,7 @@ RAM_PASS_MAX_GIB = 26
 RAM_FAIL_BELOW_GIB = 12
 HOST_RAM_MIN_GIB = 31  # a "32 GB" Mac reports slightly less
 
-COMPOSE_PROJECT = "lakehouse-lab"
+COMPOSE_PROJECT = "lakehouse"  # `name:` in deploy/compose/docker-compose.yml
 DEFAULT_PROFILE = "core"
 DEFAULT_PORTS_FILE = Path(__file__).resolve().parent.parent / "deploy" / "ports.toml"
 GIB = 2**30
