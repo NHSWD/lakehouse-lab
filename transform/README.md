@@ -28,9 +28,8 @@ The project is baked into the image; run `make up PROFILES=etl` again after chan
 ## Reconciliation and its limit (M1)
 For a clean load, `silver.orders` rows = `rows_written - duplicates_injected - invalid_injected` of the landing manifest.
 Silver is derived from bronze only and does not read the manifest: landing is treated as append-only in M1. Bronze keeps the
-rows of a file that is later dropped from the manifest (for example after regenerating with fewer `--days`), so silver keeps
-them too and no longer matches the manifest. Handling that is out of scope for M1; to start clean, drop `bronze.orders`,
-reload it and rebuild.
+rows of a file that is later dropped from the manifest, so silver keeps them too and no longer matches the manifest. The
+generator never drops one (`ingestion/README.md`, which also has the reset path).
 
 The dbt tests check silver's own rules (including a unit test of the `order_ts` format) and that both gold tables add up to
 silver. They cannot see the manifest.

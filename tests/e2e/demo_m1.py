@@ -96,8 +96,9 @@ def launch(url: str, orders: int) -> str:
     config = {
         "orders": orders,
         "seed": gen.Config.seed,
-        "days": gen.DEFAULT_DAYS,  # fixed: the same file set every run, so a re-run replaces its bronze partitions
+        "days": gen.DEFAULT_DAYS,  # fixed: a re-run lands nothing new; other settings need a reset (immutable landing)
         "start_date": gen.DEFAULT_START_DATE.isoformat(),
+        "day": 0,
     }
     params = {
         "selector": {"repositoryLocationName": location, "repositoryName": "__repository__", "jobName": JOB},

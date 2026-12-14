@@ -27,5 +27,5 @@ The job fails if a file's row count differs from the manifest, before writing (l
 
 ## Re-runs
 The write replaces the partitions of the files it reads, so running it again does not duplicate rows. A landing file that
-is no longer in the manifest (for example after generating with fewer `--days`) keeps its rows in bronze; `table_rows` then
-exceeds `landing_rows`. To start clean, drop `bronze.orders` and run the job again.
+is no longer in the manifest keeps its rows in bronze; `table_rows` then exceeds `landing_rows`. The generator never
+removes a file (`ingestion/README.md`, which also has the reset path).

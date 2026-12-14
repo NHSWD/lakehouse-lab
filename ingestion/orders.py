@@ -1,69 +1,74 @@
-"""Seeded, deterministic `orders` generator for the M1 landing bucket.
+"""Seeded, deterministic `orders` and `order_items` batch generator for the landing bucket (ADR-0005 s1, s2).
 
 Format: CSV (stdlib `csv`, no pyarrow). Why CSV and not Parquet: injected invalid rows must be able to violate the
-schema (unparsable timestamp, empty customer id, negative amount), which a typed Parquet column cannot hold; CSV also
-keeps the dependency set to boto3 only. Spark reads every column as a string and bronze keeps them raw (ADR-0003).
+schema (unparsable timestamp, empty customer id, negative amount), which a typed Parquet column cannot hold. Spark
+reads every column as a string and bronze keeps them raw (ADR-0003).
 
 Schema (fixed, header row always present, column order stable):
-    order_id     str   "O" + 10 digits, unique among valid rows
-    customer_id  str   "C" + 6 digits (generic fake id, no PII); empty in `null_customer` invalid rows
-    order_ts     str   ISO-8601 UTC "YYYY-MM-DDTHH:MM:SSZ"; garbage in `bad_timestamp` invalid rows
-    status       str   one of STATUSES; "unknown" in `bad_status` invalid rows
-    amount       str   decimal with 2 places, > 0; negative in `negative_amount` invalid rows
+    orders
+        order_id     str   "O" + 10 digits, unique among valid rows
+        customer_id  str   a customer of ingestion/shop.py; empty in `null_customer` invalid rows
+        order_ts     str   ISO-8601 UTC "YYYY-MM-DDTHH:MM:SSZ"; garbage in `bad_timestamp` invalid rows
+        status       str   one of STATUSES; "unknown" in `bad_status` invalid rows
+        amount       str   2 places, sum of quantity * unit_price of its items; negative in `negative_amount` rows
+    order_items
+        order_item_id  str  "I" + order number + "-" + line, unique among valid rows
+        order_id       str  a valid order
+        product_id     str  a product of ingestion/shop.py; empty in `null_product` invalid rows
+        quantity       str  integer >= 1; "0" in `bad_quantity` invalid rows
+        unit_price     str  2 places, the product price on the order's simulated day; negative in `negative_price` rows
 
-Writing to S3 (`S3Sink`) reads S3_BUCKET_LANDING, S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY and S3_SECRET_KEY, all
-required and without defaults; the values live in .env.example. The bucket must exist: it is never created here
-(SeaweedFS would create it implicitly on the first write, so it is checked first). `LocalSink` needs none of them.
-A run first removes the manifest and the earlier run's `orders/` files, so no stale file stays in landing.
+Simulated days: day 0 is the history (`orders` valid orders over `days` dates), each day N >= 1 adds one date with
+about orders/days orders. A run of day N lands days 0..N; files already landed are left alone (landing.commit).
 
-Layout: s3://<bucket>/orders/dt=YYYY-MM-DD/orders-NNNNN.csv, dt = the date part of order_ts of the rows in the file
-(for `bad_timestamp` rows, the dt of the partition they were assigned to). Manifest:
-s3://<bucket>/_manifests/orders/manifest.json (outside `orders/` so a Spark read of `orders/dt=*` never picks it up).
+Layout: s3://<bucket>/<entity>/dt=YYYY-MM-DD/<entity>-NNNNN.csv, dt = the order date (for `bad_timestamp` rows, the
+date they were assigned to). Manifest: s3://<bucket>/_manifests/<entity>/manifest.json.
 
-Reconciliation contract (M1): landing rows = rows_written; bronze = rows_written; silver = rows_written -
-duplicates_injected - invalid_injected. Duplicates are exact copies of an earlier valid row in the same partition;
-invalid rows have their own unique order_ids, so the two sets never overlap.
+Reconciliation contract, per entity: landing rows = rows_written; bronze = rows_written; silver = rows_written -
+duplicates_injected - invalid_injected (= valid_rows). Duplicates are exact copies of a valid row in the same partition;
+invalid rows have their own unique ids, so the two sets never overlap.
 """
 
 from __future__ import annotations
 
 import csv
-import hashlib
 import io
-import json
-import os
 import random
-import re
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
-from datetime import date, timedelta
-from pathlib import Path
-from typing import Protocol
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date
 
+from ingestion import landing, shop
+
+SOURCE = "orders"
+ITEMS = "order_items"
 COLUMNS = ("order_id", "customer_id", "order_ts", "status", "amount")
+ITEM_COLUMNS = ("order_item_id", "order_id", "product_id", "quantity", "unit_price")
+ENTITY_COLUMNS = {SOURCE: COLUMNS, ITEMS: ITEM_COLUMNS}
 STATUSES = ("placed", "paid", "shipped", "delivered", "cancelled")
 INVALID_KINDS = ("null_customer", "bad_timestamp", "bad_status", "negative_amount")
+ITEM_INVALID_KINDS = ("null_product", "bad_quantity", "negative_price")
+MANIFEST_KEY = landing.manifest_key(SOURCE)
 DEFAULT_ORDERS = 10_000
 MAX_ORDERS = 1_000_000
-DEFAULT_START_DATE = date(2026, 1, 1)
-DEFAULT_DAYS = 30
+DEFAULT_START_DATE = shop.DEFAULT_START_DATE
+DEFAULT_DAYS = shop.DEFAULT_HISTORY_DAYS
 ROWS_PER_FILE = 50_000
-SOURCE = "orders"
-MANIFEST_KEY = f"_manifests/{SOURCE}/manifest.json"
-# the only keys a run may delete: files this generator wrote
-DATA_KEY = re.compile(rf"{SOURCE}/dt=\d{{4}}-\d\d-\d\d/{SOURCE}-\d{{5,}}\.csv")
-S3_ENV = ("S3_BUCKET_LANDING", "S3_ENDPOINT", "S3_REGION", "S3_ACCESS_KEY", "S3_SECRET_KEY")
+MAX_ITEMS = 5  # per order, uniform from 1: about 3 on average
+MAX_QUANTITY = 3
+INVALID_ORDER_BASE = 9_000_000_000  # invalid orders are numbered above every valid one
 
 
 @dataclass(frozen=True)
 class Config:
-    seed: int = 42
-    orders: int = DEFAULT_ORDERS  # valid, distinct orders; duplicates and invalid rows come on top
+    seed: int = shop.DEFAULT_SEED
+    orders: int = DEFAULT_ORDERS  # valid, distinct history orders; duplicates and invalid rows come on top
     duplicate_rate: float = 0.02
     invalid_rate: float = 0.01
     start_date: date = DEFAULT_START_DATE
     days: int = DEFAULT_DAYS
     rows_per_file: int = ROWS_PER_FILE
+    day: int = 0  # simulated day to land up to
 
     def __post_init__(self) -> None:
         if not 1 <= self.orders <= MAX_ORDERS:
@@ -72,113 +77,28 @@ class Config:
             raise ValueError("rates must be in 0..1")
         if self.days < 1 or self.rows_per_file < 1:
             raise ValueError("days and rows_per_file must be >= 1")
+        if not 0 <= self.day <= shop.MAX_DAY:
+            raise ValueError(f"day must be in 0..{shop.MAX_DAY}")
+
+    def fixed(self) -> dict:
+        """What every run on one landing bucket must share; `day` is the only thing that may change."""
+        return {
+            "seed": self.seed,
+            "orders": self.orders,
+            "duplicate_rate": self.duplicate_rate,
+            "invalid_rate": self.invalid_rate,
+            "start_date": self.start_date.isoformat(),
+            "days": self.days,
+            "rows_per_file": self.rows_per_file,
+        }
 
 
-class Sink(Protocol):
-    def prepare(self) -> None: ...
-
-    def put(self, key: str, data: bytes) -> None: ...
-
-    def get(self, key: str) -> bytes: ...
+def _money(cents: int) -> str:
+    return f"{cents // 100}.{cents % 100:02d}"
 
 
-class LocalSink:
-    """Writes keys under a local directory (tests, offline runs)."""
-
-    def __init__(self, root: Path) -> None:
-        self.root = Path(root)
-
-    def prepare(self) -> None:
-        """Remove the manifest, then the data files of an earlier run."""
-        (self.root / MANIFEST_KEY).unlink(missing_ok=True)
-        for path in self.root.glob(f"{SOURCE}/dt=*/*.csv"):
-            if DATA_KEY.fullmatch(path.relative_to(self.root).as_posix()):
-                path.unlink()
-
-    def put(self, key: str, data: bytes) -> None:
-        path = self.root / key
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-
-    def get(self, key: str) -> bytes:
-        return (self.root / key).read_bytes()
-
-
-class S3Sink:
-    """Writes to the landing bucket (SeaweedFS, path-style). Every setting comes from the environment (S3_ENV)."""
-
-    def __init__(self, env: Mapping[str, str] | None = None, client=None) -> None:
-        env = os.environ if env is None else env
-        # an injected client brings its own endpoint and credentials
-        required = S3_ENV if client is None else S3_ENV[:1]
-        missing = [name for name in required if not env.get(name)]
-        if missing:
-            raise ValueError(f"missing environment variables: {', '.join(missing)}")
-        self.bucket = env["S3_BUCKET_LANDING"]
-        if client is None:
-            import boto3
-            from botocore.config import Config as BotoConfig
-
-            client = boto3.client(
-                "s3",
-                endpoint_url=env["S3_ENDPOINT"],
-                aws_access_key_id=env["S3_ACCESS_KEY"],
-                aws_secret_access_key=env["S3_SECRET_KEY"],
-                region_name=env["S3_REGION"],
-                config=BotoConfig(s3={"addressing_style": "path"}),
-            )
-        self.client = client
-
-    def prepare(self) -> None:
-        """Fail if the bucket is missing (before any write), then remove the manifest and an earlier run's files."""
-        from botocore.exceptions import ClientError
-
-        try:
-            self.client.head_bucket(Bucket=self.bucket)
-        except ClientError as e:
-            code = e.response.get("Error", {}).get("Code")
-            raise RuntimeError(
-                f"landing bucket {self.bucket!r} (S3_BUCKET_LANDING) is not accessible (HTTP {code}); "
-                "the generator does not create buckets"
-            ) from e
-        self.client.delete_object(Bucket=self.bucket, Key=MANIFEST_KEY)
-        pages = self.client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=f"{SOURCE}/")
-        stale = [o["Key"] for page in pages for o in page.get("Contents", []) if DATA_KEY.fullmatch(o["Key"])]
-        for key in stale:
-            self.client.delete_object(Bucket=self.bucket, Key=key)
-
-    def put(self, key: str, data: bytes) -> None:
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=data)
-
-    def get(self, key: str) -> bytes:
-        return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
-
-
-@dataclass
-class Manifest:
-    seed: int
-    source: str = SOURCE
-    columns: list[str] = field(default_factory=lambda: list(COLUMNS))
-    valid_orders: int = 0
-    duplicates_injected: int = 0
-    invalid_injected: int = 0
-    invalid_by_kind: dict[str, int] = field(default_factory=dict)
-    rows_written: int = 0
-    files: list[dict] = field(default_factory=list)  # {key, rows, sha256}
-
-    def to_json(self) -> str:
-        return json.dumps(self.__dict__, indent=2, sort_keys=True) + "\n"
-
-
-def _valid_row(rng: random.Random, n: int, day: date) -> list[str]:
-    ts = f"{day.isoformat()}T{rng.randrange(24):02d}:{rng.randrange(60):02d}:{rng.randrange(60):02d}Z"
-    amount = rng.randrange(100, 50_000) / 100
-    return [f"O{n:010d}", f"C{rng.randrange(1, 5001):06d}", ts, rng.choice(STATUSES), f"{amount:.2f}"]
-
-
-def _break(rng: random.Random, row: list[str]) -> tuple[str, list[str]]:
+def _break_order(rng: random.Random, row: list[str]) -> str:
     kind = rng.choice(INVALID_KINDS)
-    row = list(row)
     if kind == "null_customer":
         row[1] = ""
     elif kind == "bad_timestamp":
@@ -187,76 +107,167 @@ def _break(rng: random.Random, row: list[str]) -> tuple[str, list[str]]:
         row[3] = "unknown"
     else:
         row[4] = f"-{row[4]}"
-    return kind, row
+    return kind
 
 
-def generate(cfg: Config) -> tuple[dict[date, list[list[str]]], Manifest]:
-    """Pure, deterministic: same Config -> same rows and counts. No clock, no I/O."""
-    rng = random.Random(cfg.seed)
-    days = [cfg.start_date + timedelta(days=i) for i in range(cfg.days)]
-    parts: dict[date, list[list[str]]] = {d: [] for d in days}
-    man = Manifest(seed=cfg.seed, valid_orders=cfg.orders, invalid_by_kind=dict.fromkeys(INVALID_KINDS, 0))
-
-    n_dup = round(cfg.orders * cfg.duplicate_rate)
-    n_bad = round(cfg.orders * cfg.invalid_rate)
-    valid: list[tuple[date, list[str]]] = []
-    for i in range(1, cfg.orders + 1):
-        day = days[rng.randrange(len(days))]
-        row = _valid_row(rng, i, day)
-        parts[day].append(row)
-        valid.append((day, row))
-    for _ in range(n_dup):  # exact copy of an earlier valid row, same partition
-        day, row = valid[rng.randrange(len(valid))]
-        parts[day].append(list(row))
-        man.duplicates_injected += 1
-    for k in range(n_bad):  # new unique id, one defect each
-        day = days[rng.randrange(len(days))]
-        kind, row = _break(rng, _valid_row(rng, cfg.orders + 1 + k, day))
-        parts[day].append(row)
-        man.invalid_by_kind[kind] += 1
-        man.invalid_injected += 1
-    for rows in parts.values():  # interleave duplicates/invalid with valid rows, deterministically
-        rng.shuffle(rows)
-    man.rows_written = sum(len(r) for r in parts.values())
-    return parts, man
+def _break_item(rng: random.Random, row: list[str]) -> str:
+    kind = rng.choice(ITEM_INVALID_KINDS)
+    if kind == "null_product":
+        row[2] = ""
+    elif kind == "bad_quantity":
+        row[3] = "0"
+    else:
+        row[4] = f"-{row[4]}"
+    return kind
 
 
-def _chunks(rows: list[list[str]], size: int) -> Iterator[list[list[str]]]:
-    for i in range(0, len(rows), size):
-        yield rows[i : i + size]
+def _order(rng: random.Random, number: int, day: date, prices: list[int]) -> tuple[list[str], list[list[str]]]:
+    """One valid order and its items; the amount is the sum of the items."""
+    order_id = f"O{number:010d}"
+    ts = f"{day.isoformat()}T{rng.randrange(24):02d}:{rng.randrange(60):02d}:{rng.randrange(60):02d}Z"
+    customer = f"C{rng.randrange(1, shop.CUSTOMERS + 1):06d}"
+    status = rng.choice(STATUSES)
+    items, total = [], 0
+    for line in range(1, rng.randrange(MAX_ITEMS) + 2):
+        product = rng.randrange(len(prices))
+        quantity = rng.randrange(MAX_QUANTITY) + 1
+        total += quantity * prices[product]
+        items.append(
+            [f"I{number:010d}-{line}", order_id, f"P{product + 1:04d}", str(quantity), _money(prices[product])]
+        )
+    return [order_id, customer, ts, status, _money(total)], items
 
 
-def partition_key(day: date, file_no: int) -> str:
-    return f"{SOURCE}/dt={day.isoformat()}/{SOURCE}-{file_no:05d}.csv"
+class Batch:
+    """The files and counts of one entity, collected partition by partition."""
 
+    def __init__(self, entity: str, kinds: tuple[str, ...]) -> None:
+        self.entity = entity
+        self.files: list[landing.DataFile] = []
+        self.valid = self.duplicates = 0
+        self.invalid = dict.fromkeys(kinds, 0)
 
-def write_orders(cfg: Config, sink: Sink) -> Manifest:
-    """Generate and write all files, then the manifest last (its presence marks a complete run)."""
-    parts, man = generate(cfg)
-    sink.prepare()
-    for day in sorted(parts):
-        for n, chunk in enumerate(_chunks(parts[day], cfg.rows_per_file)):
+    def add(self, cfg: Config, day: date, rows: list[list[str]]) -> None:
+        for n, start in enumerate(range(0, len(rows), cfg.rows_per_file)):
+            chunk = rows[start : start + cfg.rows_per_file]
             buf = io.StringIO(newline="")
             w = csv.writer(buf, lineterminator="\n")
-            w.writerow(COLUMNS)
+            w.writerow(ENTITY_COLUMNS[self.entity])
             w.writerows(chunk)
-            data = buf.getvalue().encode()
-            key = partition_key(day, n)
-            sink.put(key, data)
-            man.files.append({"key": key, "rows": len(chunk), "sha256": hashlib.sha256(data).hexdigest()})
-    sink.put(MANIFEST_KEY, man.to_json().encode())
-    return man
+            key = f"{self.entity}/dt={day.isoformat()}/{self.entity}-{n:05d}.csv"
+            self.files.append(landing.DataFile(key, len(chunk), buf.getvalue().encode()))
+
+    def header(self, cfg: Config, day: int) -> dict:
+        return {
+            "source": self.entity,
+            "seed": cfg.seed,
+            "columns": list(ENTITY_COLUMNS[self.entity]),
+            "config": cfg.fixed(),
+            "day": day,
+            "valid_rows": self.valid,
+            "duplicates_injected": self.duplicates,
+            "invalid_injected": sum(self.invalid.values()),
+            "invalid_by_kind": self.invalid,
+        }
 
 
-def verify_landing(sink: Sink) -> dict:
-    """Check the landed files against the manifest (checksums, row total); returns the manifest."""
-    man = json.loads(sink.get(MANIFEST_KEY))
-    for f in man["files"]:
-        if hashlib.sha256(sink.get(f["key"])).hexdigest() != f["sha256"]:
-            raise ValueError(f"landing file {f['key']} does not match its manifest checksum")
-    rows = sum(f["rows"] for f in man["files"])
-    if not man["files"] or rows != man["rows_written"]:
-        raise ValueError(
-            f"landing manifest is inconsistent: files add up to {rows}, rows_written {man['rows_written']}"
-        )
-    return man
+def _generate_day(cfg: Config, day: int, orders: Batch, items: Batch) -> None:
+    """Add the rows of one simulated day; a pure function of the fixed config and `day`."""
+    shop_cfg = shop.ShopConfig(seed=cfg.seed, start_date=cfg.start_date, history_days=cfg.days)
+    rng = random.Random(f"{cfg.seed}:day:{day}")
+    daily = max(1, round(cfg.orders / cfg.days))
+    if day == 0:
+        dates = [date.fromordinal(cfg.start_date.toordinal() + i) for i in range(cfg.days)]
+        first, count, first_bad = 1, cfg.orders, 1
+    else:
+        dates = [shop.day_date(shop_cfg, day)]
+        first, count = cfg.orders + 1 + (day - 1) * daily, daily
+        first_bad = 1 + round(cfg.orders * cfg.invalid_rate) + (day - 1) * round(daily * cfg.invalid_rate)
+
+    # which partition gets which order, duplicate and invalid row
+    numbers: defaultdict[date, list[int]] = defaultdict(list)
+    date_of = []
+    for number in range(first, first + count):
+        d = dates[rng.randrange(len(dates))]
+        numbers[d].append(number)
+        date_of.append(d)
+    duplicated: defaultdict[date, list[int]] = defaultdict(list)
+    for _ in range(round(count * cfg.duplicate_rate)):
+        i = rng.randrange(count)
+        duplicated[date_of[i]].append(first + i)
+    broken: defaultdict[date, list[int]] = defaultdict(list)
+    for k in range(round(count * cfg.invalid_rate)):
+        broken[dates[rng.randrange(len(dates))]].append(INVALID_ORDER_BASE + first_bad + k)
+
+    prices = shop.price_cents(shop_cfg, day)
+    for d in dates:
+        part = random.Random(f"{cfg.seed}:orders:{d.isoformat()}")
+        order_rows, item_rows, lines = {}, [], {}
+        for number in numbers[d]:
+            order_rows[number], own = _order(part, number, d, prices)
+            item_rows += own
+            lines[number] = len(own)
+        rows = list(order_rows.values())
+        rows += [list(order_rows[n]) for n in duplicated[d]]
+        for number in broken[d]:
+            row, _ = _order(part, number, d, prices)  # its items are not landed
+            orders.invalid[_break_order(part, row)] += 1
+            rows.append(row)
+        orders.valid += len(order_rows)
+        orders.duplicates += len(duplicated[d])
+
+        item_dups = [list(item_rows[part.randrange(len(item_rows))]) for _ in _share(item_rows, cfg.duplicate_rate)]
+        item_bad = []
+        for _ in _share(item_rows, cfg.invalid_rate):  # a further line of a valid order, one defect
+            number = numbers[d][part.randrange(len(numbers[d]))]
+            lines[number] += 1
+            product = part.randrange(len(prices))
+            row = [
+                f"I{number:010d}-{lines[number]}",
+                f"O{number:010d}",
+                f"P{product + 1:04d}",
+                str(part.randrange(MAX_QUANTITY) + 1),
+                _money(prices[product]),
+            ]
+            items.invalid[_break_item(part, row)] += 1
+            item_bad.append(row)
+        items.valid += len(item_rows)
+        items.duplicates += len(item_dups)
+        item_rows += item_dups + item_bad
+
+        part.shuffle(rows)  # interleave duplicates and invalid rows with valid ones
+        part.shuffle(item_rows)
+        orders.add(cfg, d, rows)
+        items.add(cfg, d, item_rows)
+
+
+def _share(rows: list, rate: float) -> range:
+    return range(round(len(rows) * rate))
+
+
+def generate(cfg: Config, day: int | None = None) -> tuple[Batch, Batch]:
+    """Pure: the `orders` and `order_items` files and counts of days 0..`day` (default cfg.day). No clock, no I/O."""
+    orders, items = Batch(SOURCE, INVALID_KINDS), Batch(ITEMS, ITEM_INVALID_KINDS)
+    for n in range((cfg.day if day is None else day) + 1):
+        _generate_day(cfg, n, orders, items)
+    return orders, items
+
+
+def write_orders(cfg: Config, sink: landing.Sink) -> dict[str, dict]:
+    """Land the files up to `cfg.day` that are not there yet; returns the manifests of `orders` and `order_items`.
+
+    Never goes back: if the bucket already holds a later day, the manifests stay at that day.
+    """
+    sink.check()
+    day = cfg.day
+    for entity in ENTITY_COLUMNS:
+        man = landing.read_manifest(sink, entity)
+        if man is None:
+            continue
+        if man.get("config") != cfg.fixed():
+            raise ValueError(
+                f"landing already holds {entity} generated with {man.get('config', 'the M1 generator')}, "
+                f"not {cfg.fixed()}: {landing.RESET_HINT}"
+            )
+        day = max(day, man["day"])
+    return landing.commit(sink, {b.entity: (b.header(cfg, day), b.files) for b in generate(cfg, day)})

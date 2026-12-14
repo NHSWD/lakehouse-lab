@@ -15,7 +15,8 @@ make down            # keeps the data
 make stack-unlock
 ```
 `make demo-m1 ORDERS=1000` changes the scale (default 10000, at most 1000000). Seed, date range and 30 `days` are fixed,
-so running it again replaces the same landing files and bronze partitions.
+so running it again lands nothing new and reloads the same bronze partitions. Landing is immutable
+(`ingestion/README.md`): **another `ORDERS` value needs a reset first** (Clean state), as does a stack loaded by M1.
 
 ## What it checks
 The report is printed and written to `build/m1-demo-report.md`. A failed check gives a non-zero exit.
@@ -50,7 +51,9 @@ COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.ym
 ## When it fails
 | Symptom | Cause and fix |
 |---|---|
-| `bronze = landing` fails | bronze keeps rows of earlier landing files (e.g. a run with more `days`); start from a clean state |
+| `bronze = landing` fails | bronze keeps rows of earlier landing files; start from a clean state |
+| Dagster run fails with `landing is immutable` | the bucket holds other data (other `ORDERS`, or loaded by M1); start from a clean state |
+| `silver = rows_written - duplicates - invalid` fails after `--day N` | the demo expects the history only (day 0); start from a clean state |
 | `password authentication failed` on start | volumes were created with another `.env`; restore it or start from a clean state |
 | Dagster run ends with `FAILURE` | open the run in the Dagster UI; `docker compose ... logs dagster-daemon spark` |
 | `make up` refuses | over the 20 GiB budget, or a port is taken; see the message and `make doctor` |

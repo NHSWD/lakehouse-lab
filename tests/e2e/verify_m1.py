@@ -80,7 +80,7 @@ def main() -> None:
         return s3.get_object(Bucket=bucket, Key=key)["Body"].read().decode()
 
     manifest = json.loads(get("_manifests/orders/manifest.json"))
-    landing_rows, source = read_landing((get(f["key"]) for f in manifest["files"]), manifest["valid_orders"])
+    landing_rows, source = read_landing((get(f["key"]) for f in manifest["files"]), manifest["valid_rows"])
 
     cur = trino.dbapi.connect(host=env["TRINO_HOST"], port=int(env["TRINO_PORT"]), user="demo").cursor()
 
