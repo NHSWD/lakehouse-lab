@@ -1,5 +1,6 @@
 """Guards on when CI runs: a filter that misses a `core` input would skip the boot without anyone noticing."""
 
+import posixpath
 import re
 from fnmatch import fnmatch
 from pathlib import Path
@@ -16,9 +17,11 @@ def covered(path: str) -> bool:
 def test_every_file_a_core_service_mounts_triggers_the_boot():
     compose = (ROOT / "deploy/compose/docker-compose.yml").read_text()
     services = re.split(r"^  (?=[a-z][a-z-]*:$)", compose, flags=re.MULTILINE)
-    mounts = [m for s in services if "profiles: [core]" in s for m in re.findall(r"^\s+- \./([^:]+):", s, re.MULTILINE)]
-    assert mounts
-    assert [m for m in mounts if not covered(f"deploy/compose/{m}")] == []
+    core = [s for s in services if "profiles: [core]" in s]
+    sources = [m for s in core for m in re.findall(r"^\s+- (\.\.?/[^:]+):", s, re.MULTILINE)]
+    assert sources
+    paths = [posixpath.normpath(f"deploy/compose/{m}") for m in sources]
+    assert [p for p in paths if not covered(p)] == []
 
 
 def test_every_filter_entry_exists():
