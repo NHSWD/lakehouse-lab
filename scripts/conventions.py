@@ -31,13 +31,13 @@ CC_RE = re.compile(rf"^({'|'.join(CC_TYPES)})(\([a-z0-9][a-z0-9._-]*\))?(!)?: \S
 # Conventional Branch: <type>/<description>; lowercase alphanumerics, single hyphens or dots,
 # no leading/trailing/consecutive separators. `main` is the only unprefixed branch.
 BRANCH_TYPES = ("feature", "bugfix", "hotfix", "release", "chore")
-BRANCH_RE = re.compile(rf"^(?:main|(?:{'|'.join(BRANCH_TYPES)})/[a-z0-9]+(?:[-.][a-z0-9]+)*)$")
+BRANCH_RE = re.compile(rf"main|(?:{'|'.join(BRANCH_TYPES)})/[a-z0-9]+(?:[-.][a-z0-9]+)*")
 
 TRAILER_RE = re.compile(r"^Agent: (?P<role>[a-z-]+)\s*$", re.MULTILINE)
 
 
 def check_branch(name: str) -> list[str]:
-    if BRANCH_RE.match(name):
+    if BRANCH_RE.fullmatch(name):
         return []
     return [
         f"branch {name!r} is not a valid Conventional Branch name: expected "

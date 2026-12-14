@@ -39,6 +39,8 @@ def test_good_branches(name):
         "feat/x",
         "develop",
         "feature/",
+        "main\n",
+        "feature/x\n",
     ],
 )
 def test_bad_branches(name):
