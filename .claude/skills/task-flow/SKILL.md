@@ -15,6 +15,8 @@ description: Per-task workflow for the Staff Engineer: research, issue, worktree
    then escalate with a `decision` issue.
    Spawn a fresh QA agent per PR; reuse it (SendMessage) only to re-review that PR. The prompt names the changed areas and
    anything needing special scrutiny, not a full re-read. Create follow-up issues from QA notes only if they matter.
+   Rework goes to a fresh dev agent (issue + worktree + branch + link to the QA verdict comment). Resume the original
+   agent only for a small fix within the hour while its context is light.
 6. `make pr-ready PR=<n>` must pass every check. Wait for CI and run the gate in one command: `gh pr checks <n> --watch && make pr-ready PR=<n>`.
    Then add the `ready-for-merge` label and post the management summary.
    The summary opens with an explicit recommendation: approve/merge or hold.
