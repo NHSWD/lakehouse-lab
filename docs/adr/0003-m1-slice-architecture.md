@@ -94,6 +94,10 @@ Iceberg catalog: run the bronze job as a one-shot `spark-submit` container start
 amendment here. That fallback gives up triggering Spark from the Dagster asset graph (the asset would only check for the table), so
 it is a last resort and reopens the D4 design.
 
+**Amendment (2026-12-14, P2):** the full AWS SDK bundle that `hadoop-aws` 3.4.2 declares is not baked in. `iceberg-aws-bundle`
+already contains the SDK (2.54.17), and a second bundle (2.29.52) would put two SDK versions on one classpath. The image adds only
+`s3-transfer-manager` and `apache-client` at 2.54.17. An Iceberg upgrade must move these two with it.
+
 ### 6. dbt adapter and orchestration
 - **dbt-trino.** dbt-spark would need a Thrift Server (an always-on extra JVM, +1-2 GiB) and would make dbt a different engine from the
   Trino side of the parity check. Materializations are `table`, `view` and `incremental`; no materialized views.
