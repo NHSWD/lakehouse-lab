@@ -1,7 +1,7 @@
 # Runbook: M1 slice demo
 
 The path: orders generator -> landing bucket -> Spark `bronze.orders` -> dbt `silver`/`gold` -> Dagster runs it all;
-Trino and DuckDB read the gold tables through Polaris. Profiles `core` + `etl`, 13 GiB of `mem_limit` (ADR-0002).
+Trino and DuckDB read the gold tables through Polaris. Profiles `core` + `etl`, 14 GiB of `mem_limit` (ADR-0002).
 
 ## Prerequisites
 Docker Desktop with 22-26 GiB of VM memory, `uv`, free host ports. Check with `make doctor DOCTOR_ARGS="--profile etl"`.

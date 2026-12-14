@@ -7,7 +7,7 @@ limit_gib = 20 # ADR-0002 s1: sum of mem_limit of running services must be <= th
 
 [profiles] # per-profile budgets, ADR-0002 s2; `core` is always selected
 core = 6
-etl = 7
+etl = 8 # ADR-0002 amendment 2026-12-14 (M2)
 governance = 6
 bi = 3
 ai = 2

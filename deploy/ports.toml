@@ -20,7 +20,7 @@ spark-ui = 4040
 spark-history = 18080
 jupyterlab = 8888
 # No Spark master in local[*] mode, so 8091 is unused (ADR-0003 s8); 18080 (history server) stays reserved.
-# Redpanda (kafka 19092, admin 9644, schema registry 8081, console 8092) is left out until the streaming ADR confirms it.
+# Redpanda publishes no host port (ADR-0005 s4), and neither does the shop API.
 
 [profiles.governance]
 keycloak = 8180

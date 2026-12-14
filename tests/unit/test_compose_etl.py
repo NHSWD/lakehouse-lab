@@ -34,7 +34,7 @@ def test_budgets_hold():
     etl = sum(mem(b) for b in ETL.values()) / budget.GIB
     core = sum(mem(b) for n, b in SERVICES.items() if n not in ETL) / budget.GIB
     assert etl <= table.profiles["etl"]
-    assert core + etl <= 13  # ADR-0002 s2
+    assert core + etl <= 14  # ADR-0002 s2
 
 
 def test_spark_driver_heap_is_at_most_70_percent_of_mem_limit():

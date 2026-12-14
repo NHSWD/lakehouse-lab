@@ -1,6 +1,6 @@
 # ADR-0002: RAM budget and Compose profile strategy
 
-- Status: accepted
+- Status: accepted, amended 2026-12-14 (M2: `etl` 7 to 8 GiB)
 - Tag: **team** (ratifies the master-plan guard-rail; no scope change)
 - Date: 2026-12-11
 - Deciders: Staff Engineer
@@ -36,15 +36,15 @@ starts nothing. Budgets are `mem_limit` sums in GiB (estimates).
 | Profile | Contents | Budget |
 |---|---|---|
 | `core` | SeaweedFS (master, volume, filer, S3), Polaris, Postgres (shared: Polaris, Dagster, later pgvector), Trino | 6 |
-| `etl` | Spark, Dagster (webserver + daemon), dbt runner, JupyterLab, Redpanda (once the streaming ADR confirms it) | 7 |
+| `etl` | Spark, Dagster (webserver + daemon), dbt runner, JupyterLab, Redpanda (ADR-0005) | 8 |
 | `governance` | Keycloak, metadata platform (**cap 4**, see below) | 6 |
 | `bi` | Superset, semantic layer | 3 |
 | `ai` | chat UI, RAG service (pgvector lives in the core Postgres) | 2 |
 | `obs` | Prometheus, Grafana | 1.5 |
-| | Sum of all profiles | 25.5 (5.5 over budget, on purpose) |
+| | Sum of all profiles | 26.5 (6.5 over budget, on purpose) |
 
 The full stack is **not** meant to run at once. Allowed combinations are any set of profiles whose budgets sum to <= 20 that
-includes `core`. Examples: `core+etl` = 13 (the M1 and M2 demos), `core+etl+governance` = 19 (M3), `core+etl+bi+obs` = 17.5 (M4),
+includes `core`. Examples: `core+etl` = 14 (the M1 and M2 demos), `core+etl+governance` = 20 (M3), `core+etl+bi+obs` = 18.5 (M4),
 `core+governance+bi+ai` = 17 (M5 persona demo). Each milestone demo declares its profile set.
 
 **Plan wording:** the master plan says M1 runs "Compose profile `core`" with Spark, Dagster and dbt. This ADR supersedes that
@@ -93,6 +93,10 @@ Ollama is host-native, so its port is expected to be in use whenever it runs; th
 skip or relabel such host-owned ports rather than report them as conflicts.
 
 Upstream default ports in the research note were taken from memory; each is re-verified when its service lands.
+
+**Amendment (2026-12-14, M2; plan decision #114, ADR-0005):** `etl` goes from 7 to 8 GiB. M1 limits sum to 5.5 and M2 adds
+Redpanda, JupyterLab, the shop API and the producer (about 1.7), which does not fit in 7. The tables above show the new figures.
+`core+etl+governance` now equals the 20 GiB limit; M3 must fit inside it or shrink limits using measured `docker stats`.
 
 ## Alternatives considered
 - **Sum observed usage instead of limits**: reflects reality, but is not reproducible and cannot run before the stack is up.
