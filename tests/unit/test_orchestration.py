@@ -35,6 +35,7 @@ BUILD_CONTEXT_RULES = [
     "!transform/dbt_project.yml",
     "!transform/profiles.yml",
     *(f"!transform/{part}/**/*.{ext}" for part in ("macros", "models", "tests") for ext in ("sql", "yml")),
+    "**/*.py/**",
     "**/*.sql/**",
     "**/*.yml/**",
     "**/.*",

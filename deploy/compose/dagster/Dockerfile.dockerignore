@@ -1,7 +1,5 @@
-# Build context of the Dagster image is the repo root (the code location lives outside deploy/). Deny everything, then
-# allow exactly what the Dockerfile copies, so .env, .git and build output never reach the build.
-# The last rules take back what the globs above let in: anything inside a directory named like a SQL or YAML file,
-# dot files and files named *secret*. A secret kept in any other SQL or YAML file under transform/ is still admitted.
+# Build context: the repo root. Deny all, allow what the Dockerfile copies, then deny dot files, *secret* names and
+# anything inside a *.py, *.sql or *.yml directory. Secrets in other allowed files are not detected.
 **
 !deploy/compose/dagster/requirements.txt
 !deploy/compose/dagster/entrypoint-code.sh
@@ -16,6 +14,7 @@
 !transform/models/**/*.yml
 !transform/tests/**/*.sql
 !transform/tests/**/*.yml
+**/*.py/**
 **/*.sql/**
 **/*.yml/**
 **/.*
