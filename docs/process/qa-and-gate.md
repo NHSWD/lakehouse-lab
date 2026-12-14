@@ -41,8 +41,8 @@ prevent most conflicts and say what happens when one still occurs. Team process;
   the agent stops and returns `RESULT: BLOCKED` with the conflicting files; it does not improvise.
 - **Conflict scan after every merge.** After each merge to `main` the Staff Engineer lists the open PRs that now conflict
   (`scripts/pr_conflicts.py` once it exists, issue #61; until then `gh pr list --json number,headRefName,mergeable`, where
-  `mergeable: CONFLICTING` marks a conflict; `mergeStateStatus` shows BLOCKED for every PR while review is required), updates the clean
-  ones with `update_pr.py` as above, and starts the conflict handling below for the others immediately, while the resolution is small.
+  `mergeable: CONFLICTING` marks a conflict; `mergeStateStatus` shows BLOCKED for every PR while review is required) and starts the
+  conflict handling below for them immediately, while the resolution is small.
 - **What QA's approval survives.** A clean `update_pr.py` merge keeps QA's approval only if the PR carries a `QA-Diff` line, none of the
   PR's own files also changed on `main` (otherwise the fingerprint changes: ADR-0004 s3 and s4), the chain is merge-only and CI is
   green. Hot files are the likeliest to change on both sides, so expect QA to review again when a PR touches one.
@@ -52,9 +52,8 @@ prevent most conflicts and say what happens when one still occurs. Team process;
   resolve it, it runs `merge_main.py abort` and returns `RESULT: BLOCKED` with the conflicting files.
 
 ## Gate and merge
-After **any merge to `main`** the Staff Engineer runs `python3 scripts/update_pr.py <n>` (or `make update-pr PR=<n>`, which prompts) for each open PR,
-then the gate. The `update-prs` workflow does this for PRs labelled `qa:approved` or `ready-for-merge` once its App is configured
-(ADR-0004 s5); run it by hand for any other PR, or for all of them until then. The script's only write is `PUT /repos/{o}/{r}/pulls/{n}/update-branch` with `expected_head_sha`; it rejects every other method and endpoint.
+The `update-prs` workflow updates approved PR branches after a merge to `main` (ADR-0004 s5). `update_pr.py`:
+The script's only write is `PUT /repos/{o}/{r}/pulls/{n}/update-branch` with `expected_head_sha`; it rejects every other method and endpoint.
 Because update-branch merges the base INTO the head branch, `update_pr.py` also refuses (no PUT is sent) unless the PR is open, its head is in this
 same repo (not a fork), and the head ref is neither the default branch nor `main` and passes the Conventional Branch check (ADR-0004 s2).
 Filenames or base branch names with unusual characters (spaces, control characters) simply get no carry-over.

@@ -18,8 +18,7 @@ update also changes the head SHA, so the QA verdict (bound to the SHA) goes stal
 ### 1. Updating a branch
 `scripts/update_pr.py <n>` (digits-only argv, wrapper `make update-pr PR=<n>`) calls GitHub's server-side update-branch endpoint
 (`PUT /repos/{owner}/{repo}/pulls/{n}/update-branch`, with `expected_head_sha` set to the head it read). GitHub creates the merge
-commit. No local merge, no force, no rebase. The Staff Engineer runs it for every open PR **right after any merge to `main`**,
-before the gate.
+commit. No local merge, no force, no rebase. The `update-prs` workflow runs it after a merge to `main` (section 5).
 
 ### 2. Permissions (executive decision #48, option b)
 Today `.claude/settings.json` denies `gh api*-X*`, `gh api*--method*` and `gh api*merge*`, so a direct `gh api -X PUT
