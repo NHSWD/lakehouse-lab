@@ -18,6 +18,7 @@
       "Bash(python3 scripts/qa_diff.py *)",
       "Bash(python3 scripts/conventions.py *)",
       "Bash(python3 scripts/merge_main.py *)",
+      "Bash(python3 scripts/pr_conflicts.py *)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",

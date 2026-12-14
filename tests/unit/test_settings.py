@@ -73,9 +73,8 @@ def test_adr_0004_allow_rules_are_exact_script_rules_and_no_deny_was_removed():
 
     assert {"Bash(python3 scripts/update_pr.py *)", "Bash(python3 scripts/qa_diff.py *)"} <= set(PERMS["allow"])
     scripts = [a for a in PERMS["allow"] if a.startswith("Bash(python3 scripts/")]
-    assert sorted(scripts) == sorted(
-        f"Bash(python3 scripts/{s}.py *)" for s in ("pr_ready", "conventions", "update_pr", "qa_diff", "merge_main")
-    )
+    names = ("pr_ready", "conventions", "update_pr", "qa_diff", "merge_main", "pr_conflicts")
+    assert sorted(scripts) == sorted(f"Bash(python3 scripts/{s}.py *)" for s in names)
     for d in ("Bash(gh api*-X*)", "Bash(gh api*--method*)", "Bash(gh api*merge*)", "Bash(gh api * -X PUT *merge*)"):
         assert d in PERMS["deny"]
     assert not [a for a in PERMS["allow"] if "update-branch" in a or a.startswith("Bash(gh api")]
