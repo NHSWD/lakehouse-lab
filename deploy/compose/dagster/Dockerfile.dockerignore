@@ -1,0 +1,13 @@
+# Build context of the Dagster image is the repo root (the code location lives outside deploy/). Deny everything, then
+# allow exactly what the Dockerfile copies, so .env, .git and build output never reach the build.
+**
+!deploy/compose/dagster/requirements.txt
+!deploy/compose/dagster/entrypoint-code.sh
+!ingestion/*.py
+!orchestration/*.py
+!spark/*.py
+!transform/dbt_project.yml
+!transform/profiles.yml
+!transform/macros/**
+!transform/models/**
+!transform/tests/**

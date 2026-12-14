@@ -24,6 +24,25 @@ case "$res" in
   *) fail "Dagster code location not loaded: $res" ;;
 esac
 
+# the asset graph, with lineage from generate to gold
+q='{"query":"{ assetNodes { assetKey { path } dependencyKeys { path } } }"}'
+res="$(curl -sf -H 'Content-Type: application/json' -d "$q" http://127.0.0.1:3010/graphql)" || fail "Dagster asset query"
+printf '%s' "$res" | python3 -I -c '
+import json, sys
+nodes = json.load(sys.stdin)["data"]["assetNodes"]
+got = {"/".join(n["assetKey"]["path"]): sorted("/".join(d["path"]) for d in n["dependencyKeys"]) for n in nodes}
+want = {
+    "generated_orders": [],
+    "landing_files": ["generated_orders"],
+    "bronze_orders": ["landing_files"],
+    "silver/orders": ["bronze_orders"],
+    "gold/daily_revenue": ["silver/orders"],
+    "gold/orders_by_status": ["silver/orders"],
+}
+sys.exit(None if got == want else f"asset graph differs: {got}")
+' || fail "Dagster asset graph"
+echo "ok: asset graph generate -> bronze -> silver -> gold is loaded"
+
 dc exec -T dagster-daemon dbt --version >/dev/null || fail "dbt is not runnable in the code location"
 echo "ok: dbt runs in the code-location container"
 dc exec -T dagster-daemon python - < "$ROOT/deploy/compose/dagster/smoke_etl.py" || fail "data path"

@@ -198,7 +198,9 @@ services:
   # code server + daemon, one container (ADR-0003 s6, s8); no host port
   dagster-daemon:
     image: lakehouse/dagster:1.13.33
-    build: ./dagster
+    build:
+      context: ../.. # repo root; dagster/Dockerfile.dockerignore limits what enters it
+      dockerfile: deploy/compose/dagster/Dockerfile
     profiles: [etl]
     mem_limit: 1536m
     init: true
