@@ -1,0 +1,50 @@
+version: 2
+
+models:
+  - name: orders
+    description: Valid, deduplicated orders (one row per order_id).
+    columns:
+      - name: order_id
+        data_tests: [unique, not_null]
+      - name: customer_id
+        data_tests: [not_null]
+      - name: order_ts
+        description: Order time (UTC).
+        data_tests: [not_null]
+      - name: order_date
+        description: UTC date of order_ts.
+        data_tests: [not_null]
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: "{{ var('order_statuses') }}"
+      - name: amount
+        data_tests: [not_null]
+
+unit_tests:
+  - name: orders_order_ts_must_match_the_contract_format
+    description: Only YYYY-MM-DDTHH:MM:SSZ is accepted; every other shape or impossible value is an invalid row.
+    model: orders
+    given:
+      - input: source('bronze', 'orders')
+        rows:
+          - {order_id: conforming, customer_id: C000001, order_ts: "2026-01-05T01:02:03Z", status: paid, amount: "1.00"}
+          - {order_id: short_fields, customer_id: C000001, order_ts: "2026-1-5T1:2:3Z", status: paid, amount: "1.00"}
+          - {order_id: two_digit_year, customer_id: C000001, order_ts: "26-01-05T01:02:03Z", status: paid, amount: "1.00"}
+          - {order_id: five_digit_year, customer_id: C000001, order_ts: "02026-01-05T01:02:03Z", status: paid, amount: "1.00"}
+          - {order_id: space_separator, customer_id: C000001, order_ts: "2026-01-05 01:02:03Z", status: paid, amount: "1.00"}
+          - {order_id: no_zone, customer_id: C000001, order_ts: "2026-01-05T01:02:03", status: paid, amount: "1.00"}
+          - {order_id: offset_zone, customer_id: C000001, order_ts: "2026-01-05T01:02:03+00:00", status: paid, amount: "1.00"}
+          - {order_id: fraction, customer_id: C000001, order_ts: "2026-01-05T01:02:03.000Z", status: paid, amount: "1.00"}
+          - {order_id: leading_space, customer_id: C000001, order_ts: " 2026-01-05T01:02:03Z", status: paid, amount: "1.00"}
+          - {order_id: trailing_space, customer_id: C000001, order_ts: "2026-01-05T01:02:03Z ", status: paid, amount: "1.00"}
+          - {order_id: date_only, customer_id: C000001, order_ts: "2026-01-05", status: paid, amount: "1.00"}
+          - {order_id: impossible_date, customer_id: C000001, order_ts: "2026-02-30T01:02:03Z", status: paid, amount: "1.00"}
+          - {order_id: impossible_time, customer_id: C000001, order_ts: "2026-01-05T24:00:00Z", status: paid, amount: "1.00"}
+          - {order_id: garbage, customer_id: C000001, order_ts: "not-a-timestamp", status: paid, amount: "1.00"}
+          - {order_id: missing, customer_id: C000001, order_ts: null, status: paid, amount: "1.00"}
+    expect:
+      rows:
+        - {order_id: conforming, order_ts: "2026-01-05 01:02:03.000000 UTC", order_date: "2026-01-05"}

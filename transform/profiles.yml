@@ -1,0 +1,15 @@
+# No secrets: Trino has no authentication in M1 (ADR-0003 s5) and holds the Polaris and S3 credentials itself.
+# Everything that differs between environments comes from the environment (.env through Compose).
+lakehouse:
+  target: trino
+  outputs:
+    trino:
+      type: trino
+      method: none
+      user: dbt
+      host: "{{ env_var('TRINO_HOST') }}"
+      port: "{{ env_var('TRINO_PORT') | int }}"
+      database: "{{ env_var('POLARIS_CATALOG') }}"
+      schema: silver
+      http_scheme: http
+      threads: 1
