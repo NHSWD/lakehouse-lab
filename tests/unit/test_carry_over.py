@@ -389,3 +389,34 @@ def test_update_main_exits_cleanly_on_json_and_value_errors(monkeypatch, capsys)
     assert "error:" in capsys.readouterr().err
     monkeypatch.setattr(update_pr, "update", lambda *a, **k: (_ for _ in ()).throw(ValueError("x")))
     assert update_pr.main(["update_pr.py", "9"]) == 1
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "repos/o/r/branches/main/protection",
+        "repos/o/r/branches/feature/x/protection",
+        "repos/o/r/branches/main/protection/required_status_checks",
+        "repos/o/r/branches/main/protection/",
+        "repos/o/.",
+        "repos/o/..",
+        "repos/./r",
+        "repos/o/./pulls/9",
+    ],
+)
+def test_allowlist_refuses_protection_and_dot_segments(path):
+    assert not prdiff.is_read_path(path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "repos/o/.github",
+        "repos/o/r/branches/feature/x",
+        "repos/o/r/branches/release/v1.2.0",
+        "repos/o/r/branches/chore/branch-protection",
+        "repos/o/r/branches/chore/protection-docs",
+    ],
+)
+def test_allowlist_reads_dotted_repos_and_slashed_branches(path):
+    assert prdiff.is_read_path(path)

@@ -15,8 +15,9 @@ MAX_FILES = 3000  # GitHub caps pulls/{n}/files at 3000 entries; a full list mea
 PER_PAGE = 100
 MAX_CHAIN = 250
 SHA = r"[0-9a-f]{40}"
-SEG = r"(?!\.{1,2}/)[A-Za-z0-9_.-]+"
-REF = r"[A-Za-z0-9_][A-Za-z0-9_./-]*"
+SEG = r"(?!\.{1,2}(?:/|\Z))[A-Za-z0-9_.-]+"
+# A branch name; a `/protection` segment is refused because it reads as the branch protection endpoint
+REF = r"(?![A-Za-z0-9_./-]*/protection(?:/|\Z))[A-Za-z0-9_][A-Za-z0-9_./-]*"
 SHA_RE = re.compile(SHA)
 BAD_NAME_CHARS = re.compile(r"[\x00-\x20\x7f]")  # spaces and control characters make fingerprint lines ambiguous
 BASE_REF_RE = re.compile(REF)
