@@ -1,4 +1,7 @@
 -- Every gold table adds up to silver. Returns one row per gold table that does not.
+-- A test over several models becomes a Dagster asset check only when it names the model it belongs to.
+{{ config(meta={'dagster': {'ref': {'name': 'daily_revenue'}}}) }}
+
 with silver as (
 
     select
