@@ -1,11 +1,16 @@
--- One row per valid order. A row is valid when every field satisfies the landing contract (ingestion/orders.py); try()
--- and try_cast() turn unparsable values into NULL, which the filter then rejects. Derived from bronze only.
+-- One row per valid order. A row is valid when every field satisfies the landing contract (ingestion/orders.py); a value
+-- that does not parse becomes NULL, which the filter then rejects. Derived from bronze only.
 with typed as (
 
     select
         order_id,
         customer_id,
-        try(date_parse(order_ts, '%Y-%m-%dT%H:%i:%sZ')) as order_ts_utc,
+        -- date_parse alone accepts short fields and two-digit years, so the exact shape is checked first;
+        -- date_parse then rejects impossible dates and times
+        case
+            when regexp_like(order_ts, '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$')
+                then try(date_parse(order_ts, '%Y-%m-%dT%H:%i:%sZ'))
+        end as order_ts_utc,
         status,
         try_cast(amount as decimal(12, 2)) as amount,
         _source_file,

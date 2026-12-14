@@ -8,7 +8,7 @@ dbt project (dbt-trino) that builds silver and gold from `bronze.orders` in cata
 | `gold.daily_revenue` | one per UTC day | `order_count`, `total_amount` (all statuses), `revenue` (without cancelled) |
 | `gold.orders_by_status` | one per status | `order_count`, `total_amount` |
 
-A row is rejected if `order_id` or `customer_id` is empty, `order_ts` is not `YYYY-MM-DDTHH:MM:SSZ`, `status` is not one of
+A row is rejected if `order_id` or `customer_id` is empty, `order_ts` is not exactly `YYYY-MM-DDTHH:MM:SSZ` (a real UTC date and time), `status` is not one of
 `order_statuses` (`dbt_project.yml`), or `amount` is not a positive number. Of rows sharing an `order_id`, the latest load
 wins.
 
@@ -34,4 +34,5 @@ rows of a file that is later dropped from the manifest (for example after regene
 them too and no longer matches the manifest. Handling that is out of scope for M1; to start clean, drop `bronze.orders`,
 reload it and rebuild.
 
-The dbt tests check silver's own rules and that both gold tables add up to silver. They cannot see the manifest.
+The dbt tests check silver's own rules (including a unit test of the `order_ts` format) and that both gold tables add up to
+silver. They cannot see the manifest.
