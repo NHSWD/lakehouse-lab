@@ -52,8 +52,7 @@ prevent most conflicts and say what happens when one still occurs. Team process;
   resolve it, it runs `merge_main.py abort` and returns `RESULT: BLOCKED` with the conflicting files.
 
 ## Gate and merge
-The `update-prs` workflow updates approved PR branches after a merge to `main` (ADR-0004 s5). `update_pr.py`:
-The script's only write is `PUT /repos/{o}/{r}/pulls/{n}/update-branch` with `expected_head_sha`; it rejects every other method and endpoint.
+The `update-prs` workflow updates approved PR branches after a merge to `main` (ADR-0004 s5). `update_pr.py`'s only write is `PUT /repos/{o}/{r}/pulls/{n}/update-branch` with `expected_head_sha`; it rejects every other method and endpoint.
 Because update-branch merges the base INTO the head branch, `update_pr.py` also refuses (no PUT is sent) unless the PR is open, its head is in this
 same repo (not a fork), and the head ref is neither the default branch nor `main` and passes the Conventional Branch check (ADR-0004 s2).
 Filenames or base branch names with unusual characters (spaces, control characters) simply get no carry-over.
