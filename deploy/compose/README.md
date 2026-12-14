@@ -1,4 +1,4 @@
-# Compose: `core` profile
+# Compose: `core` and `etl` profiles
 
 Design: `docs/adr/0003-m1-slice-architecture.md`; budgets: ADR-0002 and `deploy/budgets.toml`; host ports: `deploy/ports.toml`.
 
@@ -13,9 +13,32 @@ Design: `docs/adr/0003-m1-slice-architecture.md`; budgets: ADR-0002 and `deploy/
 
 `core` total 5.56 GiB of 6.
 
+### `etl` (`make up PROFILES=etl`)
+| Service | Image | `mem_limit` | Host port (127.0.0.1) | Health check |
+|---|---|---|---|---|
+| spark (Spark Connect, `local[*]`) | built from `spark/` (Spark 4.1.4, Iceberg 1.12.0) | 3 GiB (driver 2g) | 4040 UI; Connect 15002 is internal only | Connect port + UI API |
+| dagster-daemon (code server + daemon) | built from `dagster/` | 1.5 GiB | none | gRPC health + daemon liveness |
+| dagster-webserver | same image | 1 GiB | 3010 | `/server_info` |
+
+`etl` total 5.5 GiB of 7; `core+etl` 11.06 GiB of 13.
+
+- Both images are built locally by `make up` (the first build downloads a few hundred MB; later builds are cached). Base
+  images are pinned by digest, JARs by SHA-256 and Python packages by hash. After editing `dagster/requirements.in` run
+  `uv pip compile deploy/compose/dagster/requirements.in --python-version 3.12 --universal --generate-hashes -o deploy/compose/dagster/requirements.txt`.
+- `make smoke-etl` (needs the stack up) checks health and both UIs, then writes a scratch Iceberg table through Spark Connect
+  from a `landing` CSV, reads it with Trino and DuckDB (REST attach) and removes it.
+- The code location is a placeholder (`dagster/code/definitions.py`) until the asset graph lands (issue #39). Runs execute in
+  the `dagster-daemon` container, one run at a time. Steps of a multiprocess run each cost a Python interpreter; keep step
+  concurrency low within 1.5 GiB.
+- Clients in the code location read `SPARK_REMOTE` (`sc://spark:15002`), `TRINO_HOST` and `TRINO_PORT` from `.env`.
+  An older `.env` must have these three added.
+- Spark's configuration, including the pipeline credential and S3 key, is rendered at start into a tmpfs
+  (`spark/entrypoint.sh`). The Connect port and Dagster's gRPC port are unauthenticated and reachable only on the Compose
+  network; the Dagster UI has no login and is bound to `127.0.0.1`.
+
 ## Use
 - `make up` generates `.env` (git-ignored, 0600, never overwritten) from `.env.example`, runs the budget guard, then
-  `docker compose up -d --wait`. `make down` removes containers and keeps data volumes; to reset all data run
+  `docker compose up -d --wait --build`. `make down` removes containers and keeps data volumes; to reset all data run
   `make reset CONFIRM=yes` (also deletes `.env`). Needed after changing the catalog
   properties in `polaris/catalog-init.sh`, because an existing catalog keeps its properties.
 - `make smoke-core` checks health, buckets, namespaces and a Trino `CREATE SCHEMA` / CTAS / `SELECT` / `DROP` through Polaris.
