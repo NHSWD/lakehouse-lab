@@ -2,6 +2,8 @@ import re
 import stat
 from pathlib import Path
 
+import pytest
+
 from scripts import gen_env
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,19 +59,70 @@ def test_gitignore_covers_env():
     assert re.search(r"^\.env$", (ROOT / ".gitignore").read_text(), re.M)
 
 
+HARD_CODED = re.compile(
+    r"seaweedfs-s3:8333|polaris:8181"  # endpoints
+    r"|\blakehouse\b(?![-/])"  # catalog name (`lakehouse-lab` and the `lakehouse/` image prefix are other names)
+    r"|(?<!\$)(?<!\$\{)\bPOLARIS\b(?!=)"  # realm (`POLARIS=` and `$POLARIS` are the shell variable for the URL)
+    r"|(?<![.\w])(landing|warehouse)\b"  # bucket names (the Trino property key `.warehouse=` is exempt)
+    r"|\bpipeline\b"  # principal name
+)
+# Uses of those words that are not the configured value
+NOT_A_SETTING = re.compile(
+    r"^name: lakehouse$"  # Compose project
+    r'|^COMPOSE_PROJECT = "lakehouse"'  # doctor's copy of the Compose project
+    r"|^node\.environment=lakehouse$"  # Trino node environment
+    r'|"identities":\[\{"name":"lakehouse"'  # SeaweedFS S3 identity
+    r"|\bpipeline (principal|credentials)\b"  # log messages
+)
+
+
+def is_hard_coded(line: str) -> bool:
+    return not line.lstrip().startswith("#") and bool(HARD_CODED.search(NOT_A_SETTING.sub("", line)))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "warehouse=lakehouse",
+        "iceberg.rest-catalog.warehouse=lakehouse",
+        'CAT="lakehouse"',
+        "SELECT * FROM lakehouse.bronze.orders",
+        'curl -H "Polaris-Realm: POLARIS" "$URL"',
+        "realm=POLARIS",
+        "REALM=${POLARIS_REALM:-POLARIS}",
+        """api POST /principals '{"principal":{"name":"pipeline"}}'""",
+        r'body="{\"name\":\"pipeline\"}"',
+        "PRINCIPAL=pipeline",
+        "api PUT /principals/pipeline/principal-roles",
+    ],
+)
+def test_guard_catches_a_hard_coded_value(line):
+    assert is_hard_coded(line)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'POLARIS="${POLARIS_URL:?}"',
+        "$C.uri $POLARIS/api/catalog",
+        "uri=${POLARIS}/api/catalog",
+        "name: lakehouse",
+        "    image: lakehouse/spark:4.1.4",
+        'ok_or_exists "role" "$(api POST /principal-roles {"name":"pipeline_role"})"',
+        'echo "pipeline credentials: set"',
+    ],
+)
+def test_guard_ignores_names_that_are_not_settings(line):
+    assert not is_hard_coded(line)
+
+
 def test_no_hard_coded_endpoints_or_catalog_name_outside_env_example():
     """Executive requirement: endpoints and the catalog name come from variables (.env.example is the only source)."""
-    pattern = re.compile(
-        r"seaweedfs-s3:8333|polaris:8181|\blakehouse\.[A-Za-z_$]"  # endpoints, catalog-qualified SQL
-        r"|-r POLARIS|\"POLARIS,"  # realm
-        r"|(?<![.\w])(landing|warehouse)\b"  # bucket names (the Trino property key `.warehouse=` is exempt)
-        r"|principals/pipeline"  # principal name
-    )
     offenders = []
     for base in ("deploy", "scripts"):
         for f in (ROOT / base).rglob("*"):
             if f.is_file() and f.suffix not in {".md", ".pyc"} and "__pycache__" not in f.parts:
                 for n, line in enumerate(f.read_text(errors="ignore").splitlines(), 1):
-                    if not line.lstrip().startswith("#") and pattern.search(line):
+                    if is_hard_coded(line):
                         offenders.append(f"{f.relative_to(ROOT)}:{n}: {line.strip()}")
     assert not offenders, offenders
