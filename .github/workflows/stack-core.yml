@@ -1,0 +1,51 @@
+# Boots the `core` profile and smoke-tests it. No teardown step: the runner is discarded after the job.
+name: stack-core
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stack-core-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Non-required for now (issue #34): becomes required after ~5 stable runs.
+  stack-core:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: changes
+        with:
+          filters: |
+            core:
+              - 'deploy/compose/docker-compose.yml'
+              - 'deploy/compose/polaris/**'
+              - 'deploy/compose/postgres/**'
+              - 'deploy/compose/seaweedfs/**'
+              - 'deploy/compose/trino/**'
+              - 'deploy/budgets.toml'
+              - 'deploy/ports.toml'
+              - 'scripts/budget.py'
+              - 'scripts/gen_env.py'
+              - 'scripts/smoke_core.sh'
+              - '.env.example'
+              - 'Makefile'
+              - '.github/workflows/stack-core.yml'
+      - name: Generate .env and boot core (budget guard, health checks)
+        if: steps.changes.outputs.core == 'true'
+        run: make up
+      - name: Smoke (Polaris catalog, Trino CREATE SCHEMA / CTAS / SELECT)
+        if: steps.changes.outputs.core == 'true'
+        run: make smoke-core
+      - name: Logs on failure
+        if: failure() && steps.changes.outputs.core == 'true'
+        env:
+          COMPOSE_ENV_FILES: ${{ github.workspace }}/.env
+        run: docker compose -f deploy/compose/docker-compose.yml --profile '*' logs --no-color --tail 200
