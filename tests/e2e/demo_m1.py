@@ -1,8 +1,9 @@
 """`make demo-m1`: run the M1 slice through Dagster on a running `etl` stack and judge the result.
 
 1. launch the `orders_pipeline` job through the Dagster webserver and wait, sampling `docker stats` meanwhile
-2. check that this run materialized every asset, with lineage, and that its asset checks (dbt tests) passed
-3. reconcile landing = bronze, silver = manifest equation, gold = silver, and compare Trino with DuckDB
+2. check that this run materialized every asset, with lineage, that no expected dbt test is missing and that the asset
+   checks (dbt tests) passed
+3. reconcile landing = bronze, silver = manifest equation and source rows, gold = silver, compare Trino with DuckDB
 4. write the report (stdout and build/m1-demo-report.md); memory is compared with ADR-0002 (reported, never a failure)
 
 Needs the stack up and COMPOSE_ENV_FILES pointing at .env (the Makefile target does both). Stdlib only on the host.
@@ -36,6 +37,30 @@ GRAPH = {
     "gold/daily_revenue": ["silver/orders"],
     "gold/orders_by_status": ["silver/orders"],
 }
+# every dbt data test of the slice, by asset check name: removing or renaming one has to be repeated here
+EXPECTED_TESTS = frozenset(
+    {
+        "assert_gold_totals_match_silver",
+        "assert_silver_amounts_positive",
+        "accepted_values_orders_status___var_order_statuses_",
+        "not_null_orders_amount",
+        "not_null_orders_customer_id",
+        "not_null_orders_order_date",
+        "not_null_orders_order_id",
+        "not_null_orders_order_ts",
+        "not_null_orders_status",
+        "unique_orders_order_id",
+        "not_null_daily_revenue_order_count",
+        "not_null_daily_revenue_order_date",
+        "not_null_daily_revenue_revenue",
+        "not_null_daily_revenue_total_amount",
+        "unique_daily_revenue_order_date",
+        "not_null_orders_by_status_order_count",
+        "not_null_orders_by_status_status",
+        "not_null_orders_by_status_total_amount",
+        "unique_orders_by_status_status",
+    }
+)
 TOLERANCE = 0.15  # ADR-0002: amend when a profile exceeds its budget by more than this
 RUN_TIMEOUT = 1800
 SIZES = {"B": 1, "kB": 10**3, "KiB": 2**10, "MB": 10**6, "MiB": 2**20, "GB": 10**9, "GiB": 2**30}
@@ -129,9 +154,15 @@ def dagster_checks(nodes: list[dict], run_id: str) -> list[Check]:
         if (c["executionForLatestMaterialization"] or {}).get("runId") != run_id
         or c["executionForLatestMaterialization"]["status"] != "SUCCEEDED"
     ]
+    absent = sorted(EXPECTED_TESTS - {c["name"] for c in tests})
     return [
         ("Dagster lineage generate -> bronze -> silver -> gold", graph == GRAPH, f"{len(graph)} assets"),
         ("every asset materialized by this run", not missing, f"missing: {missing}" if missing else "6 of 6"),
+        (
+            "every expected dbt test is present",
+            not absent,
+            f"missing: {absent}" if absent else f"{len(EXPECTED_TESTS)} expected",
+        ),
         ("dbt tests (asset checks) passed", bool(tests) and not bad, f"failed: {bad}" if bad else f"{len(tests)}"),
     ]
 
@@ -141,6 +172,7 @@ def reconcile(m: dict, orders: int) -> list[Check]:
     landing, bronze = m["landing_rows"], m["bronze_rows"]
     expected_silver = man["rows_written"] - man["duplicates_injected"] - man["invalid_injected"]
     daily, status = m["gold"]["daily_revenue"], m["gold"]["orders_by_status"]
+    diff = m["silver_diff"]
 
     def same(a: str, b: str) -> bool:
         return Decimal(a) == Decimal(b)
@@ -158,6 +190,12 @@ def reconcile(m: dict, orders: int) -> list[Check]:
             f"{silver['rows']} = {man['rows_written']} - {man['duplicates_injected']} - {man['invalid_injected']}",
         ),
         ("silver order_id is unique", silver["distinct_ids"] == silver["rows"], f"{silver['distinct_ids']}"),
+        (
+            "silver amount and status = source rows",
+            diff["differing"] == 0 and diff["source_orders"] == orders,
+            f"{diff['differing']} of {diff['source_orders']} orders differ"
+            + (f", first {diff['first']}" if diff["first"] else ""),
+        ),
     ]
     for name, gold in (("daily_revenue", daily), ("orders_by_status", status)):
         ok = gold["orders"] == silver["rows"] and same(gold["amount"], silver["amount"])
