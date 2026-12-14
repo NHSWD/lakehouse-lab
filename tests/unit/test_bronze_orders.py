@@ -1,0 +1,59 @@
+"""Pure logic of the landing -> bronze job (issue #37). No Spark or Docker needed; the Spark path is verified live."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from ingestion import orders
+from spark import bronze_orders as job
+
+ROOT = Path(__file__).resolve().parents[2]
+ENV = dict.fromkeys(job.REQUIRED_ENV, "x")
+
+
+def test_landing_contract_matches_the_generator():
+    assert job.COLUMNS == orders.COLUMNS
+    assert job.MANIFEST_KEY == orders.MANIFEST_KEY
+
+
+def test_expected_rows_from_a_real_manifest_adds_up(tmp_path):
+    man = orders.write_orders(orders.Config(orders=300, days=3), orders.LocalSink(tmp_path))
+    manifest = json.loads((tmp_path / orders.MANIFEST_KEY).read_text())
+    expected = job.expected_rows(manifest, "some-bucket")
+    assert set(expected) == {f"s3a://some-bucket/{f['key']}" for f in man.files}
+    assert sum(expected.values()) == man.rows_written
+
+
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        {"files": [], "rows_written": 0},
+        {"files": [{"key": "orders/a.csv", "rows": 1}], "rows_written": 2},
+        {"files": [{"key": "orders/a.csv", "rows": 1}] * 2, "rows_written": 2},
+    ],
+)
+def test_empty_or_inconsistent_manifest_is_rejected(manifest):
+    with pytest.raises(ValueError):
+        job.expected_rows(manifest, "b")
+
+
+def test_check_counts_reports_missing_extra_and_short_files():
+    job.check_counts({"a": 1}, {"a": 1}, "s")
+    for actual in ({}, {"a": 2}, {"a": 1, "b": 1}):
+        with pytest.raises(ValueError, match="1 file"):
+            job.check_counts({"a": 1}, actual, "s")
+
+
+@pytest.mark.parametrize("name", job.REQUIRED_ENV)
+def test_every_setting_is_required_and_named_in_the_error(name):
+    with pytest.raises(SystemExit, match=name):
+        job.settings({**ENV, name: ""})
+    assert job.settings(ENV) == ENV
+
+
+def test_compose_passes_every_setting_to_the_container_that_runs_the_job():
+    compose = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
+    service = compose.split("\n  dagster-daemon:\n", 1)[1].split("\n  dagster-webserver:\n", 1)[0]
+    for name in job.REQUIRED_ENV:
+        assert f"      {name}: " in service, name
