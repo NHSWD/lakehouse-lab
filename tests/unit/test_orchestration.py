@@ -20,16 +20,28 @@ def test_the_container_gets_every_variable_the_assets_read():
 
 def test_the_image_copies_every_part_of_the_code_location():
     dockerfile = (DAGSTER / "Dockerfile").read_text()
-    allowed = (DAGSTER / "Dockerfile.dockerignore").read_text()
     for package in ("ingestion", "orchestration", "spark", "transform"):
         assert re.search(rf"^COPY --chown=dagster:dagster {package} ", dockerfile, re.M), package
-    for path in ("ingestion/*.py", "orchestration/*.py", "spark/*.py"):
-        assert f"\n!{path}\n" in allowed, path
-    for part in ("macros", "models", "tests"):
-        rules = [r for r in allowed.splitlines() if r.startswith(f"!transform/{part}")]
-        assert rules == [f"!transform/{part}/**/*.sql", f"!transform/{part}/**/*.yml"], part
 
 
-def test_the_build_context_denies_everything_by_default():
-    rules = [r for r in (DAGSTER / "Dockerfile.dockerignore").read_text().splitlines() if r and not r.startswith("#")]
-    assert rules[0] == "**" and all(r.startswith("!") and ".env" not in r for r in rules[1:])
+# the whole context, in order: a later rule wins, so the deny rules must stay after the allow rules
+BUILD_CONTEXT_RULES = [
+    "**",
+    "!deploy/compose/dagster/requirements.txt",
+    "!deploy/compose/dagster/entrypoint-code.sh",
+    "!ingestion/*.py",
+    "!orchestration/*.py",
+    "!spark/*.py",
+    "!transform/dbt_project.yml",
+    "!transform/profiles.yml",
+    *(f"!transform/{part}/**/*.{ext}" for part in ("macros", "models", "tests") for ext in ("sql", "yml")),
+    "**/*.sql/**",
+    "**/*.yml/**",
+    "**/.*",
+    "**/*[Ss][Ee][Cc][Rr][Ee][Tt]*",
+]
+
+
+def test_the_build_context_admits_only_the_expected_files():
+    lines = (DAGSTER / "Dockerfile.dockerignore").read_text().splitlines()
+    assert [r for r in lines if r and not r.startswith("#")] == BUILD_CONTEXT_RULES
