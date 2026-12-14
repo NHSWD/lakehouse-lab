@@ -8,7 +8,7 @@ description: Per-task workflow for the Staff Engineer: research, issue, worktree
 1. Unknowns first. One `WebSearch` from this session if that settles it; spawn `researcher` (`docs/research/NNNN-*.md`) only for multi-source work.
 2. Issue from `.github/ISSUE_TEMPLATE/task.md` with labels `agent:<role>`, `milestone:Mx`, `type:*` and acceptance criteria.
 3. One worktree and branch per task: `git worktree add -b <branch> ../lakehouse-lab-wt/<name> <base>`.
-   The dev agent works only there. Handoff is issue number + worktree + branch only. Do small tasks (docs, ADRs, one-file fixes, under ~100 lines) inline.
+   The dev agent works only there. Handoff is issue number + worktree + branch only (rework adds the QA verdict link, step 5). Do small tasks (docs, ADRs, one-file fixes, under ~100 lines) inline.
    For delegated tasks, the main session reads only the issue and passes file paths to the dev agent, not file contents.
 4. Before opening the PR: `make check`, the relevant smoke test, the PR template filled in.
 5. `qa-reviewer` (sonnet by default; `model: opus` only for settings or allow-listed scripts, or after a 2nd failed loop; docs-only PRs get the light review) posts a verdict comment bound to the head SHA and adds the `qa:approved` label. Max 2 fix loops,

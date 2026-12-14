@@ -1,7 +1,7 @@
 # Agent protocol
 
 ## Handoff (Staff Engineer -> agent)
-Give the agent only: issue number, **worktree path**, **branch**. It reads the issue (acceptance criteria, research note, owned paths) and
+Give the agent only: issue number, **worktree path**, **branch** (for rework, also the link to the QA verdict comment). It reads the issue (acceptance criteria, research note, owned paths) and
 `docs/process/definition-of-done.md` itself; do not paste plans into the prompt. One task, one worktree, one branch.
 
 ## Result (agent -> Staff Engineer)
