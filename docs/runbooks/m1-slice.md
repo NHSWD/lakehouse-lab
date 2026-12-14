@@ -53,6 +53,7 @@ COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.ym
 |---|---|
 | `bronze = landing` fails | bronze keeps rows of earlier landing files; start from a clean state |
 | Dagster run fails with `landing is immutable` | the bucket holds other data (other `ORDERS`, or loaded by M1); start from a clean state |
+| `silver = rows_written - duplicates - invalid` fails after `--day N` | the demo expects the history only (day 0); start from a clean state |
 | `password authentication failed` on start | volumes were created with another `.env`; restore it or start from a clean state |
 | Dagster run ends with `FAILURE` | open the run in the Dagster UI; `docker compose ... logs dagster-daemon spark` |
 | `make up` refuses | over the 20 GiB budget, or a port is taken; see the message and `make doctor` |
