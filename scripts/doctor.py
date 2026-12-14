@@ -360,7 +360,7 @@ def check_ports(
             "ports",
             FAIL,
             f"profile {profile}: ports already in use: {desc}",
-            "stop the owning process or set another PORT_<NAME> in .env",
+            "stop the owning process or set another PORT_<NAME> in .env (a shell value overrides it)",
         )
     if unknown:
         desc = ", ".join(f"{n}:{p}" for n, p in unknown)
