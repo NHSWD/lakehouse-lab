@@ -1,0 +1,58 @@
+# Runbook: M1 slice demo
+
+The path: orders generator -> landing bucket -> Spark `bronze.orders` -> dbt `silver`/`gold` -> Dagster runs it all;
+Trino and DuckDB read the gold tables through Polaris. Profiles `core` + `etl`, 13 GiB of `mem_limit` (ADR-0002).
+
+## Prerequisites
+Docker Desktop with 22-26 GiB of VM memory, `uv`, free host ports. Check with `make doctor DOCTOR_ARGS="--profile etl"`.
+
+## Run
+```sh
+make sync            # once
+make stack-lock      # only if agents or other worktrees share this machine
+make demo-m1         # creates .env if absent, starts core+etl, runs the slice, verifies it
+make down            # keeps the data
+make stack-unlock
+```
+`make demo-m1 ORDERS=1000` changes the scale (default 10000, at most 1000000). Seed, date range and 30 `days` are fixed,
+so running it again replaces the same landing files and bronze partitions.
+
+## What it checks
+The report is printed and written to `build/m1-demo-report.md`. A failed check gives a non-zero exit.
+
+| Check | Meaning |
+|---|---|
+| Dagster lineage and materialization | this run materialized all 6 assets, generate to gold |
+| dbt tests | every asset check of this run passed |
+| landing, bronze | rows counted in the landed files = manifest = `bronze.orders` |
+| silver | `rows_written - duplicates_injected - invalid_injected`, unique `order_id` |
+| gold | both gold tables add up to silver |
+| Trino = DuckDB | the same gold query returns identical rows in both engines |
+
+Memory is sampled with `docker stats` during and after the run and compared with the ADR-0002 profile budgets. It is
+reported, not a failure: more than 15% over budget calls for an ADR-0002 amendment.
+
+## Clean state
+This **deletes all lakehouse data** (volumes `lakehouse_*`) and keeps `.env`:
+```sh
+COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.yml --profile '*' down -v
+make demo-m1
+```
+`make reset CONFIRM=yes` does the same and also deletes `.env`.
+
+## Look around
+Dagster http://127.0.0.1:3010, Spark UI http://127.0.0.1:4040, Trino on 127.0.0.1:8090:
+```sh
+COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.yml --profile core exec trino trino
+```
+
+## When it fails
+| Symptom | Cause and fix |
+|---|---|
+| `bronze = landing` fails | bronze keeps rows of earlier landing files (e.g. a run with more `days`); start from a clean state |
+| `password authentication failed` on start | volumes were created with another `.env`; restore it or start from a clean state |
+| Dagster run ends with `FAILURE` | open the run in the Dagster UI; `docker compose ... logs dagster-daemon spark` |
+| `make up` refuses | over the 20 GiB budget, or a port is taken; see the message and `make doctor` |
+
+CI runs the same demo at 1000 orders nightly in the non-required `e2e-slice` workflow (amd64); it can also be started by
+hand from the Actions tab.
