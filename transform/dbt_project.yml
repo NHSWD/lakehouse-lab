@@ -1,0 +1,27 @@
+name: lakehouse
+version: "1.0.0"
+config-version: 2
+profile: lakehouse
+require-dbt-version: ">=1.12.0,<1.13.0"
+
+model-paths: [models]
+macro-paths: [macros]
+test-paths: [tests]
+clean-targets: [target, logs]
+
+flags:
+  send_anonymous_usage_stats: false
+
+vars:
+  # the generator's contract (ingestion/orders.py STATUSES); a unit test keeps the two equal
+  order_statuses: [placed, paid, shipped, delivered, cancelled]
+
+models:
+  lakehouse:
+    +materialized: table
+    # atomic CREATE OR REPLACE TABLE: readers never see a missing table and nothing is dropped or purged
+    +on_table_exists: replace
+    silver:
+      +schema: silver
+    gold:
+      +schema: gold

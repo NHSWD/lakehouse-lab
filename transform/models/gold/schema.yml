@@ -1,0 +1,24 @@
+version: 2
+
+models:
+  - name: daily_revenue
+    description: Orders per UTC day. total_amount covers every status, revenue excludes cancelled orders.
+    columns:
+      - name: order_date
+        data_tests: [unique, not_null]
+      - name: order_count
+        data_tests: [not_null]
+      - name: total_amount
+        data_tests: [not_null]
+      - name: revenue
+        data_tests: [not_null]
+
+  - name: orders_by_status
+    description: Orders per status over all days.
+    columns:
+      - name: status
+        data_tests: [unique, not_null]
+      - name: order_count
+        data_tests: [not_null]
+      - name: total_amount
+        data_tests: [not_null]
