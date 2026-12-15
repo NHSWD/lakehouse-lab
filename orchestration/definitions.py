@@ -17,6 +17,10 @@ from dagster_dlt.translator import DltResourceTranslatorData
 from ingestion import landing, shop_dlt
 from ingestion import orders as gen
 from spark import bronze as bronze_job
+from spark import clickstream as clickstream_job
+
+# the clickstream sink and table maintenance never run together (ADR-0005 s6); dagster.yaml limits the pool to 1
+ICEBERG_WRITES_POOL = "iceberg_writes"
 
 TRANSFORM_DIR = Path(__file__).resolve().parents[1] / "transform"
 dbt_project = DbtProject(project_dir=TRANSFORM_DIR, profiles_dir=TRANSFORM_DIR)
@@ -145,6 +149,12 @@ def bronze_products() -> dg.MaterializeResult:
     return dg.MaterializeResult(metadata=bronze_job.run(os.environ, "products"))
 
 
+@dg.asset(group_name="bronze", kinds={"kafka", "spark", "iceberg"}, pool=ICEBERG_WRITES_POOL)
+def bronze_clickstream() -> dg.MaterializeResult:
+    """Iceberg bronze.clickstream: drains the Redpanda topic `clickstream` (Structured Streaming, availableNow)."""
+    return dg.MaterializeResult(metadata=clickstream_job.run(os.environ))
+
+
 class Translator(DagsterDbtTranslator):
     """Maps the dbt source bronze.orders onto the Spark asset, so lineage runs end to end."""
 
@@ -172,16 +182,21 @@ assets = [
     shop_dlt_assets,
     bronze_customers,
     bronze_products,
+    bronze_clickstream,
     dbt_models,
 ]
 
 SHOP_SELECTION = dg.AssetSelection.assets(shop_dlt_assets, bronze_customers, bronze_products)
+CLICKSTREAM_SELECTION = dg.AssetSelection.assets(bronze_clickstream)
 
 defs = dg.Definitions(
     assets=assets,
     jobs=[
-        dg.define_asset_job("orders_pipeline", selection=dg.AssetSelection.all() - SHOP_SELECTION),
+        dg.define_asset_job(
+            "orders_pipeline", selection=dg.AssetSelection.all() - SHOP_SELECTION - CLICKSTREAM_SELECTION
+        ),
         dg.define_asset_job("shop_pipeline", selection=SHOP_SELECTION),
+        dg.define_asset_job("clickstream_pipeline", selection=CLICKSTREAM_SELECTION),
     ],
     resources={"dbt": DbtCliResource(project_dir=dbt_project), "dlt": DagsterDltResource()},
     # one process per run: the code container has 1.5 GiB and every extra step process costs an interpreter

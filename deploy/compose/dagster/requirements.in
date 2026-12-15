@@ -10,3 +10,4 @@ pyspark-client==4.1.4
 dlt[filesystem,parquet]==1.33.0
 dagster-dlt==0.29.33
 boto3
+confluent-kafka==2.16.2

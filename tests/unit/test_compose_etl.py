@@ -23,7 +23,15 @@ def mem(body: str) -> int:
 
 
 def test_etl_services_have_limits_and_health_checks():
-    assert set(ETL) == {"spark", "dagster-daemon", "dagster-webserver", "shop-api", "redpanda", "jupyterlab"}
+    assert set(ETL) == {
+        "spark",
+        "dagster-daemon",
+        "dagster-webserver",
+        "shop-api",
+        "redpanda",
+        "jupyterlab",
+        "clickstream-producer",
+    }
     for name, body in ETL.items():
         assert "healthcheck:" in body, name
         assert mem(body) > 0
@@ -107,3 +115,29 @@ def test_smoke_etl_target_passes_the_env_file():
     r = subprocess.run(["make", "-n", "smoke-etl"], cwd=ROOT, capture_output=True, text=True, check=True)
     assert 'COMPOSE_ENV_FILES="$LAKEHOUSE_ENV_FILE" sh' in r.stdout
     assert "scripts/smoke_etl.sh" in r.stdout
+
+
+def test_the_producer_is_never_started_by_make_up_and_stays_in_the_budget():
+    body = ETL["clickstream-producer"]
+    assert re.search(r"^    scale: 0$", body, re.M)  # scripts/budget.py counts it as 0; ADR-0005 s8 reserves it by hand
+    assert mem(body) == 64 * 1024 * 1024
+    assert "ports:" not in body
+    etl = sum(mem(b) for b in ETL.values()) / budget.GIB
+    assert etl <= budget.load_table().profiles["etl"]
+
+
+def test_spark_gets_the_four_kafka_jars():
+    text = (COMPOSE_DIR / "spark" / "Dockerfile").read_text()
+    jars = (
+        "spark-sql-kafka-0-10_2.13-4.1.4",
+        "spark-token-provider-kafka-0-10_2.13-4.1.4",
+        "kafka-clients-3.9.1",
+        "commons-pool2-2.12.1",
+    )
+    for jar in jars:
+        assert f"{jar}.jar" in text, jar
+
+
+def test_the_sink_pool_is_limited_to_one():
+    text = (COMPOSE_DIR / "dagster" / "dagster.yaml").read_text()
+    assert re.search(r"^  pools:\n    default_limit: 1$", text, re.M)

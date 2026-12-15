@@ -10,6 +10,7 @@ Dagster code location with the asset graph (ADR-0003 s6, ADR-0005). Materializat
 | `bronze_order_items` | `spark/bronze.py` | the same loader, into `bronze.order_items` |
 | `dlt_shop_customers`, `dlt_shop_products` | `ingestion/shop_dlt.py` (`dagster-dlt`) | pulls the shop API incrementally into landing as Parquet, `shop/<entity>/dt=YYYY-MM-DD/`, and builds their manifests |
 | `bronze_customers`, `bronze_products` | `spark/bronze.py` | the same loader, from the Parquet files, into `bronze.customers` and `bronze.products` |
+| `bronze_clickstream` | `spark/clickstream.py` | drains the Redpanda topic `clickstream` into `bronze.clickstream` (Structured Streaming, `availableNow`); pool `iceberg_writes` |
 | `silver/orders`, `gold/daily_revenue`, `gold/orders_by_status` | `transform/` (`dbt build`) | dbt tests appear as asset checks |
 
 ## Run
@@ -25,6 +26,9 @@ The job `orders_pipeline` does not include the shop assets; launch `shop_pipelin
 the op `shop` (default 0): the simulated day the shop API serves. Each run asks only for records changed since the last one
 (dlt keeps the cursor in the landing bucket, so a new container carries on); running the same day again adds no rows.
 A 429 from the API is retried.
+
+The job `clickstream_pipeline` runs only `bronze_clickstream`; produce events first (`ingestion/README.md`). Neither
+`orders_pipeline` nor `shop_pipeline` includes it.
 
 The scale knob is run config of `generated_orders` (default 10000, at most 1000000), for example in the UI launchpad:
 

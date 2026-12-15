@@ -32,3 +32,22 @@ The write replaces the partitions of the files it reads, so running it again doe
 and manifests only grow. If a file disappears from the manifest while bronze still holds its rows, the load fails
 (`bronze holds N file(s) missing from the landing manifest`) and writes nothing; restore the manifest, or reset
 (`ingestion/README.md`) and load again.
+
+## Clickstream sink
+`clickstream.py` drains the Redpanda topic `clickstream` into Iceberg `bronze.clickstream` with Spark Structured Streaming
+over Spark Connect (`python -m spark.clickstream`, or the Dagster asset `bronze_clickstream`). It uses
+`trigger(availableNow=True)`: one run reads from the checkpoint (`s3a://warehouse/_checkpoints/bronze.clickstream`) to the
+current end of the topic, in batches of `CLICKSTREAM_MAX_OFFSETS` (default 20,000), and ends. The first run reads from
+`earliest`, `failOnDataLoss` is true.
+
+| Column | Type | Content |
+|---|---|---|
+| `value` | string | the raw JSON event |
+| `kafka_partition`, `kafka_offset` | int, bigint | where the event sat in the topic |
+| `kafka_timestamp` | timestamp | broker time of the record |
+| `_ingested_at` | timestamp | when the batch ran |
+
+Delivery is at-least-once: a kill between the Iceberg commit and the checkpoint replays that batch, so bronze may hold
+duplicates and silver deduplicates by `event_id`. Never name a column `_partition` (an Iceberg metadata column).
+The asset declares the Dagster pool `iceberg_writes` (limit 1 in `dagster.yaml`), shared with table maintenance (#122).
+To start over, drop the table, delete the checkpoint prefix and delete the topic together (`make reset CONFIRM=yes` does all three).

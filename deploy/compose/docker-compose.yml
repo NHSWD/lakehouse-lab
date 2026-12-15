@@ -220,6 +220,8 @@ services:
       SPARK_REMOTE: ${SPARK_REMOTE:?add to .env, see .env.example}
       TRINO_HOST: ${TRINO_HOST:?add to .env, see .env.example}
       TRINO_PORT: ${TRINO_PORT:?add to .env, see .env.example}
+      S3_BUCKET_WAREHOUSE: ${S3_BUCKET_WAREHOUSE:?add to .env, see .env.example}
+      KAFKA_BROKERS: redpanda:9092
       SHOP_API_URL: ${SHOP_API_URL:?add to .env, see .env.example}
       RUNTIME__DLTHUB_TELEMETRY: ${RUNTIME__DLTHUB_TELEMETRY:?add to .env, see .env.example}
     volumes:
@@ -234,6 +236,8 @@ services:
       trino:
         condition: service_healthy
       shop-api:
+        condition: service_healthy
+      redpanda:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "dagster api grpc-health-check -p 4000 && dagster-daemon liveness-check"]
@@ -306,6 +310,31 @@ services:
       timeout: 5s
       retries: 30
       start_period: 10s
+
+  # clickstream producer (ADR-0005 s4): one-shot, never started by `make up` (scale 0, which the budget guard counts as 0;
+  # ADR-0005 s8 reserves its 64 MiB by hand). Run it with
+  #   docker compose run --rm --no-deps clickstream-producer [--events N]
+  clickstream-producer:
+    image: lakehouse/dagster:1.13.33
+    pull_policy: never # built by dagster-daemon above
+    profiles: [etl]
+    scale: 0
+    mem_limit: 64m
+    init: true
+    restart: "no"
+    entrypoint: ["python", "-m", "ingestion.clickstream"]
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+      CLICKSTREAM_EVENTS: ${CLICKSTREAM_EVENTS:-100000}
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    healthcheck:
+      # a one-shot job has no service to probe; the check only keeps the "every etl service has one" rule uniform
+      test: ["CMD", "python", "-c", "import confluent_kafka"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   # notebooks (ADR-0005 s7): token login, localhost only; holds the pipeline principal and the static S3 key
   jupyterlab:

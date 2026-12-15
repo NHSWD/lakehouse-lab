@@ -42,6 +42,7 @@ want = {
     "dlt_shop_products": [],
     "bronze_customers": ["dlt_shop_customers"],
     "bronze_products": ["dlt_shop_products"],
+    "bronze_clickstream": [],
     "silver/orders": ["bronze_orders"],
     "gold/daily_revenue": ["silver/orders"],
     "gold/orders_by_status": ["silver/orders"],
