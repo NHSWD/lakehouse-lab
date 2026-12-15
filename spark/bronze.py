@@ -1,11 +1,15 @@
-"""Spark Connect job: landing CSV files -> Iceberg `<catalog>.bronze.orders` (ADR-0003 s5).
+"""Spark Connect job: landing CSV files -> Iceberg `<catalog>.bronze.<source>` (ADR-0003 s5, ADR-0005).
 
-Reads only the files listed in the landing manifest (older runs can leave stale files under `orders/`), keeps every
-source column as a raw string and adds `_source_file` and `_ingested_at`. The table is partitioned by `_source_file`,
-and the write replaces exactly the partitions of the files read, in one Iceberg commit: new files are appended and
-re-running the job never duplicates rows. Rows from files that are no longer in the manifest stay.
+One loader, parameterized by a batch source (`SOURCES`: orders, order_items). It reads only the files listed in the
+source's landing manifest, keeps every source column as a raw string and adds `_source_file` and `_ingested_at`. The
+table is partitioned by `_source_file`; the write replaces exactly the partitions of the files read, in one Iceberg
+commit, so new files are appended and re-running never duplicates rows.
 
-The Dagster asset `bronze_orders` calls `run()`; `python -m spark.bronze_orders` runs it by hand (see README.md).
+Landing is immutable, so the manifest only grows. The load fails loudly, before writing, when bronze holds a
+`_source_file` that the manifest does not list (a truncated or replaced manifest), and after writing when bronze rows
+differ from the landed rows per file.
+
+The Dagster assets `bronze_<source>` call `run()`; `python -m spark.bronze <source>` runs it by hand (see README.md).
 This file imports only the standard library at module level, plus `boto3` and `pyspark-client` when it runs.
 Environment (all required): SPARK_REMOTE, POLARIS_CATALOG, S3_BUCKET_LANDING, S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY,
 S3_SECRET_KEY.
@@ -15,11 +19,23 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from collections.abc import Mapping
+from typing import NamedTuple
+
+
+class Source(NamedTuple):
+    columns: tuple[str, ...]
+    manifest_key: str
+
 
 # the landing contract of ingestion/orders.py (a unit test keeps the two equal)
-COLUMNS = ("order_id", "customer_id", "order_ts", "status", "amount")
-MANIFEST_KEY = "_manifests/orders/manifest.json"
+SOURCES = {
+    "orders": Source(("order_id", "customer_id", "order_ts", "status", "amount"), "_manifests/orders/manifest.json"),
+    "order_items": Source(
+        ("order_item_id", "order_id", "product_id", "quantity", "unit_price"), "_manifests/order_items/manifest.json"
+    ),
+}
 REQUIRED_ENV = (
     "SPARK_REMOTE",
     "POLARIS_CATALOG",
@@ -58,7 +74,7 @@ def check_counts(expected: dict[str, int], actual: dict[str, int], stage: str) -
         )
 
 
-def read_manifest(cfg: dict[str, str]) -> dict:
+def read_manifest(cfg: dict[str, str], source: Source) -> dict:
     import boto3
     from botocore.config import Config
 
@@ -70,20 +86,31 @@ def read_manifest(cfg: dict[str, str]) -> dict:
         aws_secret_access_key=cfg["S3_SECRET_KEY"],
         config=Config(s3={"addressing_style": "path"}),
     )
-    return json.loads(s3.get_object(Bucket=cfg["S3_BUCKET_LANDING"], Key=MANIFEST_KEY)["Body"].read())
+    return json.loads(s3.get_object(Bucket=cfg["S3_BUCKET_LANDING"], Key=source.manifest_key)["Body"].read())
 
 
-def load(spark, table: str, expected: dict[str, int]) -> int:
+def check_manifest_covers(held: set[str], expected: dict[str, int]) -> None:
+    """Fail when bronze holds a file the manifest no longer lists."""
+    stale = sorted(held - expected.keys())
+    if stale:
+        raise ValueError(
+            f"bronze holds {len(stale)} file(s) missing from the landing manifest, first {stale[0]}: "
+            "landing is immutable, so the manifest is truncated or was replaced; restore it, or run "
+            "`make reset CONFIRM=yes` and load again"
+        )
+
+
+def load(spark, table: str, source: Source, expected: dict[str, int]) -> int:
     """Append the listed files to `table` (replacing earlier loads of them); returns the total rows."""
     from pyspark.sql import functions as F
 
     def per_file(df) -> dict[str, int]:
         return {r["_source_file"]: r["count"] for r in df.groupBy("_source_file").count().collect()}
 
-    source = (
+    source_df = (
         spark.read.csv(
             list(expected),
-            schema=", ".join(f"{c} STRING" for c in COLUMNS),
+            schema=", ".join(f"{c} STRING" for c in source.columns),
             header=True,
             enforceSchema=False,  # fail on a header that does not match the column order
             mode="FAILFAST",
@@ -91,38 +118,45 @@ def load(spark, table: str, expected: dict[str, int]) -> int:
         .withColumn("_source_file", F.input_file_name())
         .withColumn("_ingested_at", F.current_timestamp())
     )
-    check_counts(expected, per_file(source), "landing read")
+    check_counts(expected, per_file(source_df), "landing read")
 
-    columns = ", ".join(f"{c} STRING" for c in (*COLUMNS, "_source_file"))
+    columns = ", ".join(f"{c} STRING" for c in (*source.columns, "_source_file"))
     spark.sql(
         f"CREATE TABLE IF NOT EXISTS {table} ({columns}, _ingested_at TIMESTAMP) "
         "USING iceberg PARTITIONED BY (_source_file)"
     )
-    source.writeTo(table).overwritePartitions()
+    held = {r["_source_file"] for r in spark.table(table).select("_source_file").distinct().collect()}
+    check_manifest_covers(held, expected)
+    source_df.writeTo(table).overwritePartitions()
 
     bronze = spark.table(table)
-    check_counts(expected, per_file(bronze.where(F.col("_source_file").isin(list(expected)))), "bronze")
+    check_counts(expected, per_file(bronze), "bronze")  # whole table: every row comes from a listed file
     return bronze.count()
 
 
-def run(env: Mapping[str, str]) -> dict:
-    """Load the files of the landing manifest into bronze; used by main() and the Dagster asset."""
+def run(env: Mapping[str, str], name: str) -> dict:
+    """Load the files of the landing manifest of source `name` into bronze; used by main() and the Dagster assets."""
+    if name not in SOURCES:
+        raise SystemExit(f"unknown source {name!r}; one of {', '.join(SOURCES)}")
+    source = SOURCES[name]
     cfg = settings(env)
-    expected = expected_rows(read_manifest(cfg), cfg["S3_BUCKET_LANDING"])
-    table = f"{cfg['POLARIS_CATALOG']}.bronze.orders"
+    expected = expected_rows(read_manifest(cfg, source), cfg["S3_BUCKET_LANDING"])
+    table = f"{cfg['POLARIS_CATALOG']}.bronze.{name}"
 
     from pyspark.sql import SparkSession
 
     spark = SparkSession.builder.getOrCreate()  # SPARK_REMOTE
     try:
-        total = load(spark, table, expected)
+        total = load(spark, table, source, expected)
     finally:
         spark.stop()  # releases the server-side Spark Connect session
     return {"table": table, "files": len(expected), "landing_rows": sum(expected.values()), "table_rows": total}
 
 
 def main() -> None:
-    print(" ".join(f"{k}={v}" for k, v in run(os.environ).items()))
+    if len(sys.argv) != 2:
+        raise SystemExit(f"usage: python -m spark.bronze <{'|'.join(SOURCES)}>")
+    print(" ".join(f"{k}={v}" for k, v in run(os.environ, sys.argv[1]).items()))
 
 
 if __name__ == "__main__":

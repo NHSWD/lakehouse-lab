@@ -13,7 +13,7 @@ from dagster_dbt import DagsterDbtTranslator, DbtCliResource, DbtProject, dbt_as
 
 from ingestion import landing
 from ingestion import orders as gen
-from spark import bronze_orders as bronze_job
+from spark import bronze as bronze_job
 
 TRANSFORM_DIR = Path(__file__).resolve().parents[1] / "transform"
 dbt_project = DbtProject(project_dir=TRANSFORM_DIR, profiles_dir=TRANSFORM_DIR)
@@ -69,7 +69,13 @@ def landing_files() -> dg.MaterializeResult:
 @dg.asset(deps=[landing_files], group_name="bronze", kinds={"spark", "iceberg"})
 def bronze_orders() -> dg.MaterializeResult:
     """Iceberg bronze.orders, loaded by the Spark job through Spark Connect."""
-    return dg.MaterializeResult(metadata=bronze_job.run(os.environ))
+    return dg.MaterializeResult(metadata=bronze_job.run(os.environ, "orders"))
+
+
+@dg.asset(deps=[landing_files], group_name="bronze", kinds={"spark", "iceberg"})
+def bronze_order_items() -> dg.MaterializeResult:
+    """Iceberg bronze.order_items, loaded by the same Spark job."""
+    return dg.MaterializeResult(metadata=bronze_job.run(os.environ, "order_items"))
 
 
 class Translator(DagsterDbtTranslator):
@@ -91,7 +97,7 @@ def dbt_models(context: dg.AssetExecutionContext, dbt: DbtCliResource):
     yield from dbt.cli(["build"], context=context).stream()
 
 
-assets = [generated_orders, landing_files, bronze_orders, dbt_models]
+assets = [generated_orders, landing_files, bronze_orders, bronze_order_items, dbt_models]
 
 defs = dg.Definitions(
     assets=assets,

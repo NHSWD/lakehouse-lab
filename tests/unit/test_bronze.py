@@ -6,20 +6,34 @@ from pathlib import Path
 import pytest
 
 from ingestion import landing, orders
-from spark import bronze_orders as job
+from spark import bronze as job
 
 ROOT = Path(__file__).resolve().parents[2]
 ENV = dict.fromkeys(job.REQUIRED_ENV, "x")
 
 
 def test_landing_contract_matches_the_generator():
-    assert job.COLUMNS == orders.COLUMNS
-    assert job.MANIFEST_KEY == orders.MANIFEST_KEY
+    assert set(job.SOURCES) == set(orders.ENTITY_COLUMNS)
+    for name, source in job.SOURCES.items():
+        assert source.columns == orders.ENTITY_COLUMNS[name]
+        assert source.manifest_key == landing.manifest_key(name)
+
+
+def test_bronze_file_missing_from_the_manifest_fails_loudly():
+    expected = {"s3a://b/orders/a.csv": 1}
+    job.check_manifest_covers({"s3a://b/orders/a.csv"}, expected)
+    with pytest.raises(ValueError, match="missing from the landing manifest, first s3a://b/orders/z.csv"):
+        job.check_manifest_covers({"s3a://b/orders/a.csv", "s3a://b/orders/z.csv"}, expected)
+
+
+def test_unknown_source_is_rejected():
+    with pytest.raises(SystemExit, match="unknown source"):
+        job.run(ENV, "nope")
 
 
 def test_expected_rows_from_a_real_manifest_adds_up(tmp_path):
     man = orders.write_orders(orders.Config(orders=300, days=3), landing.LocalSink(tmp_path))["orders"]
-    manifest = json.loads((tmp_path / orders.MANIFEST_KEY).read_text())
+    manifest = json.loads((tmp_path / job.SOURCES["orders"].manifest_key).read_text())
     expected = job.expected_rows(manifest, "some-bucket")
     assert set(expected) == {f"s3a://some-bucket/{f['key']}" for f in man["files"]}
     assert sum(expected.values()) == man["rows_written"]
