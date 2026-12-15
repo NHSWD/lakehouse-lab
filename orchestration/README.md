@@ -6,7 +6,8 @@ Dagster code location with the M1 asset graph (ADR-0003 s6). Materialization is 
 |---|---|---|
 | `generated_orders` | `ingestion/` | adds the synthetic orders and order items to the immutable landing bucket (`ingestion/README.md`) |
 | `landing_files` | `ingestion/` | checks the landed files against the manifests |
-| `bronze_orders` | `spark/bronze_orders.py` | loads them into Iceberg `bronze.orders` through Spark Connect |
+| `bronze_orders` | `spark/bronze.py` | loads them into Iceberg `bronze.orders` through Spark Connect |
+| `bronze_order_items` | `spark/bronze.py` | the same loader, into `bronze.order_items` |
 | `silver/orders`, `gold/daily_revenue`, `gold/orders_by_status` | `transform/` (`dbt build`) | dbt tests appear as asset checks |
 
 ## Run

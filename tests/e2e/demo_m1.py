@@ -33,6 +33,7 @@ GRAPH = {
     "generated_orders": [],
     "landing_files": ["generated_orders"],
     "bronze_orders": ["landing_files"],
+    "bronze_order_items": ["landing_files"],
     "silver/orders": ["bronze_orders"],
     "gold/daily_revenue": ["silver/orders"],
     "gold/orders_by_status": ["silver/orders"],

@@ -1,11 +1,12 @@
 # `spark/`
 
-`bronze_orders.py` loads the landing orders files named in the landing manifest into Iceberg `bronze.orders`
-(catalog `POLARIS_CATALOG`). It is a Spark Connect client: the driver and all Iceberg work run in the `spark` container.
+`bronze.py` is one loader for every batch source (`orders`, `order_items`): it loads the landing files named in the
+source's manifest into Iceberg `bronze.<source>` (catalog `POLARIS_CATALOG`). A source is its columns plus its manifest key
+(`SOURCES`). It is a Spark Connect client: the driver and all Iceberg work run in the `spark` container.
 
 | Column | Type | Content |
 |---|---|---|
-| `order_id`, `customer_id`, `order_ts`, `status`, `amount` | string | raw source values; an empty CSV field is null |
+| the source columns (orders: `order_id`, `customer_id`, `order_ts`, `status`, `amount`) | string | raw source values; an empty CSV field is null |
 | `_source_file` | string | `s3a://` URI of the landing file (partition column) |
 | `_ingested_at` | timestamp | when the load ran |
 
@@ -20,12 +21,14 @@ The Dagster asset `bronze_orders` runs this job (`orchestration/README.md`). To 
 (set -a; . ./.env; set +a; S3_ENDPOINT=http://127.0.0.1:8333 uv run python -m ingestion)
 # 2. load them into bronze, in the code-location container (Spark Connect client and environment)
 COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.yml --profile core --profile etl \
-  exec -T -w /opt/dagster/code dagster-daemon python -m spark.bronze_orders
+  exec -T -w /opt/dagster/code dagster-daemon python -m spark.bronze orders
 ```
 
-The job fails if a file's row count differs from the manifest, before writing (landing) and after (bronze).
+The job fails if a file's row count differs from the manifest, before writing (landing) and after (bronze), and before
+writing if bronze holds a `_source_file` the manifest no longer lists. Bronze rows therefore always equal landed rows.
 
 ## Re-runs
-The write replaces the partitions of the files it reads, so running it again does not duplicate rows. A landing file that
-is no longer in the manifest keeps its rows in bronze; `table_rows` then exceeds `landing_rows`. The generator never
-removes a file (`ingestion/README.md`, which also has the reset path).
+The write replaces the partitions of the files it reads, so running it again does not duplicate rows. Landing is immutable
+and manifests only grow. If a file disappears from the manifest while bronze still holds its rows, the load fails
+(`bronze holds N file(s) missing from the landing manifest`) and writes nothing; restore the manifest, or reset
+(`ingestion/README.md`) and load again.

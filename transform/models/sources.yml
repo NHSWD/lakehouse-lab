@@ -6,4 +6,4 @@ sources:
     schema: bronze
     tables:
       - name: orders
-        description: Raw landing rows as strings, loaded by spark/bronze_orders.py. Keeps duplicates and invalid rows.
+        description: Raw landing rows as strings, loaded by spark/bronze.py. Keeps duplicates and invalid rows.

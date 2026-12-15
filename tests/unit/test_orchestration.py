@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from ingestion import landing
-from spark import bronze_orders
+from spark import bronze
 
 ROOT = Path(__file__).resolve().parents[2]
 DAGSTER = ROOT / "deploy" / "compose" / "dagster"
@@ -14,7 +14,7 @@ COMPOSE = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
 
 def test_the_container_gets_every_variable_the_assets_read():
     service = COMPOSE.split("\n  dagster-daemon:\n", 1)[1].split("\n  dagster-webserver:\n", 1)[0]
-    for name in {*landing.S3_ENV, *bronze_orders.REQUIRED_ENV}:
+    for name in {*landing.S3_ENV, *bronze.REQUIRED_ENV}:
         assert f"      {name}: " in service, name
 
 
