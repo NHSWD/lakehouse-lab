@@ -46,3 +46,29 @@ BUILD_CONTEXT_RULES = [
 def test_the_build_context_admits_only_the_expected_files():
     lines = (DAGSTER / "Dockerfile.dockerignore").read_text().splitlines()
     assert [r for r in lines if r and not r.startswith("#")] == BUILD_CONTEXT_RULES
+
+
+def test_the_daemon_waits_for_the_shop_api_and_knows_where_it_is():
+    service = COMPOSE.split("\n  dagster-daemon:\n", 1)[1].split("\n  dagster-webserver:\n", 1)[0]
+    assert "      SHOP_API_URL: ${SHOP_API_URL:?" in service
+    assert "      RUNTIME__DLTHUB_TELEMETRY: ${RUNTIME__DLTHUB_TELEMETRY:?" in service
+    assert re.search(r"      shop-api:\n        condition: service_healthy", service)
+
+
+def test_the_image_locks_dlt_and_the_dagster_integration():
+    lock = (DAGSTER / "requirements.in").read_text()
+    assert "dlt[filesystem,parquet]==1.33.0" in lock and "dagster-dlt==0.29.33" in lock
+    hashes = (DAGSTER / "requirements.txt").read_text()
+    for pin in ("dlt==1.33.0", "dagster-dlt==0.29.33", "s3fs=="):
+        assert pin in hashes, pin
+
+
+def test_the_asset_graph_has_the_dlt_assets_ahead_of_bronze():
+    src = (ROOT / "orchestration" / "definitions.py").read_text()
+    for want in (
+        'dg.AssetKey("dlt_shop_customers")',
+        'dg.AssetKey("dlt_shop_products")',
+        "def bronze_customers",
+        "def bronze_products",
+    ):
+        assert want in src, want

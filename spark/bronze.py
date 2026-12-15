@@ -1,9 +1,10 @@
-"""Spark Connect job: landing CSV files -> Iceberg `<catalog>.bronze.<source>` (ADR-0003 s5, ADR-0005).
+"""Spark Connect job: landing files (CSV or Parquet) -> Iceberg `<catalog>.bronze.<source>` (ADR-0003 s5, ADR-0005).
 
-One loader, parameterized by a batch source (`SOURCES`: orders, order_items). It reads only the files listed in the
-source's landing manifest, keeps every source column as a raw string and adds `_source_file` and `_ingested_at`. The
-table is partitioned by `_source_file`; the write replaces exactly the partitions of the files read, in one Iceberg
-commit, so new files are appended and re-running never duplicates rows.
+One loader, parameterized by a batch source (`SOURCES`: orders and order_items from CSV, customers and products from
+dlt Parquet files). It reads only the files listed in the source's landing manifest, keeps every source column as a raw
+string (Parquet values are cast to string, timestamps in UTC; dlt's `_dlt_*` columns are dropped) and adds
+`_source_file` and `_ingested_at`. The table is partitioned by `_source_file`; the write replaces exactly the
+partitions of the files read, in one Iceberg commit, so new files are appended and re-running never duplicates rows.
 
 Landing is immutable, so the manifest only grows. The load fails loudly, before writing, when bronze holds a
 `_source_file` that the manifest does not list (a truncated or replaced manifest), and after writing when bronze rows
@@ -27,13 +28,22 @@ from typing import NamedTuple
 class Source(NamedTuple):
     columns: tuple[str, ...]
     manifest_key: str
+    fmt: str = "csv"  # csv or parquet
 
 
-# the landing contract of ingestion/orders.py (a unit test keeps the two equal)
+# the landing contract of ingestion/orders.py and ingestion/shop.py (unit tests keep them equal)
 SOURCES = {
     "orders": Source(("order_id", "customer_id", "order_ts", "status", "amount"), "_manifests/orders/manifest.json"),
     "order_items": Source(
         ("order_item_id", "order_id", "product_id", "quantity", "unit_price"), "_manifests/order_items/manifest.json"
+    ),
+    "customers": Source(
+        ("customer_id", "name", "email", "phone", "address", "updated_at"),
+        "_manifests/customers/manifest.json",
+        "parquet",
+    ),
+    "products": Source(
+        ("product_id", "name", "category", "price", "updated_at"), "_manifests/products/manifest.json", "parquet"
     ),
 }
 REQUIRED_ENV = (
@@ -107,17 +117,18 @@ def load(spark, table: str, source: Source, expected: dict[str, int]) -> int:
     def per_file(df) -> dict[str, int]:
         return {r["_source_file"]: r["count"] for r in df.groupBy("_source_file").count().collect()}
 
-    source_df = (
-        spark.read.csv(
+    if source.fmt == "parquet":
+        spark.conf.set("spark.sql.session.timeZone", "UTC")  # timestamps become strings in UTC
+        raw = spark.read.parquet(*expected).select(*(F.col(c).cast("string").alias(c) for c in source.columns))
+    else:
+        raw = spark.read.csv(
             list(expected),
             schema=", ".join(f"{c} STRING" for c in source.columns),
             header=True,
             enforceSchema=False,  # fail on a header that does not match the column order
             mode="FAILFAST",
         )
-        .withColumn("_source_file", F.input_file_name())
-        .withColumn("_ingested_at", F.current_timestamp())
-    )
+    source_df = raw.withColumn("_source_file", F.input_file_name()).withColumn("_ingested_at", F.current_timestamp())
     check_counts(expected, per_file(source_df), "landing read")
 
     columns = ", ".join(f"{c} STRING" for c in (*source.columns, "_source_file"))

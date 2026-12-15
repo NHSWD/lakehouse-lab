@@ -7,6 +7,7 @@ One seed feeds every source (ADR-0005).
 | `orders.py` | `orders` and `order_items` batch files (CSV) with injected duplicates and invalid rows |
 | `shop.py` | `customers` and `products`, their simulated-day changes and invalid records |
 | `shop_api.py` | mock REST API over `shop.py`: `python -m ingestion.shop_api` |
+| `shop_dlt.py` | dlt pipeline: shop API -> Parquet in landing (`shop/<entity>/dt=`), incremental on `updated_at`, plus the manifests of `customers` and `products` |
 | `landing.py` | the immutable landing bucket: sinks, cumulative manifests, verification |
 
 Defaults: 10,000 history orders (about 30,000 items) over 30 days from 2026-01-01, 2,000 customers, 500 products. The

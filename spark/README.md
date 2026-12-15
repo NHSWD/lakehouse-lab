@@ -1,12 +1,12 @@
 # `spark/`
 
-`bronze.py` is one loader for every batch source (`orders`, `order_items`): it loads the landing files named in the
+`bronze.py` is one loader for every batch source (`orders`, `order_items` from CSV; `customers`, `products` from the dlt Parquet files): it loads the landing files named in the
 source's manifest into Iceberg `bronze.<source>` (catalog `POLARIS_CATALOG`). A source is its columns plus its manifest key
 (`SOURCES`). It is a Spark Connect client: the driver and all Iceberg work run in the `spark` container.
 
 | Column | Type | Content |
 |---|---|---|
-| the source columns (orders: `order_id`, `customer_id`, `order_ts`, `status`, `amount`) | string | raw source values; an empty CSV field is null |
+| the source columns (orders: `order_id`, `customer_id`, `order_ts`, `status`, `amount`) | string | raw source values; an empty CSV field is null; Parquet values are cast to string, timestamps in UTC; dlt's `_dlt_*` columns are dropped |
 | `_source_file` | string | `s3a://` URI of the landing file (partition column) |
 | `_ingested_at` | timestamp | when the load ran |
 
