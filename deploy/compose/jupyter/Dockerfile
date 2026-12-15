@@ -15,6 +15,8 @@ RUN jupyter labextension disable "@jupyterlab/apputils-extension:announcements"
 USER jupyter
 RUN mkdir /home/jupyter/work
 WORKDIR /home/jupyter/work
+# sample notebooks (ADR-0005 s7): copies, so edits stay in the container and the repo is untouched
+COPY --chown=jupyter:jupyter notebooks/ /home/jupyter/work/
 # installed as the runtime user, else DuckDB does not find them; nothing is downloaded at run time
 RUN python -c "import duckdb; c = duckdb.connect(); c.execute('INSTALL httpfs'); c.execute('INSTALL iceberg'); c.execute('INSTALL avro')"
 

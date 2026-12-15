@@ -1,0 +1,27 @@
+# SCD2: a new version whenever silver.customers shows a later updated_at. dbt_valid_from/dbt_valid_to are the validity window
+# (dbt_valid_to is null for the current version) and dbt_scd_id is the surrogate key the facts point at. The snapshot has to
+# run after each load: a version that never appears in silver between two runs is not recorded.
+snapshots:
+  - name: dim_customer
+    relation: ref('customers')
+    description: Customer versions (SCD2). PII columns are tagged for M3 masking.
+    config:
+      schema: gold
+      unique_key: customer_id
+      strategy: timestamp
+      updated_at: updated_at
+    columns:
+      - name: dbt_scd_id
+        data_tests: [unique, not_null]
+      - name: customer_id
+        data_tests: [not_null]
+      - name: name
+        meta: {pii: true}
+      - name: email
+        meta: {pii: true}
+      - name: phone
+        meta: {pii: true}
+      - name: address
+        meta: {pii: true}
+      - name: dbt_valid_from
+        data_tests: [not_null]

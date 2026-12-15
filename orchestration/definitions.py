@@ -155,13 +155,22 @@ def bronze_clickstream() -> dg.MaterializeResult:
     return dg.MaterializeResult(metadata=clickstream_job.run(os.environ))
 
 
+BRONZE_ASSETS = {
+    "orders": bronze_orders,
+    "order_items": bronze_order_items,
+    "customers": bronze_customers,
+    "products": bronze_products,
+    "clickstream": bronze_clickstream,
+}
+
+
 class Translator(DagsterDbtTranslator):
-    """Maps the dbt source bronze.orders onto the Spark asset, so lineage runs end to end."""
+    """Maps the dbt sources bronze.<table> onto the Spark assets, so lineage runs end to end."""
 
     def get_asset_key(self, dbt_resource_props):
         props = dbt_resource_props
-        if props["resource_type"] == "source" and (props["source_name"], props["name"]) == ("bronze", "orders"):
-            return bronze_orders.key
+        if props["resource_type"] == "source" and props["source_name"] == "bronze" and props["name"] in BRONZE_ASSETS:
+            return BRONZE_ASSETS[props["name"]].key
         return super().get_asset_key(props)
 
     def get_group_name(self, dbt_resource_props):

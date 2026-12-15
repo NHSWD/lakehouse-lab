@@ -23,6 +23,66 @@ models:
       - name: amount
         data_tests: [not_null]
 
+  - name: order_items
+    description: Valid, deduplicated order items (one row per order_item_id).
+    columns:
+      - name: order_item_id
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_tests: [not_null]
+      - name: product_id
+        data_tests: [not_null]
+      - name: quantity
+        data_tests: [not_null]
+      - name: unit_price
+        data_tests: [not_null]
+
+  - name: customers
+    description: The latest version of every valid customer (one row per customer_id).
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+      - name: name
+        meta: {pii: true}
+        data_tests: [not_null]
+      - name: email
+        meta: {pii: true}
+        data_tests: [not_null]
+      - name: phone
+        meta: {pii: true}
+      - name: address
+        meta: {pii: true}
+      - name: updated_at
+        data_tests: [not_null]
+
+  - name: products
+    description: The latest version of every valid product (one row per product_id).
+    columns:
+      - name: product_id
+        data_tests: [unique, not_null]
+      - name: name
+        data_tests: [not_null]
+      - name: price
+        data_tests: [not_null]
+      - name: updated_at
+        data_tests: [not_null]
+
+  - name: clickstream
+    description: Valid, deduplicated click events (one row per event_id).
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: session_id
+        data_tests: [not_null]
+      - name: event_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [page_view, add_to_cart, purchase]
+      - name: event_ts
+        data_tests: [not_null]
+
 unit_tests:
   - name: orders_order_ts_must_match_the_contract_format
     description: Only YYYY-MM-DDTHH:MM:SSZ is accepted; every other shape or impossible value is an invalid row.

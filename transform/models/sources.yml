@@ -7,3 +7,11 @@ sources:
     tables:
       - name: orders
         description: Raw landing rows as strings, loaded by spark/bronze.py. Keeps duplicates and invalid rows.
+      - name: order_items
+        description: Raw order item rows as strings. Keeps duplicates and invalid rows.
+      - name: customers
+        description: Every version of every customer the shop API served (dlt, append), as strings, with invalid records.
+      - name: products
+        description: Every version of every product the shop API served (dlt, append), as strings, with invalid records.
+      - name: clickstream
+        description: Raw JSON events from Redpanda (value) with their Kafka position; at-least-once, so it may hold duplicates.

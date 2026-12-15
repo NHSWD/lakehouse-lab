@@ -11,7 +11,7 @@ Dagster code location with the asset graph (ADR-0003 s6, ADR-0005). Materializat
 | `dlt_shop_customers`, `dlt_shop_products` | `ingestion/shop_dlt.py` (`dagster-dlt`) | pulls the shop API incrementally into landing as Parquet, `shop/<entity>/dt=YYYY-MM-DD/`, and builds their manifests |
 | `bronze_customers`, `bronze_products` | `spark/bronze.py` | the same loader, from the Parquet files, into `bronze.customers` and `bronze.products` |
 | `bronze_clickstream` | `spark/clickstream.py` | drains the Redpanda topic `clickstream` into `bronze.clickstream` (Structured Streaming, `availableNow`); pool `iceberg_writes` |
-| `silver/orders`, `gold/daily_revenue`, `gold/orders_by_status` | `transform/` (`dbt build`) | dbt tests appear as asset checks |
+| `silver/*` (5), `gold/*` (the M1 tables, the `dim_`/`fct_` star schema) | `transform/` (`dbt build`, including the `dim_customer` snapshot) | one dbt run for all models; every dbt source `bronze.<t>` maps to its `bronze_<t>` asset; dbt tests appear as asset checks |
 
 ## Run
 `make up PROFILES=etl`, open the Dagster UI at http://127.0.0.1:3010 and choose **Materialize all** (or launch the job
