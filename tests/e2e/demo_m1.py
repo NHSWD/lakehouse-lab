@@ -159,7 +159,7 @@ def dagster_checks(nodes: list[dict], run_id: str) -> list[Check]:
     absent = sorted(EXPECTED_TESTS - {c["name"] for c in tests})
     return [
         ("Dagster lineage generate -> bronze -> silver -> gold", graph == GRAPH, f"{len(graph)} assets"),
-        ("every asset materialized by this run", not missing, f"missing: {missing}" if missing else "6 of 6"),
+        ("every asset materialized by this run", not missing, f"missing: {missing}" if missing else f"{len(GRAPH)} of {len(GRAPH)}"),
         (
             "every expected dbt test is present",
             not absent,
