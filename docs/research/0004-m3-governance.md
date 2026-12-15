@@ -41,7 +41,7 @@ After a migrate run, boot, and the three ingestions below:
 
 Resident total about 2.1 GiB. Proposed limits: server 1536 MiB, OpenSearch 1280 MiB (peak sat at the 1 GiB limit; give heap
 room), database in the **core Postgres** (a new `openmetadata_db`; the migration job is a one-shot with the server's image,
-1 GiB, exits). That is about 2.8 GiB in steady state, 3.1 GiB with limits summed, leaving 0.9 GiB under the cap. The ingestion
+1 GiB, exits). The server and OpenSearch limits sum to 2.8 GiB, leaving 1.2 GiB under the 4 GiB cap (the database is in core Postgres, so it is not counted here; this is the one spare-room figure, see section 8). The ingestion
 CLI is **not** part of that: a one-off container (`openmetadata-ingestion[trino,dbt,dagster]==2.1.1.0`) peaked at 944 MiB and
 runs only when Dagster or `make` triggers it [I: run it inside the existing Dagster image or a 1 GiB one-shot]. Its pip install
 is large; pin and hash it. Startup to API ready took about 1.5 min [V]. [U] OpenSearch heap 256-384m (not tried), idle
@@ -82,8 +82,9 @@ Kafka cannot reach 4 GiB [I] and it would add a second broker next to Redpanda. 
   containers (a Compose alias plus an `/etc/hosts` line for `127.0.0.1`) [I]. Realm creation, four test users, a confidential client
   with password and client-credentials grants worked through the admin API [V]; realm-as-code is `--import-realm` [I, not tried].
 - **oauth2-proxy** `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` [V]: index digest
-  `sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048`, arm64 + amd64, 43 MB, static Go binary. Memory
-  not run [U]; upstream is a small Go proxy, **64 MiB limit** is a reasonable budget [I]. It needs `--provider=keycloak-oidc`,
+  `sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048`, arm64 + amd64, 43 MB, static Go binary. Measured
+  [V] with a dummy OIDC config under a 64 MiB limit: 9.5 MiB after 8 requests, no OOM kill, so the **64 MiB limit** holds (real
+  sessions and websocket proxying are untested [U]). It needs `--provider=keycloak-oidc`,
   a cookie secret and the same issuer; Dagster and Jupyter keep their direct ports (ADR-0002 s2).
 - Keycloak's own database does not use the OpenMetadata one; both live in the core Postgres (about +50 MiB) [I].
 - **Recommendation:** the above. Fallback: if Keycloak 1 GiB is too tight, `mem_limit` 768m with `--optimized` [U].
@@ -184,8 +185,8 @@ Trino 484 ships `http`, `kafka`, `mysql` and `openlineage` listeners (docs, `adm
 | OpenMetadata server | 1536 MiB | measured 1132 peak |
 | OpenSearch | 1280 MiB | measured 993 peak at a 1024 limit |
 | OpenMetadata migrate (one-shot) | 1024 MiB, exits | not separately measured [U] |
-| oauth2-proxy | 64 MiB | upstream, unmeasured |
-| Audit writer | 128 MiB | estimate |
+| oauth2-proxy | 64 MiB | measured 9.5 MiB idle-ish [V] |
+| Audit writer | 128 MiB | estimate [U]; the component does not exist yet, G3 measures it |
 | Sum (running) | about 3.9 GiB (1024+1536+1280+64+128 MiB) | before the one-shot |
 
 Metadata platform alone (server + OpenSearch) = 2.8 GiB of limits, under the 4 GiB cap with 1.2 GiB spare. The one-shot migrate
