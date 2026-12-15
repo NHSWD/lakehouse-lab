@@ -1,6 +1,6 @@
 # ADR-0002: RAM budget and Compose profile strategy
 
-- Status: accepted, amended 2026-12-14 (M2: `etl` 7 to 8 GiB)
+- Status: accepted, amended 2026-12-14 (M2: `etl` 7 to 8 GiB) and 2026-12-15 (M3: limits trimmed, `core` 5.5, `etl` 7)
 - Tag: **team** (ratifies the master-plan guard-rail; no scope change)
 - Date: 2026-12-11
 - Deciders: Staff Engineer
@@ -35,17 +35,17 @@ starts nothing. Budgets are `mem_limit` sums in GiB (estimates).
 
 | Profile | Contents | Budget |
 |---|---|---|
-| `core` | SeaweedFS (master, volume, filer, S3), Polaris, Postgres (shared: Polaris, Dagster, later pgvector), Trino | 6 |
-| `etl` | Spark, Dagster (webserver + daemon), dbt runner, JupyterLab, Redpanda (ADR-0005) | 8 |
-| `governance` | Keycloak, metadata platform (**cap 4**, see below) | 6 |
+| `core` | SeaweedFS (master, volume, filer, S3), Polaris, Postgres (shared: Polaris, Dagster, Keycloak, OpenMetadata, later pgvector), Trino | 5.5 |
+| `etl` | Spark, Dagster (webserver + daemon), dbt runner, JupyterLab, Redpanda (ADR-0005) | 7 |
+| `governance` | Keycloak, OpenMetadata + OpenSearch (**cap 4**, see below), SSO proxies, audit writer (ADR-0006) | 6 |
 | `bi` | Superset, semantic layer | 3 |
 | `ai` | chat UI, RAG service (pgvector lives in the core Postgres) | 2 |
 | `obs` | Prometheus, Grafana | 1.5 |
-| | Sum of all profiles | 26.5 (6.5 over budget, on purpose) |
+| | Sum of all profiles | 25 (5 over budget, on purpose) |
 
 The full stack is **not** meant to run at once. Allowed combinations are any set of profiles whose budgets sum to <= 20 that
-includes `core`. Examples: `core+etl` = 14 (the M1 and M2 demos), `core+etl+governance` = 20 (M3), `core+etl+bi+obs` = 18.5 (M4),
-`core+governance+bi+ai` = 17 (M5 persona demo). Each milestone demo declares its profile set.
+includes `core`. Examples: `core+etl` = 12.5 (the M1 and M2 demos), `core+etl+governance` = 18.5 (M3), `core+etl+bi+obs` = 17 (M4),
+`core+governance+bi+ai` = 16.5 (M5 persona demo). Each milestone demo declares its profile set.
 
 **Plan wording:** the master plan says M1 runs "Compose profile `core`" with Spark, Dagster and dbt. This ADR supersedes that
 wording: those three live in `etl`, so the M1 demo runs `core+etl`. The M1 scope itself is unchanged.
@@ -57,7 +57,8 @@ profile (shared needs go into `core`); every service that publishes a host port 
 - **Every container sets `mem_limit`**, and JVM services set `-Xmx` to at most 70% of it, so the budget is real and OOM kills hit the
   offender, not the VM.
 - **Metadata platform cap: 4 GiB** including its search/index backend. This is the budget input for the OpenMetadata vs DataHub
-  ADR; a candidate that cannot fit is rejected on RAM grounds.
+  ADR; a candidate that cannot fit is rejected on RAM grounds. The cap counts the long-running services (OpenMetadata server
+  and OpenSearch); one-shot jobs (migration, ingestion) exit and do not count against it, but the `make up` guard still sums them.
 - **Ollama runs natively on the host**, not in Docker (Docker on macOS has no Metal GPU access). It is paid from the 8 GiB host
   reserve, so local models are limited to small ones (embedding model plus a model of about 3 GiB or less). Anything larger
   requires stopping other profiles first and is out of scope for the default demos.
@@ -84,8 +85,8 @@ organised per profile.
 |---|---|
 | `core` | SeaweedFS master 9333, volume 9340, filer 8889, S3 8333; Polaris 8181 (+8182 mgmt); Trino 8090; Postgres 5432 |
 | `etl` | Dagster 3010; Spark UI 4040, master UI 8091, history 18080; JupyterLab 8888; Redpanda Kafka 19092, admin 9644, schema registry 8081, Console 8092 |
-| `governance` | Keycloak 8180; metadata platform per its ADR (OpenMetadata 8585/8586 or DataHub 9002/8093) |
-| `bi` | Superset 8088; semantic layer port chosen in its ADR, from the free range 8100-8179 (8180-8182 belong to Keycloak and Polaris) |
+| `governance` | Keycloak 8180; OpenMetadata 8585; SSO proxies 8150 (Dagster) and 8151 (JupyterLab) |
+| `bi` | Superset 8088; semantic layer port chosen in its ADR, from the free range 8100-8149 (8150-8159 are the SSO proxies, 8180-8182 belong to Keycloak and Polaris) |
 | `ai` | chat UI 8501 (Streamlit) or 8000 (Chainlit); Ollama 11434 (host-native) |
 | `obs` | Prometheus 9090, Grafana 3030 |
 
@@ -97,6 +98,21 @@ Upstream default ports in the research note were taken from memory; each is re-v
 **Amendment (2026-12-14, M2; plan decision #114, ADR-0005):** `etl` goes from 7 to 8 GiB. M1 limits sum to 5.5 and M2 adds
 Redpanda, JupyterLab, the shop API and the producer (about 1.7), which does not fit in 7. The tables above show the new figures.
 `core+etl+governance` now equals the 20 GiB limit; M3 must fit inside it or shrink limits using measured `docker stats`.
+
+**Amendment (2026-12-15, M3; ADR-0006 s8, plan decision 1 in #140):** limits are trimmed from the M2 `docker stats` peaks
+(runbook m2) so `core+etl+governance` has real slack. Rule: a trimmed limit stays at or above about 1.5x the observed peak, and
+a JVM limit never drops below its `-Xmx` / 0.7. Trino (2.1 of 2.5 GiB), Spark (2.6 of 3.0 GiB), the Dagster daemon and Polaris
+(`-Xmx700m`) are not touched.
+
+| Service | Peak MiB | Limit now | Limit after |
+|---|---|---|---|
+| dagster-webserver | 145 | 1024 | 512 |
+| jupyterlab | 235 | 768 | 512 |
+| seaweedfs | 463 | 1024 | 768 |
+
+`core` goes from 5.56 to 5.31 GiB of limits, `etl` from 7.19 to 6.44. The profile budgets become `core` 5.5 and `etl` 7 (the
+`etl` 8 of the M2 amendment is withdrawn), `governance` stays 6 and holds exactly the ADR-0006 s8 list. `core+etl+governance`
+is 18.5 of budget and 17.75 of limits, 2.25 GiB under the 20 GiB cap, which does not move. The three limits change in `docker-compose.yml` in the same PR as this amendment. If a measured peak after the trim exceeds 85% of its new limit, the limit goes back and this table is amended.
 
 ## Alternatives considered
 - **Sum observed usage instead of limits**: reflects reality, but is not reproducible and cannot run before the stack is up.

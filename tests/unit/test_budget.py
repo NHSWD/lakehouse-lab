@@ -31,7 +31,7 @@ def runner_for(config, rc=0, err="", calls=None):
 
 def test_budget_table_matches_adr_0002():
     assert TABLE.limit_gib == 20
-    assert TABLE.profiles == {"core": 6, "etl": 8, "governance": 6, "bi": 3, "ai": 2, "obs": 1.5}
+    assert TABLE.profiles == {"core": 5.5, "etl": 7, "governance": 6, "bi": 3, "ai": 2, "obs": 1.5}
     for name, profs in TABLE.combinations:
         assert "core" in profs
         assert sum(TABLE.profiles[p] for p in profs) <= TABLE.limit_gib, name
