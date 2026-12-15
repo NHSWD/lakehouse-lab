@@ -1,6 +1,6 @@
 """Asset graph: generated_orders -> landing_files -> bronze_orders/order_items -> silver and gold (dbt); the dlt shop
 assets -> bronze_customers/products, bronze_clickstream (ADR-0005). Schedules: `daily_batch` and `weekly_maintenance`
-(both start stopped); a freshness check on the streaming asset.
+(both start stopped); a 26 h freshness policy on the streaming asset.
 
 Runs in the Dagster code-location container. Everything environment-specific comes from the environment (.env through
 Compose). The dbt manifest must exist before this module is imported (entrypoint-code.sh runs `dbt parse`).
@@ -151,7 +151,13 @@ def bronze_products() -> dg.MaterializeResult:
     return dg.MaterializeResult(metadata=bronze_job.run(os.environ, "products"))
 
 
-@dg.asset(group_name="bronze", kinds={"kafka", "spark", "iceberg"}, pool=ICEBERG_WRITES_POOL)
+@dg.asset(
+    group_name="bronze",
+    kinds={"kafka", "spark", "iceberg"},
+    pool=ICEBERG_WRITES_POOL,
+    # the sink is expected to run with each daily batch; one missed day is tolerated
+    freshness_policy=dg.FreshnessPolicy.time_window(fail_window=timedelta(hours=26)),
+)
 def bronze_clickstream() -> dg.MaterializeResult:
     """Iceberg bronze.clickstream: drains the Redpanda topic `clickstream` (Structured Streaming, availableNow)."""
     return dg.MaterializeResult(metadata=clickstream_job.run(os.environ))
@@ -228,22 +234,11 @@ CLICKSTREAM_SELECTION = dg.AssetSelection.assets(bronze_clickstream)
 MAINTENANCE_SELECTION = dg.AssetSelection.assets(iceberg_maintenance)
 PIPELINE_SELECTION = dg.AssetSelection.all() - MAINTENANCE_SELECTION
 
-# the sink is expected to run with each daily batch; one missed day is tolerated
-clickstream_freshness = dg.build_last_update_freshness_checks(
-    assets=[bronze_clickstream], lower_bound_delta=timedelta(hours=26)
-)
-freshness_sensor = dg.build_sensor_for_freshness_checks(
-    freshness_checks=clickstream_freshness,
-    name="clickstream_freshness_sensor",
-    default_status=dg.DefaultSensorStatus.RUNNING,
-)
-
 daily_batch = dg.define_asset_job("daily_batch", selection=PIPELINE_SELECTION)
 maintenance = dg.define_asset_job("maintenance", selection=MAINTENANCE_SELECTION)
 
 defs = dg.Definitions(
     assets=assets,
-    asset_checks=clickstream_freshness,
     jobs=[
         dg.define_asset_job("orders_pipeline", selection=PIPELINE_SELECTION - SHOP_SELECTION - CLICKSTREAM_SELECTION),
         dg.define_asset_job("shop_pipeline", selection=SHOP_SELECTION),
@@ -263,7 +258,6 @@ defs = dg.Definitions(
             default_status=dg.DefaultScheduleStatus.STOPPED,
         ),
     ],
-    sensors=[freshness_sensor],
     resources={"dbt": DbtCliResource(project_dir=dbt_project), "dlt": DagsterDltResource()},
     # one process per run: the code container has 1.5 GiB and every extra step process costs an interpreter
     executor=dg.in_process_executor,
