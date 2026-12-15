@@ -1,4 +1,4 @@
-# Compose: `core` and `etl` profiles
+# Compose: `core`, `etl` and `governance` profiles
 
 Design: `docs/adr/0003-m1-slice-architecture.md` and `docs/adr/0005-m2-ingestion-architecture.md`; budgets: ADR-0002 and `deploy/budgets.toml`; host ports: `deploy/ports.toml`.
 The tables show the default host ports; each is a `PORT_<NAME>` variable in `.env` (see the root README to change one).
@@ -10,7 +10,7 @@ The tables show the default host ports; each is a `PORT_<NAME>` variable in `.en
 | polaris-bootstrap (one-shot) | apache/polaris-admin-tool 1.9.1 | 0.5 GiB (`-Xmx320m`) | none | exempt |
 | polaris | apache/polaris 1.9.1 | 1 GiB (`-Xmx700m`) | 8181 API, 8182 management | `/q/health/ready` |
 | polaris-catalog-init (one-shot) | curlimages/curl 8.18.0 | 64 MiB | none | exempt |
-| trino | trinodb/trino 484 | 2.5 GiB (`-Xmx1700m`) | 8090 | `/v1/info` `starting:false` |
+| trino | trinodb/trino 484 | 2.5 GiB (`-Xmx1700m`) | 8090 (HTTP), 8443 (HTTPS, self-signed) | `/v1/info` `starting:false` |
 
 `core` total 5.56 GiB of 6.
 
@@ -90,3 +90,27 @@ principals in Postgres. If `.env` is deleted and regenerated while the data volu
 and Postgres, Polaris and S3 access break. To start from scratch use `make reset CONFIRM=yes`: it runs `down -v` with the
 right env file and deletes `.env` only if that succeeded; then `make up` creates fresh secrets and volumes together.
 `make env` never overwrites a value, so the mismatch only happens if `.env` is deleted by hand.
+
+### `governance` (`make up PROFILES=etl,governance`, ADR-0006)
+`make up` first starts `postgres` and runs `scripts/governance_db.sh`, which creates the `keycloak` and `openmetadata_db` databases
+idempotently (the init script only runs on a fresh volume, so an existing stack needs no `make reset`).
+
+| Service | Image (tag@digest, multi-arch) | `mem_limit` | Host port (127.0.0.1) | Health check |
+|---|---|---|---|---|
+| keycloak | quay.io/keycloak/keycloak 26.8.3 (`-Xmx640m`), realm from `keycloak/realm.json` | 1 GiB | 8180 | bash `/dev/tcp` GET `:9000/health/ready` |
+| oauth2-proxy-dagster / -jupyter | oauth2-proxy v7.15.6-alpine | 64 MiB each | 8150 / 8151 | `/ping` |
+| opensearch | opensearch 3.4.0 (single node, security off) | 1.25 GiB | none | cluster health |
+| openmetadata-migrate (one-shot) | openmetadata/server 2.1.1 | 1 GiB | none | exempt |
+| openmetadata-server | openmetadata/server 2.1.1 (`-Xmx768m`) | 1.5 GiB | 8585 (admin 8586 internal) | admin `/healthcheck` |
+
+`governance` total 4.88 GiB of 6 (audit-writer 128 MiB and the ingestion one-shot arrive with G3 and G2); `core+etl+governance` 16.56 GiB of 20.
+Measured with `docker stats` after `make smoke-governance`: keycloak 564 MiB, opensearch 960 MiB, openmetadata-server 926 MiB, proxies 9 MiB each.
+
+- **TLS for Trino:** `make env` creates a self-signed PEM in `trino/tls/` (git-ignored; SAN `localhost`, `trino`, `127.0.0.1`) and Trino serves HTTPS on 8443
+  next to the unchanged HTTP listener on 8090. Existing clients (dbt, Dagster, notebooks, smoke scripts) keep working; OAuth2, HTTPS-only and the
+  service-account switch land together in G1/D11 (ADR-0006 s3).
+- **Issuer:** `http://localhost:${PORT_KEYCLOAK}/realms/<realm>` for browsers and `iss`; containers use `http://keycloak:8080` for token and JWKS
+  (oauth2-proxy runs without discovery). No `/etc/hosts` change was needed.
+- **Secrets:** Keycloak DB/admin passwords, client secrets, cookie secrets and `TRINO_SHARED_SECRET` are generated into `.env` by `make env`
+  (an existing `.env` gets the missing ones and missing non-secret defaults, never an overwrite).
+- `make smoke-governance` checks all of the above (needs `etl` for the SSO proxy upstreams).

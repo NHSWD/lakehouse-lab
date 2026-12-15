@@ -24,11 +24,21 @@ PUBLISHED = {
     ("polaris", 8181): "polaris-api",
     ("polaris", 8182): "polaris-mgmt",
     ("trino", 8080): "trino",
+    ("trino", 8443): "trino-https",
+    ("keycloak", 8080): "keycloak",
+    ("oauth2-proxy-dagster", 4180): "oauth2-proxy-dagster",
+    ("oauth2-proxy-jupyter", 4180): "oauth2-proxy-jupyter",
+    ("openmetadata-server", 8585): "openmetadata",
     ("spark", 4040): "spark-ui",
     ("dagster-webserver", 3000): "dagster",
     ("jupyterlab", 8888): "jupyterlab",
 }
 ENTRY = re.compile(r'- "127\.0\.0\.1:\$\{(PORT_[A-Z0-9_]+):\?run make env\}:(\d+)"')
+
+
+@pytest.fixture(autouse=True)
+def _no_repo_tls(tmp_path, monkeypatch):
+    monkeypatch.setattr(gen_env, "TLS_DIR", tmp_path / "tls")
 
 
 def published() -> dict[tuple[str, int], str]:
@@ -99,6 +109,6 @@ def test_doctor_probes_the_ports_set_in_the_env_file(tmp_path):
             doctor.apply_overrides(ports, env)
 
 
-@pytest.mark.parametrize("script", ["smoke_core.sh", "smoke_etl.sh"])
+@pytest.mark.parametrize("script", ["smoke_core.sh", "smoke_etl.sh", "smoke_governance.sh"])
 def test_smoke_scripts_have_no_literal_host_port(script):
     assert not re.search(r"127\.0\.0\.1:\d", (ROOT / "scripts" / script).read_text())

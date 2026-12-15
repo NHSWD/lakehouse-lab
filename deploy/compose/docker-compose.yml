@@ -1,4 +1,4 @@
-# `core` and `etl` profiles (ADR-0002, ADR-0003). Run through `make up` (budget guard + generated .env); a bare `docker compose`
+# `core`, `etl` and `governance` profiles (ADR-0002, ADR-0003, ADR-0006). Run through `make up` (budget guard + generated .env); a bare `docker compose`
 # needs `--env-file ../../.env`. Every service has exactly one profile and a mem_limit (scripts/budget.py sums them).
 # No Docker socket is mounted anywhere. Host ports are PORT_* variables (defaults: deploy/ports.toml)
 # and bind 127.0.0.1 only.
@@ -150,9 +150,11 @@ services:
       - ./trino/config.properties:/etc/trino/config.properties:ro
       - ./trino/jvm.config:/etc/trino/jvm.config:ro
       - ./trino/node.properties:/etc/trino/node.properties:ro
+      - ./trino/tls/trino.pem:/etc/trino/tls/trino.pem:ro # self-signed, created by `make env` (ADR-0006 s3)
       - ./trino/catalog/catalog.properties.tmpl:/etc/trino/catalog/${POLARIS_CATALOG:?add to .env, see .env.example}.properties:ro
     ports:
       - "127.0.0.1:${PORT_TRINO:?run make env}:8080"
+      - "127.0.0.1:${PORT_TRINO_HTTPS:?run make env}:8443"
     depends_on:
       polaris-catalog-init:
         condition: service_completed_successfully
@@ -377,8 +379,188 @@ services:
       retries: 30
       start_period: 15s
 
+  # ---- governance profile (ADR-0006) ----
+
+  # One issuer, two addresses (ADR-0006 s1): the browser-facing issuer is http://localhost:${PORT_KEYCLOAK}/realms/<realm>
+  # (KC_HOSTNAME); containers reach Keycloak at http://keycloak:8080 and name the token and JWKS endpoints explicitly.
+  # The realm is imported from deploy/compose/keycloak/realm.json (G1 extends it); ${VAR} placeholders are filled from this env.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
+    profiles: [governance]
+    mem_limit: 1g
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?run make env}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?add to .env, see .env.example}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?run make env}
+      KC_HOSTNAME: http://localhost:${PORT_KEYCLOAK:?run make env}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: -Xmx640m
+      # placeholders of realm.json
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:?add to .env, see .env.example}
+      KEYCLOAK_CLIENT_TRINO_SECRET: ${KEYCLOAK_CLIENT_TRINO_SECRET:?run make env}
+      KEYCLOAK_CLIENT_DAGSTER_PROXY_SECRET: ${KEYCLOAK_CLIENT_DAGSTER_PROXY_SECRET:?run make env}
+      KEYCLOAK_CLIENT_JUPYTER_PROXY_SECRET: ${KEYCLOAK_CLIENT_JUPYTER_PROXY_SECRET:?run make env}
+      PORT_TRINO_HTTPS: ${PORT_TRINO_HTTPS:?run make env}
+      PORT_OAUTH2_PROXY_DAGSTER: ${PORT_OAUTH2_PROXY_DAGSTER:?run make env}
+      PORT_OAUTH2_PROXY_JUPYTER: ${PORT_OAUTH2_PROXY_JUPYTER:?run make env}
+    volumes:
+      - ./keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
+    ports:
+      - "127.0.0.1:${PORT_KEYCLOAK:?run make env}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # the image has no curl: raw HTTP on the management port (9000), which is internal only
+      test:
+        - CMD-SHELL
+        - "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+
+  # SSO in front of Dagster and JupyterLab, one proxy per upstream (ADR-0006 s2). The direct ports stay (etl works without
+  # governance). Discovery is off: the issuer only validates `iss`; login goes to the host-facing address, the code
+  # exchange and JWKS to keycloak:8080. The cookie name differs because cookies do not isolate by port on localhost.
+  oauth2-proxy-dagster:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6-alpine@sha256:398b6e2ee5b8c9d61ae8f099236568b9eae9cdc28f5645542bb1e03d57d477ed
+    profiles: [governance]
+    mem_limit: 64m
+    environment: &oauth2-proxy-env
+      OAUTH2_PROXY_PROVIDER: keycloak-oidc
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_SKIP_OIDC_DISCOVERY: "true"
+      OAUTH2_PROXY_OIDC_ISSUER_URL: http://localhost:${PORT_KEYCLOAK:?run make env}/realms/${KEYCLOAK_REALM:?add to .env, see .env.example}
+      OAUTH2_PROXY_LOGIN_URL: http://localhost:${PORT_KEYCLOAK}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/auth
+      OAUTH2_PROXY_REDEEM_URL: http://keycloak:8080/realms/${KEYCLOAK_REALM}/protocol/openid-connect/token
+      OAUTH2_PROXY_OIDC_JWKS_URL: http://keycloak:8080/realms/${KEYCLOAK_REALM}/protocol/openid-connect/certs
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL: "true"
+      OAUTH2_PROXY_COOKIE_SECURE: "false" # plain HTTP on 127.0.0.1
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      OAUTH2_PROXY_WHITELIST_DOMAINS: localhost
+      OAUTH2_PROXY_CLIENT_ID: oauth2-proxy-dagster
+      OAUTH2_PROXY_CLIENT_SECRET: ${KEYCLOAK_CLIENT_DAGSTER_PROXY_SECRET:?run make env}
+      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_DAGSTER_COOKIE_SECRET:?run make env}
+      OAUTH2_PROXY_COOKIE_NAME: _oauth2_proxy_dagster
+      OAUTH2_PROXY_REDIRECT_URL: http://localhost:${PORT_OAUTH2_PROXY_DAGSTER:?run make env}/oauth2/callback
+      OAUTH2_PROXY_UPSTREAMS: http://dagster-webserver:3000
+    ports:
+      - "127.0.0.1:${PORT_OAUTH2_PROXY_DAGSTER:?run make env}:4180"
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:4180/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  oauth2-proxy-jupyter:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6-alpine@sha256:398b6e2ee5b8c9d61ae8f099236568b9eae9cdc28f5645542bb1e03d57d477ed
+    profiles: [governance]
+    mem_limit: 64m
+    environment:
+      <<: *oauth2-proxy-env
+      OAUTH2_PROXY_CLIENT_ID: oauth2-proxy-jupyter
+      OAUTH2_PROXY_CLIENT_SECRET: ${KEYCLOAK_CLIENT_JUPYTER_PROXY_SECRET:?run make env}
+      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_JUPYTER_COOKIE_SECRET:?run make env}
+      OAUTH2_PROXY_COOKIE_NAME: _oauth2_proxy_jupyter
+      OAUTH2_PROXY_REDIRECT_URL: http://localhost:${PORT_OAUTH2_PROXY_JUPYTER:?run make env}/oauth2/callback
+      OAUTH2_PROXY_UPSTREAMS: http://jupyterlab:8888
+      OAUTH2_PROXY_PASS_ACCESS_TOKEN: "false"
+    ports:
+      - "127.0.0.1:${PORT_OAUTH2_PROXY_JUPYTER:?run make env}:4180"
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:4180/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  # OpenSearch for OpenMetadata: single node, security plugin off, no host port (ADR-0006 s4)
+  opensearch:
+    image: opensearchproject/opensearch:3.4.0@sha256:1647ce2e07371f1ac8bbad28890a64ef77c5a694a61f656120f0ace09e66bf48
+    profiles: [governance]
+    mem_limit: 1280m
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+    ulimits:
+      nofile: {soft: 65536, hard: 65536}
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=3s' >/dev/null"]
+      interval: 10s
+      timeout: 8s
+      retries: 30
+      start_period: 30s
+
+  # one-shot schema migration of the OpenMetadata database; the server starts after it (ADR-0006 s4)
+  openmetadata-migrate:
+    image: openmetadata/server:2.1.1@sha256:ea4869d6f36129ede1d33f2090c011bd436181718d70e8bbc061c075dd61d0bc
+    profiles: [governance]
+    mem_limit: 1g
+    restart: "no"
+    command: ["./bootstrap/openmetadata-ops.sh", "migrate"]
+    environment: &openmetadata-env # the 8586 admin port stays internal (health check only)
+      OPENMETADATA_HEAP_OPTS: -Xmx512m -Xms256m
+      DB_DRIVER_CLASS: org.postgresql.Driver
+      DB_SCHEME: postgresql
+      DB_PARAMS: allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: openmetadata
+      DB_USER_PASSWORD: ${OPENMETADATA_DB_PASSWORD:?run make env}
+      OM_DATABASE: openmetadata_db
+      SEARCH_TYPE: opensearch
+      ELASTICSEARCH_HOST: opensearch
+      ELASTICSEARCH_PORT: "9200"
+      ELASTICSEARCH_SCHEME: http
+    depends_on:
+      postgres:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+
+  openmetadata-server:
+    image: openmetadata/server:2.1.1@sha256:ea4869d6f36129ede1d33f2090c011bd436181718d70e8bbc061c075dd61d0bc
+    profiles: [governance]
+    mem_limit: 1536m
+    environment:
+      <<: *openmetadata-env
+      OPENMETADATA_HEAP_OPTS: -Xmx768m -Xms384m
+      SERVER_HOST_API_URL: http://localhost:${PORT_OPENMETADATA:?run make env}/api
+    ports:
+      - "127.0.0.1:${PORT_OPENMETADATA:?run make env}:8585"
+    depends_on:
+      openmetadata-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8586/healthcheck"]
+      interval: 15s
+      timeout: 8s
+      retries: 30
+      start_period: 90s
+
 volumes:
   seaweedfs-data:
   postgres-data:
   dagster-storage:
   redpanda-data:
+  opensearch-data:
