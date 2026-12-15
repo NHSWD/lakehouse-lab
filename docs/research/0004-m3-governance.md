@@ -186,11 +186,11 @@ Trino 484 ships `http`, `kafka`, `mysql` and `openlineage` listeners (docs, `adm
 | OpenMetadata migrate (one-shot) | 1024 MiB, exits | not separately measured [U] |
 | oauth2-proxy | 64 MiB | upstream, unmeasured |
 | Audit writer | 128 MiB | estimate |
-| Sum (running) | about 4.0 GiB (1024+1536+1280+64+128) | before the one-shot |
+| Sum (running) | about 3.9 GiB (1024+1536+1280+64+128 MiB) | before the one-shot |
 
 Metadata platform alone (server + OpenSearch) = 2.8 GiB of limits, under the 4 GiB cap with 1.2 GiB spare. The one-shot migrate
 job exits and is excluded from the running sum [I] (`polaris-bootstrap` at 512m is the precedent). The `governance` profile
-(Keycloak + metadata + proxy + writer) is about 5.1 GiB of limits against the 6 GiB budget [I].
+(Keycloak + metadata + proxy + writer) is about 3.9 GiB of limits, well under the 6 GiB budget [I].
 
 ## Open unknowns
 - OpenMetadata and Keycloak SSO; OpenSearch with a smaller heap; Keycloak `--optimized` footprint and a working health check.
