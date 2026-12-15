@@ -24,11 +24,13 @@ jupyterlab = 8888
 
 [profiles.governance]
 keycloak = 8180
-# Metadata platform left out until its ADR picks OpenMetadata (8585/8586) or DataHub (9002/8093).
+openmetadata = 8585 # ADR-0006 s4; the 8586 admin port, OpenSearch and the Keycloak management port 9000 stay internal
+oauth2-proxy-dagster = 8150 # ADR-0006 s2: SSO in front of Dagster (3010) and JupyterLab (8888)
+oauth2-proxy-jupyter = 8151
 
 [profiles.bi]
 superset = 8088
-# Semantic layer left out until its ADR picks a port from the free range 8100-8179.
+# Semantic layer left out until its ADR picks a port from the free range 8100-8149 (8150-8159 are the SSO proxies).
 
 [profiles.ai]
 # Chat UI left out until chosen (Streamlit 8501 or Chainlit 8000). Ollama is host-native, see [host_native.ai].
