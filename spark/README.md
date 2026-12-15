@@ -51,3 +51,9 @@ Delivery is at-least-once: a kill between the Iceberg commit and the checkpoint 
 duplicates and silver deduplicates by `event_id`. Never name a column `_partition` (an Iceberg metadata column).
 The asset declares the Dagster pool `iceberg_writes` (limit 1 in `dagster.yaml`), shared with table maintenance (#122).
 To start over, drop the table, delete the checkpoint prefix and delete the topic together (`make reset CONFIRM=yes` does all three).
+
+## Maintenance
+`maintenance.py` (`python -m spark.maintenance`, or the Dagster asset `iceberg_maintenance`, job `maintenance`) calls, per table of
+`bronze`, `silver` and `gold`, `rewrite_data_files`, `rewrite_manifests`, `expire_snapshots` and `remove_orphan_files` in that
+order (ADR-0005 s6). Orphan removal uses `prefix_listing => true`, only files older than 24 h at least, and is a dry run until
+`orphan_dry_run: false` is set in the run config. The asset shares the pool `iceberg_writes` with the clickstream sink.
