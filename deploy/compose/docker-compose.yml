@@ -220,8 +220,8 @@ services:
       SPARK_REMOTE: ${SPARK_REMOTE:?add to .env, see .env.example}
       TRINO_HOST: ${TRINO_HOST:?add to .env, see .env.example}
       TRINO_PORT: ${TRINO_PORT:?add to .env, see .env.example}
-      SHOP_API_URL: http://shop-api:8000
-      RUNTIME__DLTHUB_TELEMETRY: "false"
+      SHOP_API_URL: ${SHOP_API_URL:?add to .env, see .env.example}
+      RUNTIME__DLTHUB_TELEMETRY: ${RUNTIME__DLTHUB_TELEMETRY:?add to .env, see .env.example}
     volumes:
       - ./dagster/dagster.yaml:/opt/dagster/home/dagster.yaml:ro
       - ./dagster/workspace.yaml:/opt/dagster/home/workspace.yaml:ro

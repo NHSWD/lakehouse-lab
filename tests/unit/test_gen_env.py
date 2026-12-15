@@ -33,6 +33,8 @@ NON_SECRET = {
     "SPARK_REMOTE": "sc://spark:15002",
     "TRINO_HOST": "trino",
     "TRINO_PORT": "8080",
+    "SHOP_API_URL": "http://shop-api:8000",
+    "RUNTIME__DLTHUB_TELEMETRY": "false",
 }
 
 

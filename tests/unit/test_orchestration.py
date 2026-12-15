@@ -50,8 +50,8 @@ def test_the_build_context_admits_only_the_expected_files():
 
 def test_the_daemon_waits_for_the_shop_api_and_knows_where_it_is():
     service = COMPOSE.split("\n  dagster-daemon:\n", 1)[1].split("\n  dagster-webserver:\n", 1)[0]
-    assert "      SHOP_API_URL: http://shop-api:8000\n" in service
-    assert '      RUNTIME__DLTHUB_TELEMETRY: "false"\n' in service
+    assert "      SHOP_API_URL: ${SHOP_API_URL:?" in service
+    assert "      RUNTIME__DLTHUB_TELEMETRY: ${RUNTIME__DLTHUB_TELEMETRY:?" in service
     assert re.search(r"      shop-api:\n        condition: service_healthy", service)
 
 
