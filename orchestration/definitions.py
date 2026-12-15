@@ -1,6 +1,6 @@
 """Asset graph: generated_orders -> landing_files -> bronze_orders/order_items -> silver and gold (dbt); the dlt shop
 assets -> bronze_customers/products, bronze_clickstream (ADR-0005). Schedules: `daily_batch` and `weekly_maintenance`
-(both start stopped); a 26 h freshness policy on the streaming asset.
+(both start stopped); a freshness policy on the streaming asset.
 
 Runs in the Dagster code-location container. Everything environment-specific comes from the environment (.env through
 Compose). The dbt manifest must exist before this module is imported (entrypoint-code.sh runs `dbt parse`).
