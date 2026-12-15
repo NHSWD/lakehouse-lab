@@ -23,6 +23,8 @@ from spark import maintenance as maintenance_job
 
 # the clickstream sink and table maintenance never run together (ADR-0005 s6); dagster.yaml limits the pool to 1
 ICEBERG_WRITES_POOL = "iceberg_writes"
+# the sink is expected to run with each daily batch; one missed day is tolerated
+CLICKSTREAM_FRESHNESS_WINDOW = timedelta(hours=26)
 
 TRANSFORM_DIR = Path(__file__).resolve().parents[1] / "transform"
 dbt_project = DbtProject(project_dir=TRANSFORM_DIR, profiles_dir=TRANSFORM_DIR)
@@ -155,8 +157,7 @@ def bronze_products() -> dg.MaterializeResult:
     group_name="bronze",
     kinds={"kafka", "spark", "iceberg"},
     pool=ICEBERG_WRITES_POOL,
-    # the sink is expected to run with each daily batch; one missed day is tolerated
-    freshness_policy=dg.FreshnessPolicy.time_window(fail_window=timedelta(hours=26)),
+    freshness_policy=dg.FreshnessPolicy.time_window(fail_window=CLICKSTREAM_FRESHNESS_WINDOW),
 )
 def bronze_clickstream() -> dg.MaterializeResult:
     """Iceberg bronze.clickstream: drains the Redpanda topic `clickstream` (Structured Streaming, availableNow)."""
