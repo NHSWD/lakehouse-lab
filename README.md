@@ -30,6 +30,8 @@ service has no `mem_limit` or is not in exactly one profile (ADR-0002). The budg
 documented combinations in it are checked in CI by `python3 scripts/budget.py smoke`, which also validates every service of every profile (`--profile '*'`) so a misspelled profile is caught. Limits are multiplied by replicas (`scale` / `deploy.replicas`). `PROFILES` accepts only `a-z 0-9 , space -`.
 Like `make pr-ready PR=...`, `make up PROFILES=...` carries an argument, so it is not in the permission allow list and prompts.
 
-## M1 demo: `make demo-m1`
+## M2 demo: `make demo-m2`
 
-Runs the whole M1 slice and verifies it; see `docs/runbooks/m1-slice.md`.
+Runs the whole M2 pipeline (history plus two simulated days, batch, REST and stream into bronze, dbt star schema, Iceberg
+maintenance, notebooks) and verifies it; see `docs/runbooks/m2.md`. `make demo-m1` is an alias; the M1 slice alone is in
+`docs/runbooks/m1-slice.md`.

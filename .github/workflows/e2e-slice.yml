@@ -1,4 +1,5 @@
-# Full M1 slice at scale 1k on amd64, to catch drift and amd64-only breakage (docs/milestones/M1.md, CI depth 2).
+# Full M2 demo at scale 1k on amd64 (history + 2 simulated days: batch, REST and stream into bronze, dbt star schema,
+# maintenance, notebooks), to catch drift and amd64-only breakage (docs/milestones/M2.md, CI depth).
 # Not a required check. The pull_request trigger runs it only when the workflow or the e2e code itself changes.
 name: e2e-slice
 
@@ -21,7 +22,7 @@ concurrency:
 jobs:
   e2e-slice:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       LAKEHOUSE_ENV_FILE: ${{ github.workspace }}/.env
       COMPOSE_ENV_FILES: ${{ github.workspace }}/.env
@@ -31,11 +32,11 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen
-      - name: Demo at scale 1k (boot etl, run the slice, verify)
-        run: make demo-m1 ORDERS=1000
+      - name: Demo at scale 1k (boot etl, run the pipeline for two simulated days, verify)
+        run: make demo-m2 ORDERS=1000
       - name: Report
         if: always()
-        run: if [ -f build/m1-demo-report.md ]; then cat build/m1-demo-report.md >> "$GITHUB_STEP_SUMMARY"; fi
+        run: if [ -f build/m2-demo-report.md ]; then cat build/m2-demo-report.md >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Logs on failure
         if: failure()
         run: docker compose -f deploy/compose/docker-compose.yml --profile '*' logs --no-color --tail 200
