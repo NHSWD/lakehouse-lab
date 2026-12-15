@@ -8,7 +8,12 @@ import pytest
 from ingestion import clickstream, shop
 from spark import clickstream as sink
 
-ENV = {"SPARK_REMOTE": "sc://spark:15002", "POLARIS_CATALOG": "lakehouse", "S3_BUCKET_WAREHOUSE": "warehouse"}
+ENV = {
+    "SPARK_REMOTE": "sc://spark:15002",
+    "KAFKA_BROKERS": "redpanda:9092",
+    "POLARIS_CATALOG": "lakehouse",
+    "S3_BUCKET_WAREHOUSE": "warehouse",
+}
 
 
 def test_events_are_deterministic_and_unique():

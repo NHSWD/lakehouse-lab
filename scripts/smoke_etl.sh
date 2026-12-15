@@ -57,12 +57,14 @@ dc exec -T dagster-daemon python - < "$ROOT/deploy/compose/dagster/smoke_etl.py"
 
 # shop API: no host port, so call it from the code location the way ingestion will (it answers 429 now and then)
 dc exec -T dagster-daemon python - <<'EOF' || fail "shop API"
-import json, sys, time, urllib.error, urllib.request
+import json, os, sys, time, urllib.error, urllib.request
+
+base = os.environ["SHOP_API_URL"]
 
 for entity, want in (("customers", 2020), ("products", 505)):
     for attempt in range(3):
         try:
-            res = urllib.request.urlopen(f"http://shop-api:8000/{entity}?page_size=1", timeout=10)
+            res = urllib.request.urlopen(f"{base}/{entity}?page_size=1", timeout=10)
             break
         except urllib.error.HTTPError as e:
             if e.code != 429 or attempt == 2:
@@ -75,14 +77,14 @@ for entity, want in (("customers", 2020), ("products", 505)):
 EOF
 
 # Redpanda: a round trip through the advertised in-network address, on a scratch topic
-rpk() { dc exec -T redpanda rpk -X brokers=redpanda:9092 "$@"; }
+rpk() { dc exec -T redpanda bash -c 'exec rpk -X brokers="$KAFKA_BROKERS" "$@"' rpk "$@"; }
 topic="smoke_$$"
 rpk topic create "$topic" -p 3 >/dev/null || fail "Redpanda topic create"
 printf 'ping\n' | rpk topic produce "$topic" >/dev/null || fail "Redpanda produce"
 got="$(rpk topic consume "$topic" -n 1 -o start -f '%v')" || fail "Redpanda consume"
 rpk topic delete "$topic" >/dev/null || fail "Redpanda topic delete"
 [ "$got" = ping ] || fail "Redpanda returned '$got'"
-echo "ok: Redpanda produce and consume on redpanda:9092"
+echo "ok: Redpanda produce and consume on the advertised broker address"
 
 # JupyterLab from the host: refused without the token or with a wrong one, served with it
 jupyter="$(dc port jupyterlab 8888)" || fail "JupyterLab port is not published"
