@@ -220,6 +220,8 @@ services:
       SPARK_REMOTE: ${SPARK_REMOTE:?add to .env, see .env.example}
       TRINO_HOST: ${TRINO_HOST:?add to .env, see .env.example}
       TRINO_PORT: ${TRINO_PORT:?add to .env, see .env.example}
+      SHOP_API_URL: http://shop-api:8000
+      RUNTIME__DLTHUB_TELEMETRY: "false"
     volumes:
       - ./dagster/dagster.yaml:/opt/dagster/home/dagster.yaml:ro
       - ./dagster/workspace.yaml:/opt/dagster/home/workspace.yaml:ro
@@ -230,6 +232,8 @@ services:
       spark:
         condition: service_healthy
       trino:
+        condition: service_healthy
+      shop-api:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "dagster api grpc-health-check -p 4000 && dagster-daemon liveness-check"]

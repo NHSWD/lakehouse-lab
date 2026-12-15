@@ -1,6 +1,6 @@
 # `orchestration/`
 
-Dagster code location with the M1 asset graph (ADR-0003 s6). Materialization is manual; there are no schedules or sensors.
+Dagster code location with the asset graph (ADR-0003 s6, ADR-0005). Materialization is manual; there are no schedules or sensors.
 
 | Asset | Runs | Does |
 |---|---|---|
@@ -8,6 +8,8 @@ Dagster code location with the M1 asset graph (ADR-0003 s6). Materialization is 
 | `landing_files` | `ingestion/` | checks the landed files against the manifests |
 | `bronze_orders` | `spark/bronze.py` | loads them into Iceberg `bronze.orders` through Spark Connect |
 | `bronze_order_items` | `spark/bronze.py` | the same loader, into `bronze.order_items` |
+| `dlt_shop_customers`, `dlt_shop_products` | `ingestion/shop_dlt.py` (`dagster-dlt`) | pulls the shop API incrementally into landing as Parquet, `shop/<entity>/dt=YYYY-MM-DD/`, and builds their manifests |
+| `bronze_customers`, `bronze_products` | `spark/bronze.py` | the same loader, from the Parquet files, into `bronze.customers` and `bronze.products` |
 | `silver/orders`, `gold/daily_revenue`, `gold/orders_by_status` | `transform/` (`dbt build`) | dbt tests appear as asset checks |
 
 ## Run
@@ -18,6 +20,11 @@ Dagster code location with the M1 asset graph (ADR-0003 s6). Materialization is 
 COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.yml --profile core --profile etl \
   exec -T dagster-daemon dagster job launch -w /opt/dagster/home/workspace.yaml -j orders_pipeline
 ```
+
+The job `orders_pipeline` does not include the shop assets; launch `shop_pipeline` for them. Its run config is `day` of
+the op `shop` (default 0): the simulated day the shop API serves. Each run asks only for records changed since the last one
+(dlt keeps the cursor in the landing bucket, so a new container carries on); running the same day again adds no rows.
+A 429 from the API is retried.
 
 The scale knob is run config of `generated_orders` (default 10000, at most 1000000), for example in the UI launchpad:
 
