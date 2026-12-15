@@ -35,3 +35,26 @@ def test_compose_passes_every_variable_dbt_reads_to_the_container_that_runs_it()
 def test_the_minimum_tables_of_adr_0003_exist():
     models = {f"{p.parent.name}.{p.stem}" for p in (TRANSFORM / "models").rglob("*.sql")}
     assert {"silver.orders", "gold.daily_revenue", "gold.orders_by_status"} <= models
+
+
+def test_the_star_schema_exists():
+    models = {f"{p.parent.name}.{p.stem}" for p in (TRANSFORM / "models").rglob("*.sql")}
+    assert {f"silver.{n}" for n in ("order_items", "customers", "products", "clickstream")} <= models
+    assert {f"gold.{n}" for n in ("dim_product", "dim_date", "fct_order_items", "fct_page_views")} <= models
+    assert "name: dim_customer" in (TRANSFORM / "snapshots" / "dim_customer.yml").read_text()
+
+
+def test_the_image_build_context_includes_the_snapshots():
+    ignore = (ROOT / "deploy" / "compose" / "dagster" / "Dockerfile.dockerignore").read_text()
+    assert "!transform/snapshots/**/*.yml" in ignore
+
+
+def test_sample_notebooks_are_valid_and_carry_no_outputs_or_secrets():
+    import json
+
+    notebooks = sorted((ROOT / "deploy" / "compose" / "jupyter" / "notebooks").glob("*.ipynb"))
+    assert [p.name for p in notebooks] == ["01_duckdb.ipynb", "02_trino.ipynb", "03_spark_connect.ipynb"]
+    for path in notebooks:
+        cells = json.loads(path.read_text())["cells"]
+        assert all(not c.get("outputs") for c in cells if c["cell_type"] == "code"), path
+        assert not re.search(r"https?://|seaweedfs|polaris:|trino:\d", path.read_text()), path

@@ -44,8 +44,17 @@ want = {
     "bronze_products": ["dlt_shop_products"],
     "bronze_clickstream": [],
     "silver/orders": ["bronze_orders"],
+    "silver/order_items": ["bronze_order_items"],
+    "silver/customers": ["bronze_customers"],
+    "silver/products": ["bronze_products"],
+    "silver/clickstream": ["bronze_clickstream"],
     "gold/daily_revenue": ["silver/orders"],
     "gold/orders_by_status": ["silver/orders"],
+    "gold/dim_customer": ["silver/customers"],
+    "gold/dim_product": ["silver/products"],
+    "gold/dim_date": ["silver/clickstream", "silver/orders"],
+    "gold/fct_order_items": ["gold/dim_customer", "silver/order_items", "silver/orders"],
+    "gold/fct_page_views": ["gold/dim_customer", "silver/clickstream"],
 }
 sys.exit(None if got == want else f"asset graph differs: {got}")
 ' || fail "Dagster asset graph"

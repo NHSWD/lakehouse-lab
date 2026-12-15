@@ -22,3 +22,67 @@ models:
         data_tests: [not_null]
       - name: total_amount
         data_tests: [not_null]
+
+  - name: dim_product
+    description: Current product attributes (one row per product).
+    columns:
+      - name: product_key
+        data_tests: [unique, not_null]
+
+  - name: dim_date
+    description: One row per calendar day.
+    columns:
+      - name: date_key
+        data_tests: [unique, not_null]
+
+  - name: fct_order_items
+    description: One row per order item; customer_key is the dim_customer version valid at order time.
+    columns:
+      - name: order_item_id
+        data_tests: [unique, not_null]
+      - name: customer_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customer')
+                field: dbt_scd_id
+      - name: product_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_key
+      - name: date_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+
+  - name: fct_page_views
+    description: One row per page view; customer_key is null for an anonymous session, product_key for a non-product page.
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: customer_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_customer')
+                field: dbt_scd_id
+      - name: product_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_key
+      - name: date_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
