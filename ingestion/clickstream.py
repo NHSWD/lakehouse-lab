@@ -31,7 +31,6 @@ PARTITIONS = 3
 DEFAULT_EVENTS = 100_000
 MAX_EVENTS = 5_000_000
 DEFAULT_SEED = shop.DEFAULT_SEED
-DEFAULT_BROKERS = "redpanda:9092"
 EVENT_TYPES = ("page_view", "add_to_cart", "purchase")
 EVENT_WEIGHTS = (80, 15, 5)
 PAGES = ("/", "/search", "/cart", "/checkout")
@@ -131,7 +130,12 @@ def main(argv: list[str] | None = None, env=os.environ) -> None:
     p.add_argument("--events", type=int, default=int(env.get("CLICKSTREAM_EVENTS", DEFAULT_EVENTS)))
     p.add_argument("--seed", type=int, default=DEFAULT_SEED)
     p.add_argument("--start-date", type=date.fromisoformat, default=shop.DEFAULT_START_DATE)
-    p.add_argument("--brokers", default=env.get("KAFKA_BROKERS", DEFAULT_BROKERS))
+    p.add_argument(
+        "--brokers",
+        default=env.get("KAFKA_BROKERS"),
+        required="KAFKA_BROKERS" not in env,
+        help="Kafka bootstrap servers (default: $KAFKA_BROKERS)",
+    )
     a = p.parse_args(argv)
     try:
         next(events(a.events, a.seed, a.start_date))  # validates the arguments before connecting

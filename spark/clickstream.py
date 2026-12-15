@@ -12,8 +12,8 @@ batch and bronze can hold duplicates (silver removes them by `event_id`). Nothin
 Columns of `bronze.clickstream`: `value` (the raw JSON string), `kafka_partition`, `kafka_offset`, `kafka_timestamp`,
 `_ingested_at`. No column is ever named `_partition`: it is an Iceberg metadata column and maintenance would fail.
 
-Environment (all required): SPARK_REMOTE, POLARIS_CATALOG, S3_BUCKET_WAREHOUSE. Optional: KAFKA_BROKERS (default
-redpanda:9092; resolved by the Spark server), CLICKSTREAM_MAX_OFFSETS (default 20000).
+Environment (required): SPARK_REMOTE, KAFKA_BROKERS (resolved by the Spark server), POLARIS_CATALOG,
+S3_BUCKET_WAREHOUSE. Optional: CLICKSTREAM_MAX_OFFSETS (default 20000).
 This file imports only the standard library at module level, plus `pyspark-client` when it runs.
 """
 
@@ -24,9 +24,8 @@ import sys
 from collections.abc import Mapping
 
 TOPIC = "clickstream"
-DEFAULT_BROKERS = "redpanda:9092"
 DEFAULT_MAX_OFFSETS = 20_000
-REQUIRED_ENV = ("SPARK_REMOTE", "POLARIS_CATALOG", "S3_BUCKET_WAREHOUSE")
+REQUIRED_ENV = ("SPARK_REMOTE", "KAFKA_BROKERS", "POLARIS_CATALOG", "S3_BUCKET_WAREHOUSE")
 COLUMNS = "value STRING, kafka_partition INT, kafka_offset BIGINT, kafka_timestamp TIMESTAMP, _ingested_at TIMESTAMP"
 
 
@@ -39,7 +38,6 @@ def settings(env: Mapping[str, str]) -> dict[str, str]:
         raise SystemExit(f"CLICKSTREAM_MAX_OFFSETS must be a positive integer, got {max_offsets!r}")
     return {
         **{name: env[name] for name in REQUIRED_ENV},
-        "KAFKA_BROKERS": env.get("KAFKA_BROKERS") or DEFAULT_BROKERS,
         "CLICKSTREAM_MAX_OFFSETS": max_offsets,
     }
 

@@ -9,7 +9,7 @@ x-polaris-db: &polaris-db
   QUARKUS_DATASOURCE_DB_KIND: postgresql
   QUARKUS_DATASOURCE_USERNAME: polaris
   QUARKUS_DATASOURCE_PASSWORD: ${POLARIS_DB_PASSWORD:?run make env}
-  QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres:5432/polaris?currentSchema=polaris_schema
+  QUARKUS_DATASOURCE_JDBC_URL: ${POLARIS_DB_URL:?add to .env, see .env.example}
 
 services:
   seaweedfs:
@@ -221,7 +221,7 @@ services:
       TRINO_HOST: ${TRINO_HOST:?add to .env, see .env.example}
       TRINO_PORT: ${TRINO_PORT:?add to .env, see .env.example}
       S3_BUCKET_WAREHOUSE: ${S3_BUCKET_WAREHOUSE:?add to .env, see .env.example}
-      KAFKA_BROKERS: redpanda:9092
+      KAFKA_BROKERS: ${KAFKA_BROKERS:?add to .env, see .env.example}
       SHOP_API_URL: ${SHOP_API_URL:?add to .env, see .env.example}
       RUNTIME__DLTHUB_TELEMETRY: ${RUNTIME__DLTHUB_TELEMETRY:?add to .env, see .env.example}
     volumes:
@@ -286,7 +286,7 @@ services:
       retries: 10
       start_period: 5s
 
-  # Kafka broker for the clickstream (ADR-0005 s4). No host port: clients use redpanda:9092 on the Compose network,
+  # Kafka broker for the clickstream (ADR-0005 s4). No host port: clients use KAFKA_BROKERS (redpanda:9092) on the Compose network,
   # unauthenticated like Spark Connect. Metrics reporting to the vendor is off.
   redpanda:
     image: redpandadata/redpanda:v26.3.2@sha256:ba4172f2ca0b196344b96a41e0ce557ddd3fab46523b0724df313ab87886ecdd
@@ -299,9 +299,11 @@ services:
       - --smp=1
       - --memory=512M
       - --kafka-addr=internal://0.0.0.0:9092
-      - --advertise-kafka-addr=internal://redpanda:9092
+      - --advertise-kafka-addr=internal://${KAFKA_BROKERS:?add to .env, see .env.example}
       - --set
       - redpanda.enable_metrics_reporter=false # rpk needs the value as its own argument
+    environment:
+      KAFKA_BROKERS: ${KAFKA_BROKERS:?add to .env, see .env.example} # read by rpk in scripts/smoke_etl.sh
     volumes:
       - redpanda-data:/var/lib/redpanda/data
     healthcheck:
@@ -324,7 +326,7 @@ services:
     restart: "no"
     entrypoint: ["python", "-m", "ingestion.clickstream"]
     environment:
-      KAFKA_BROKERS: redpanda:9092
+      KAFKA_BROKERS: ${KAFKA_BROKERS:?add to .env, see .env.example}
       CLICKSTREAM_EVENTS: ${CLICKSTREAM_EVENTS:-100000}
     depends_on:
       redpanda:

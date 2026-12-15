@@ -30,10 +30,12 @@ NON_SECRET = {
     "S3_BUCKET_WAREHOUSE": "warehouse",
     "POLARIS_PIPELINE_PRINCIPAL": "pipeline",
     "POLARIS_REALM": "POLARIS",
+    "POLARIS_DB_URL": "jdbc:postgresql://postgres:5432/polaris?currentSchema=polaris_schema",
     "SPARK_REMOTE": "sc://spark:15002",
     "TRINO_HOST": "trino",
     "TRINO_PORT": "8080",
     "SHOP_API_URL": "http://shop-api:8000",
+    "KAFKA_BROKERS": "redpanda:9092",
     "RUNTIME__DLTHUB_TELEMETRY": "false",
 }
 

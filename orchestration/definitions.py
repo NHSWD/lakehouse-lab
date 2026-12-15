@@ -99,7 +99,7 @@ class ShopConfig(dg.Config):
 
 
 def shop_url(env=os.environ) -> str:
-    return env.get("SHOP_API_URL") or "http://shop-api:8000"
+    return env["SHOP_API_URL"]
 
 
 @dlt_assets(
