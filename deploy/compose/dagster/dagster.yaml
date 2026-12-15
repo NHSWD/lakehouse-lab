@@ -13,6 +13,10 @@ storage:
 concurrency:
   runs:
     max_concurrent_runs: 1
+  # assets declaring a pool share its limit; the clickstream sink and (#122) table maintenance use `iceberg_writes`,
+  # which must never run together (ADR-0005 s6). A pool is unlimited until a limit is set.
+  pools:
+    default_limit: 1
 
 telemetry:
   enabled: false

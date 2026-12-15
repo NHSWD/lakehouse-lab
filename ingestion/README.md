@@ -8,6 +8,7 @@ One seed feeds every source (ADR-0005).
 | `shop.py` | `customers` and `products`, their simulated-day changes and invalid records |
 | `shop_api.py` | mock REST API over `shop.py`: `python -m ingestion.shop_api` |
 | `shop_dlt.py` | dlt pipeline: shop API -> Parquet in landing (`shop/<entity>/dt=`), incremental on `updated_at`, plus the manifests of `customers` and `products` |
+| `clickstream.py` | deterministic click events into Redpanda topic `clickstream`: `python -m ingestion.clickstream` |
 | `landing.py` | the immutable landing bucket: sinks, cumulative manifests, verification |
 
 Defaults: 10,000 history orders (about 30,000 items) over 30 days from 2026-01-01, 2,000 customers, 500 products. The
@@ -35,3 +36,18 @@ generated with another seed, start date or number of days, start the API with th
 `--start-date`, `--history-days`).
 
 PII columns (`shop.PII_COLUMNS`: name, email, phone, address) are fake and are tagged in dbt for M3 masking.
+
+## Clickstream producer
+A one-shot Compose service that `make up` never starts (`scale: 0`, 64 MiB, the budget guard counts it as 0 and ADR-0005 s8
+reserves it by hand). It creates the topic `clickstream` with 3 partitions if missing (so a consumer cannot create it with the
+wrong count), sends the events keyed by `session_id`, waits for every acknowledgement and exits non-zero if one fails.
+Run it from the repo root with the stack up:
+
+```sh
+COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.yml --profile core --profile etl \
+  run --rm --no-deps clickstream-producer [--events N] [--seed S]
+```
+
+Default 100,000 events, seed 42 (`CLICKSTREAM_EVENTS` overrides the default); `event_id` is `E` + the 1-based position, so the
+same call always produces the same events, and a second call duplicates them (allowed: silver removes duplicates). Bronze
+holds the raw JSON, `bronze.clickstream` is filled by the Dagster asset `bronze_clickstream` (`spark/README.md`).
