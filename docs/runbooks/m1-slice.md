@@ -1,5 +1,8 @@
 # Runbook: M1 slice demo
 
+> Superseded by `docs/runbooks/m2.md`: `make demo-m1` is now an alias of `make demo-m2`, because the Dagster job `orders_pipeline`
+> runs the whole dbt project, which needs every bronze table. This page describes the M1 slice (orders to gold) it still contains.
+
 The path: orders generator -> landing bucket -> Spark `bronze.orders` -> dbt `silver`/`gold` -> Dagster runs it all;
 Trino and DuckDB read the gold tables through Polaris. Profiles `core` + `etl`, a 14 GiB `mem_limit` budget (ADR-0002).
 
@@ -19,12 +22,12 @@ so running it again lands nothing new and reloads the same bronze partitions. La
 (`ingestion/README.md`): **another `ORDERS` value needs a reset first** (Clean state), as does a stack loaded by M1.
 
 ## What it checks
-The report is printed and written to `build/m1-demo-report.md`. A failed check gives a non-zero exit.
+The report is printed and written to `build/m2-demo-report.md`. A failed check gives a non-zero exit.
 
 | Check | Meaning |
 |---|---|
 | Dagster lineage and materialization | this run materialized all 6 assets, generate to gold |
-| dbt tests | every test listed in `EXPECTED_TESTS` (`tests/e2e/demo_m1.py`) exists, and every asset check of this run passed |
+| dbt tests | every test listed in `EXPECTED_TESTS` (`tests/e2e/demo_m2.py`) exists, and every asset check of this run passed |
 | landing, bronze | rows counted in the landed files = manifest = `bronze.orders` |
 | silver | `rows_written - duplicates_injected - invalid_injected`, unique `order_id` |
 | silver against source | every `order_id` has the `amount` and `status` of its row in the landed files |

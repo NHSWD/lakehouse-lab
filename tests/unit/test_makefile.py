@@ -170,3 +170,15 @@ def test_update_pr_rejects_non_digit_pr(pr):
     r = make("update-pr", f"PR={pr}")
     assert r.returncode == 2
     assert "INJECTED" not in r.stdout.replace("make update-pr PR=<n>", "")
+
+
+def test_demo_m2_starts_etl_then_runs_the_demo():
+    r = make("-n", "demo-m2", "ORDERS=1000")
+    assert r.returncode == 0
+    assert "PROFILES=etl" in r.stdout and "tests.e2e.demo_m2" in r.stdout
+    assert r.stdout.index("PROFILES=etl") < r.stdout.index("tests.e2e.demo_m2")
+    assert '--orders "$ORDERS"' in r.stdout
+
+
+def test_demo_m2_is_listed_in_help():
+    assert "demo-m2" in make("help").stdout
