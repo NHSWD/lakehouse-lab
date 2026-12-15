@@ -87,5 +87,5 @@ def test_maintenance_shares_the_pool_and_stays_out_of_the_pipelines():
     assert text.count("pool=ICEBERG_WRITES_POOL") == 2
     assert "def iceberg_maintenance" in text
     assert "PIPELINE_SELECTION = dg.AssetSelection.all() - MAINTENANCE_SELECTION" in text
-    assert "build_last_update_freshness_checks" in text and "weekly_maintenance" in text
+    assert "FreshnessPolicy.time_window" in text and "weekly_maintenance" in text
     assert "default_limit: 1" in (DAGSTER / "dagster.yaml").read_text()
