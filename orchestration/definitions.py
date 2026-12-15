@@ -1,12 +1,13 @@
 """Asset graph: generated_orders -> landing_files -> bronze_orders/order_items -> silver and gold (dbt); the dlt shop
-assets -> bronze_customers/products (ADR-0005). Manual runs only.
+assets -> bronze_customers/products, bronze_clickstream (ADR-0005). Schedules: `daily_batch` and `weekly_maintenance`
+(both start stopped); a freshness check on the streaming asset.
 
 Runs in the Dagster code-location container. Everything environment-specific comes from the environment (.env through
 Compose). The dbt manifest must exist before this module is imported (entrypoint-code.sh runs `dbt parse`).
 """
 
 import os
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import dagster as dg
@@ -18,6 +19,7 @@ from ingestion import landing, shop_dlt
 from ingestion import orders as gen
 from spark import bronze as bronze_job
 from spark import clickstream as clickstream_job
+from spark import maintenance as maintenance_job
 
 # the clickstream sink and table maintenance never run together (ADR-0005 s6); dagster.yaml limits the pool to 1
 ICEBERG_WRITES_POOL = "iceberg_writes"
@@ -155,6 +157,31 @@ def bronze_clickstream() -> dg.MaterializeResult:
     return dg.MaterializeResult(metadata=clickstream_job.run(os.environ))
 
 
+class MaintenanceConfig(dg.Config):
+    """Run config of `iceberg_maintenance`; age 0 with `retain_last: 1` expires fresh snapshots (demo)."""
+
+    namespaces: list[str] = list(maintenance_job.NAMESPACES)
+    tables: list[str] = []  # `namespace.table`; empty = every table of the namespaces
+    snapshot_max_age_hours: int = 24 * 7
+    retain_last: int = 5
+    orphan_older_than_hours: int = maintenance_job.MIN_ORPHAN_AGE_HOURS  # at least 24
+    orphan_dry_run: bool = True  # stays true until a planted orphan has been seen in a dry run (ADR-0005 s6)
+
+
+@dg.asset(group_name="maintenance", kinds={"spark", "iceberg"}, pool=ICEBERG_WRITES_POOL)
+def iceberg_maintenance(config: MaintenanceConfig) -> dg.MaterializeResult:
+    """rewrite_data_files, rewrite_manifests, expire_snapshots, remove_orphan_files on the lakehouse tables."""
+    opts = maintenance_job.Options(
+        namespaces=tuple(config.namespaces),
+        tables=tuple(config.tables),
+        snapshot_max_age_hours=config.snapshot_max_age_hours,
+        retain_last=config.retain_last,
+        orphan_older_than_hours=config.orphan_older_than_hours,
+        orphan_dry_run=config.orphan_dry_run,
+    )
+    return dg.MaterializeResult(metadata=maintenance_job.run(os.environ, opts))
+
+
 BRONZE_ASSETS = {
     "orders": bronze_orders,
     "order_items": bronze_order_items,
@@ -193,20 +220,50 @@ assets = [
     bronze_products,
     bronze_clickstream,
     dbt_models,
+    iceberg_maintenance,
 ]
 
 SHOP_SELECTION = dg.AssetSelection.assets(shop_dlt_assets, bronze_customers, bronze_products)
 CLICKSTREAM_SELECTION = dg.AssetSelection.assets(bronze_clickstream)
+MAINTENANCE_SELECTION = dg.AssetSelection.assets(iceberg_maintenance)
+PIPELINE_SELECTION = dg.AssetSelection.all() - MAINTENANCE_SELECTION
+
+# the sink is expected to run with each daily batch; one missed day is tolerated
+clickstream_freshness = dg.build_last_update_freshness_checks(
+    assets=[bronze_clickstream], lower_bound_delta=timedelta(hours=26)
+)
+freshness_sensor = dg.build_sensor_for_freshness_checks(
+    freshness_checks=clickstream_freshness,
+    name="clickstream_freshness_sensor",
+    default_status=dg.DefaultSensorStatus.RUNNING,
+)
+
+daily_batch = dg.define_asset_job("daily_batch", selection=PIPELINE_SELECTION)
+maintenance = dg.define_asset_job("maintenance", selection=MAINTENANCE_SELECTION)
 
 defs = dg.Definitions(
     assets=assets,
+    asset_checks=clickstream_freshness,
     jobs=[
-        dg.define_asset_job(
-            "orders_pipeline", selection=dg.AssetSelection.all() - SHOP_SELECTION - CLICKSTREAM_SELECTION
-        ),
+        dg.define_asset_job("orders_pipeline", selection=PIPELINE_SELECTION - SHOP_SELECTION - CLICKSTREAM_SELECTION),
         dg.define_asset_job("shop_pipeline", selection=SHOP_SELECTION),
         dg.define_asset_job("clickstream_pipeline", selection=CLICKSTREAM_SELECTION),
+        daily_batch,
+        maintenance,
     ],
+    schedules=[
+        # the whole graph in dependency order: orders, shop, clickstream, then silver and gold
+        dg.ScheduleDefinition(
+            job=daily_batch, cron_schedule="0 2 * * *", default_status=dg.DefaultScheduleStatus.STOPPED
+        ),
+        dg.ScheduleDefinition(
+            name="weekly_maintenance",
+            job=maintenance,
+            cron_schedule="0 4 * * 0",
+            default_status=dg.DefaultScheduleStatus.STOPPED,
+        ),
+    ],
+    sensors=[freshness_sensor],
     resources={"dbt": DbtCliResource(project_dir=dbt_project), "dlt": DagsterDltResource()},
     # one process per run: the code container has 1.5 GiB and every extra step process costs an interpreter
     executor=dg.in_process_executor,

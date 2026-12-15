@@ -80,3 +80,12 @@ def test_the_sink_asset_uses_the_shared_iceberg_pool():
     text = (ROOT / "orchestration" / "definitions.py").read_text()
     assert 'ICEBERG_WRITES_POOL = "iceberg_writes"' in text
     assert "pool=ICEBERG_WRITES_POOL" in text
+
+
+def test_maintenance_shares_the_pool_and_stays_out_of_the_pipelines():
+    text = (ROOT / "orchestration" / "definitions.py").read_text()
+    assert text.count("pool=ICEBERG_WRITES_POOL") == 2
+    assert "def iceberg_maintenance" in text
+    assert "PIPELINE_SELECTION = dg.AssetSelection.all() - MAINTENANCE_SELECTION" in text
+    assert "build_last_update_freshness_checks" in text and "weekly_maintenance" in text
+    assert "default_limit: 1" in (DAGSTER / "dagster.yaml").read_text()
