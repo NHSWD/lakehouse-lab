@@ -94,7 +94,11 @@ metadata-ingest: ## ingest Trino, dbt and Dagster metadata into OpenMetadata and
 
 demo-m2: ## M2 demo: start etl, run the pipeline for two simulated days via Dagster, verify it (ORDERS=1000 to scale; needs the stack lock)
 	@case "$$ORDERS" in *[!0-9]*) echo "invalid ORDERS (digits only)"; exit 2;; esac
-	@$(MAKE) --no-print-directory -f "$(MAKEFILE_DIR)Makefile" up PROFILES=etl
+	@# keep governance (and Trino's oauth2 mode, #160) when it is already running, so smoke-governance still passes afterwards
+	@profiles=etl; \
+		if COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" TRINO_AUTH=none docker compose -f "$(COMPOSE_FILE_ABS)" exec -T trino cat /etc/trino/config.properties 2>/dev/null | grep -q 'authentication.type=oauth2'; then profiles=etl,governance; fi; \
+		echo "demo-m2: make up PROFILES=$$profiles"; \
+		$(MAKE) --no-print-directory -f "$(MAKEFILE_DIR)Makefile" up PROFILES="$$profiles"
 	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" \
 		python -m tests.e2e.demo_m2 $${ORDERS:+--orders "$$ORDERS"}
 
