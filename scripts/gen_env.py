@@ -31,6 +31,7 @@ LATE_SECRETS = (
     # governance profile (ADR-0006); the databases are created by scripts/governance_db.sh with these passwords
     "KEYCLOAK_DB_PASSWORD",
     "OPENMETADATA_DB_PASSWORD",
+    "OPENMETADATA_ADMIN_PASSWORD",
     "KEYCLOAK_ADMIN_PASSWORD",
     "KEYCLOAK_CLIENT_TRINO_SECRET",
     "KEYCLOAK_CLIENT_DAGSTER_PROXY_SECRET",
@@ -97,7 +98,15 @@ def assignments(values: dict) -> str:
     return "".join(f"{name}={value}\n" for name, value in values.items())
 
 
+def om_password_ok(value: str) -> bool:
+    """OpenMetadata's rule: 8+ characters with an upper, a lower, a digit and a special character."""
+    return len(value) >= 8 and all(re.search(p, value) for p in ("[A-Z]", "[a-z]", "[0-9]", "[^A-Za-z0-9]"))
+
+
 def random_value(name: str) -> str:
+    if name == "OPENMETADATA_ADMIN_PASSWORD":
+        # "Om1@" supplies upper, lower, digit and special; `@` needs no quoting in .env, Compose or sh
+        return "Om1@" + secrets.token_hex(24)
     # hex: safe in JDBC URLs, JSON and shell; S3 access key is 20 chars, everything else 32 or 48
     if name.endswith("COOKIE_SECRET"):
         return secrets.token_hex(16)  # oauth2-proxy needs exactly 16, 24 or 32 bytes: 32 hex characters
@@ -142,6 +151,12 @@ def add_missing(env: Path, ports: dict[str, int], defaults: dict[str, str] | Non
     values = read_values(text)
     defaults = defaults or {}
     missing = {name: str(port) for name, port in ports.items() if not values.get(name)}
+    old = values.get("OPENMETADATA_ADMIN_PASSWORD")
+    if old and not om_password_ok(old):  # an earlier version generated hex; the server still has its initial password
+        text = "".join(ln + "\n" for ln in text.splitlines() if not ln.startswith("OPENMETADATA_ADMIN_PASSWORD="))
+        env.write_text(text)
+        values.pop("OPENMETADATA_ADMIN_PASSWORD")
+        print(f"{env}: OPENMETADATA_ADMIN_PASSWORD did not meet OpenMetadata's rule and is regenerated")
     missing |= {name: random_value(name) for name in LATE_SECRETS if not values.get(name)}
     missing |= {name: v for name, v in defaults.items() if not values.get(name)}
     for name, port in ports.items():

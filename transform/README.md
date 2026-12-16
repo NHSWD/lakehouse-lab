@@ -9,7 +9,7 @@ dbt project (dbt-trino) that builds silver and gold from the bronze tables in ca
 | `silver.customers`, `silver.products` | one per key | the latest version (by `updated_at`) of every valid record |
 | `silver.clickstream` | one per `event_id` | parsed JSON events, deduplicated (at-least-once bronze) |
 | `gold.daily_revenue`, `gold.orders_by_status` | day, status | the M1 tables, unchanged |
-| `gold.dim_customer` | one per customer version | SCD2 dbt snapshot of `silver.customers` (`dbt_valid_from`, `dbt_valid_to`, key `dbt_scd_id`); PII columns tagged `meta: {pii: true}` |
+| `gold.dim_customer` | one per customer version | SCD2 dbt snapshot of `silver.customers` (`dbt_valid_from`, `dbt_valid_to`, key `dbt_scd_id`); PII columns tagged `meta: {pii: true}` and `tags: [pii]` |
 | `gold.dim_product`, `gold.dim_date` | product, day | current attributes; calendar from the first to the last order or event day |
 | `gold.fct_order_items` | one per valid item of a valid order | `customer_key` is the `dim_customer` version valid at order time |
 | `gold.fct_page_views` | one per `page_view` event | `customer_key` is null for anonymous sessions |

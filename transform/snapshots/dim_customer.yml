@@ -17,11 +17,15 @@ snapshots:
         data_tests: [not_null]
       - name: name
         meta: {pii: true}
+        tags: [pii]
       - name: email
         meta: {pii: true}
+        tags: [pii]
       - name: phone
         meta: {pii: true}
+        tags: [pii]
       - name: address
         meta: {pii: true}
+        tags: [pii]
       - name: dbt_valid_from
         data_tests: [not_null]

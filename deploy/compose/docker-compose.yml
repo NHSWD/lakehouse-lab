@@ -615,6 +615,41 @@ services:
       retries: 30
       start_period: 90s
 
+  # on-demand metadata ingestion (ADR-0006 s4, s5): never started by `make up` (scale 0, counted as 0 by the budget guard; its
+  # 1 GiB is part of the governance budget). Run it with `make metadata-ingest`, which first copies the dbt manifest to
+  # build/metadata/ and then runs `docker compose run --rm --no-deps openmetadata-ingestion`.
+  openmetadata-ingestion:
+    image: lakehouse/openmetadata-ingestion:2.1.1.0
+    build: ./openmetadata-ingestion
+    profiles: [governance]
+    scale: 0
+    mem_limit: 1g
+    init: true
+    restart: "no"
+    entrypoint: ["python", "-m", "governance.ingest"]
+    environment:
+      OPENMETADATA_API: http://openmetadata-server:${CPORT_OPENMETADATA:?run make env}/api
+      DBT_MANIFEST: /data/manifest.json
+      DAGSTER_URL: http://dagster-webserver:${CPORT_DAGSTER:?run make env}
+      POLARIS_CATALOG: ${POLARIS_CATALOG:?add to .env, see .env.example}
+      TRINO_HOST: ${TRINO_HOST:?add to .env, see .env.example}
+      TRINO_TLS_PORT: ${CPORT_TRINO_HTTPS:?run make env}
+      TRINO_CA: /etc/trino-tls/trino.pem
+      KEYCLOAK_TOKEN_URL: http://keycloak:${CPORT_KEYCLOAK:?run make env}/realms/${KEYCLOAK_REALM:?add to .env, see .env.example}/protocol/openid-connect/token
+      KEYCLOAK_SVC_E2E_SECRET: ${KEYCLOAK_SVC_E2E_SECRET:?run make env}
+      OPENMETADATA_ADMIN_EMAIL: ${OPENMETADATA_ADMIN_EMAIL:?add to .env, see .env.example}
+      OPENMETADATA_ADMIN_PASSWORD: ${OPENMETADATA_ADMIN_PASSWORD:?run make env}
+    volumes:
+      - ../../governance:/app/governance:ro
+      - ../../build/metadata:/data:ro
+      - ./trino/tls/trino.pem:/etc/trino-tls/trino.pem:ro
+    healthcheck:
+      # a one-shot job has no service to probe; the check only keeps the "every service has one" rule uniform
+      test: ["CMD", "python", "-c", "import metadata"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
 volumes:
   seaweedfs-data:
   postgres-data:

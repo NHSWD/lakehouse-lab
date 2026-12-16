@@ -1,0 +1,2 @@
+# Direct pin of the ingestion image (ADR-0006 s4); the version is the server version. Regenerate requirements.txt after any change.
+openmetadata-ingestion[trino,dbt,dagster]==2.1.1.0

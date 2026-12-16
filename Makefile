@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor env up down reset smoke-core smoke-etl smoke-governance demo-m1 demo-m2 stack-lock stack-unlock
+.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor env up down reset smoke-core smoke-etl smoke-governance metadata-ingest demo-m1 demo-m2 stack-lock stack-unlock
 
 UV ?= uv
 BASE ?= origin/main
@@ -88,6 +88,9 @@ smoke-etl: ## etl smoke: health, UIs, Spark/Trino/DuckDB, shop API, Redpanda, Ju
 
 smoke-governance: ## governance smoke: Keycloak, SSO proxies, OpenMetadata, Trino TLS, existing clients (needs `make up PROFILES=etl,governance`)
 	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/smoke_governance.sh
+
+metadata-ingest: ## ingest Trino, dbt and Dagster metadata into OpenMetadata and add the landing lineage (needs `make up PROFILES=etl,governance` and a dbt run)
+	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/metadata_ingest.sh
 
 demo-m2: ## M2 demo: start etl, run the pipeline for two simulated days via Dagster, verify it (ORDERS=1000 to scale; needs the stack lock)
 	@case "$$ORDERS" in *[!0-9]*) echo "invalid ORDERS (digits only)"; exit 2;; esac

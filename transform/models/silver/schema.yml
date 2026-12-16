@@ -44,14 +44,18 @@ models:
         data_tests: [unique, not_null]
       - name: name
         meta: {pii: true}
+        tags: [pii]
         data_tests: [not_null]
       - name: email
         meta: {pii: true}
+        tags: [pii]
         data_tests: [not_null]
       - name: phone
         meta: {pii: true}
+        tags: [pii]
       - name: address
         meta: {pii: true}
+        tags: [pii]
       - name: updated_at
         data_tests: [not_null]
 
