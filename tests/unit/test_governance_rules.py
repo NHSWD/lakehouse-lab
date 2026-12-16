@@ -126,9 +126,14 @@ def test_every_trino_client_gets_the_trino_audience_and_no_account_audience_is_a
 
 
 def test_region_filter_covers_exactly_the_customer_tables():
-    # no country column exists, so only the tables with the address column are filtered (governance/README.md)
+    # the customer tables filter on address, the two gold facts on their customer_country column
     filtered = {(r["schema"], r["table"]) for r in RULES["tables"] if "filter" in r}
-    assert filtered == {("silver", "customers"), ("gold", "dim_customer")}
+    assert filtered == {
+        ("silver", "customers"),
+        ("gold", "dim_customer"),
+        ("gold", "fct_order_items"),
+        ("gold", "fct_page_views"),
+    }
     assert {r["user"] for r in RULES["tables"] if "filter" in r} == {rules.REGIONAL}
 
 
@@ -234,3 +239,20 @@ def test_iceberg_metadata_tables_bypass_no_mask_or_filter():
             assert rule is None or rule["privileges"] == [], (user, table)
     for user in ("data_engineer", "service-account-svc-dbt", "service-account-svc-dagster"):
         assert "SELECT" in first_match(user, "silver", "customers$files")["privileges"]
+
+
+def test_fact_country_filter_stays_in_sync_with_the_address_filter_and_dbt():
+    import re
+
+    cities = rules.REGION_CITIES
+    by_table = {r["table"]: r["filter"] for r in RULES["tables"] if r["user"] == rules.REGIONAL and "filter" in r}
+    addr = re.search(r", \(([^)]+)\) \[0-9\]", by_table["dim_customer"]).group(1).split("|")
+    for fact in rules.FACT_TABLES:
+        assert re.findall(r"'(\w+)'", by_table[fact]) == list(cities) == addr
+    project = (ROOT / "transform" / "dbt_project.yml").read_text()
+    assert re.search(r"region_cities: \[(.+)\]", project).group(1).split(", ") == list(cities)
+    macro = (ROOT / "transform" / "macros" / "customer_key.sql").read_text()
+    assert "as customer_country" in macro
+    gold = (ROOT / "transform" / "models" / "gold" / "schema.yml").read_text()
+    for fact in rules.FACT_TABLES:
+        assert "name: customer_country\n        data_type: varchar" in gold.split(f"name: {fact}\n")[1]

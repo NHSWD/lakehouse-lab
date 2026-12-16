@@ -9,6 +9,7 @@ select
     e.event_id,
     e.session_id,
     c.customer_key,
+    c.customer_country,
     e.product_id as product_key,
     cast(date_format(e.event_date, '%Y%m%d') as integer) as date_key,
     e.event_ts,

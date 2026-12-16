@@ -9,6 +9,7 @@ select
     i.order_item_id,
     i.order_id,
     c.customer_key,
+    c.customer_country,
     i.product_id as product_key,
     cast(date_format(o.order_date, '%Y%m%d') as integer) as date_key,
     o.order_ts,

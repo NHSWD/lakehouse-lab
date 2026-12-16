@@ -52,6 +52,9 @@ PII_SOURCES = {
 }
 # The data has no country column; addresses end in "<city> <zip>". The regional analyst's "country" is this city set.
 REGION_CITIES = ("Springfield", "Riverton", "Fairview", "Lakeside")
+# The gold facts carry the same city as the non-PII column `customer_country` (dbt macro customer_versions).
+FACT_REGION_FILTER = "customer_country IN (" + ", ".join(f"'{c}'" for c in REGION_CITIES) + ")"
+FACT_TABLES = ("fct_order_items", "fct_page_views")
 REGION_FILTER = "regexp_like(address, ', (" + "|".join(REGION_CITIES) + ") [0-9]{5}$')"
 
 MASKS = {
@@ -124,6 +127,9 @@ def build() -> dict:
         tables.append(table(ANALYST, schema, name, columns=masked))
         if schema == "gold":
             tables.append(table(SCIENTIST, schema, name, columns={c: hashed(c) for c in cols}))
+    # A dim_customer row filter does not limit the facts (ADR-0007 s3): filter them by their own column.
+    for fact in FACT_TABLES:
+        tables.append(table(REGIONAL, "gold", fact, filter_=FACT_REGION_FILTER))
     tables += [
         table(_users(ANALYST, REGIONAL), "silver|gold"),
         table(SCIENTIST + "|" + SVC_NOTEBOOKS, "gold"),

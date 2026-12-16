@@ -90,6 +90,8 @@ models:
               arguments:
                 to: ref('dim_customer')
                 field: dbt_scd_id
+      - name: customer_country
+        data_type: varchar
       - name: product_key
         data_type: varchar
         data_tests:
@@ -134,6 +136,8 @@ models:
               arguments:
                 to: ref('dim_customer')
                 field: dbt_scd_id
+      - name: customer_country
+        data_type: varchar
       - name: product_key
         data_type: varchar
         data_tests:
