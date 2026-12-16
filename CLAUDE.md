@@ -22,7 +22,7 @@ inconsistencies you found.
   `.venv/`, `build/`, `transform/target/`, `transform/logs/` or `uv.lock`.
 - `deploy/compose/` services and profiles · `deploy/ports.toml` host and container (`CPORT_*`) ports · `deploy/budgets.toml` RAM
 - `transform/models/` dbt bronze/silver/gold · `ingestion/` · `orchestration/` Dagster · `governance/` · `spark/`
-- `scripts/` stdlib tooling behind the Makefile · `tests/unit/` (the only pytest testpath) · `tests/e2e/`
+- `scripts/` tooling behind the Makefile · `tests/unit/` (the only pytest testpath) · `tests/e2e/`
 - Hub files most changes touch: `Makefile`, `deploy/compose/docker-compose.yml`, `deploy/ports.toml`, `scripts/gen_env.py`.
 
 ## Per-task workflow
