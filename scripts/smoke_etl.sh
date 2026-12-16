@@ -56,7 +56,9 @@ want = {
     "gold/fct_order_items": ["gold/dim_customer", "silver/order_items", "silver/orders"],
     "gold/fct_page_views": ["gold/dim_customer", "silver/clickstream"],
 }
-sys.exit(None if got == want else f"asset graph differs: {got}")
+# only the generate -> bronze -> silver -> gold chain is pinned; extra assets (e.g. iceberg_maintenance) are allowed
+bad = {k: got.get(k) for k, v in want.items() if got.get(k) != v}
+sys.exit(None if not bad else f"asset graph differs (key: got): {bad}")
 ' || fail "Dagster asset graph"
 echo "ok: asset graph generate -> bronze -> silver -> gold is loaded"
 
