@@ -100,7 +100,8 @@ def test_impersonation_is_the_agent_as_analyst_only():
 
 def test_realm_has_the_five_personas_and_the_agent():
     users = {u["username"]: u for u in REALM["users"]}
-    assert set(users) == {*rules.PERSONAS, rules.AGENT}
+    svc = {f"service-account-svc-{n}" for n in ("dbt", "dagster", "e2e", "notebooks")}
+    assert set(users) == {*rules.PERSONAS, rules.AGENT, *svc}
     for persona in rules.PERSONAS:
         assert users[persona]["credentials"][0]["value"] == "${KEYCLOAK_PERSONA_PASSWORD}"  # never a literal secret
     assert users[rules.AGENT]["serviceAccountClientId"] == "ai-agent" and "credentials" not in users[rules.AGENT]

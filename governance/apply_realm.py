@@ -24,7 +24,7 @@ REALM_FILE = ROOT / "deploy" / "compose" / "keycloak" / "realm.json"
 
 
 def render(text: str, env: dict[str, str]) -> dict:
-    """The realm file with every ${VAR} replaced by its value (a missing variable is an error, never an empty secret)."""
+    """The realm file with every ${VAR} replaced by its value (a missing variable is an error)."""
     missing = sorted(set(re.findall(r"\$\{(\w+)\}", text)) - set(env))
     if missing:
         raise KeyError(f"variables missing from the environment file: {', '.join(missing)}")
@@ -61,9 +61,8 @@ def main(argv: list[str] | None = None) -> int:
     except urllib.error.HTTPError as e:
         print(f"partial import failed: HTTP {e.code} {e.read().decode()[:300]}", file=sys.stderr)
         return 1
-    print(
-        f"realm {realm['realm']}: {res.get('added', 0)} added, {res.get('overwritten', 0)} overwritten, {res.get('skipped', 0)} skipped"
-    )
+    counts = ", ".join(f"{res.get(k, 0)} {k}" for k in ("added", "overwritten", "skipped"))
+    print(f"realm {realm['realm']}: {counts}")
     return 0
 
 
