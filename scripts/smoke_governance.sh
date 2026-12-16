@@ -75,4 +75,16 @@ if [ "$(trino "SELECT count(*) FROM ${POLARIS_CATALOG}.information_schema.tables
 else
   echo "skip: persona checks (silver.customers does not exist yet; run make demo-m2 first)"
 fi
+# metadata: the ingestion ran (`make metadata-ingest`): PII tags and landing-to-gold lineage are in OpenMetadata
+if dc run --rm --no-deps -T --entrypoint python openmetadata-ingestion -c "
+import json,os,urllib.request as u
+from governance import ingest
+api=os.environ['OPENMETADATA_API']
+t=ingest.om_token(api)
+r=u.Request(api+'/v1/services/databaseServices/name/'+ingest.TRINO_SERVICE,headers={'Authorization':'Bearer '+t})
+u.urlopen(r)" >/dev/null 2>&1; then
+  dc run --rm --no-deps -T openmetadata-ingestion --verify || fail "OpenMetadata PII tags or lineage"
+else
+  echo "skip: metadata checks (no ingested Trino service; run make metadata-ingest after make demo-m2)"
+fi
 echo "governance smoke passed"
