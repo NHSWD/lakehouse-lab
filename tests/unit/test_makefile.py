@@ -175,9 +175,16 @@ def test_update_pr_rejects_non_digit_pr(pr):
 def test_demo_m2_starts_etl_then_runs_the_demo():
     r = make("-n", "demo-m2", "ORDERS=1000")
     assert r.returncode == 0
-    assert "PROFILES=etl" in r.stdout and "tests.e2e.demo_m2" in r.stdout
-    assert r.stdout.index("PROFILES=etl") < r.stdout.index("tests.e2e.demo_m2")
+    assert "profiles=etl" in r.stdout and "tests.e2e.demo_m2" in r.stdout
+    assert r.stdout.index("profiles=etl") < r.stdout.index("tests.e2e.demo_m2")
     assert '--orders "$ORDERS"' in r.stdout
+
+
+def test_demo_m2_keeps_governance_when_trino_runs_in_oauth2_mode():
+    """#167: demo-m2 must not restart Trino with TRINO_AUTH=none under a running governance profile."""
+    out = make("-n", "demo-m2").stdout
+    assert "authentication.type=oauth2" in out and "profiles=etl,governance" in out
+    assert out.index("authentication.type=oauth2") < out.index('up PROFILES="$profiles"')
 
 
 def test_demo_m2_is_listed_in_help():

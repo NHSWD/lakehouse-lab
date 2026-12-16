@@ -237,6 +237,15 @@ def test_memory_report_flags_more_than_15_percent_over(gib, verdict):
     assert verdict in "\n".join(demo_m2.memory_report(use, use, rendered))
 
 
+def test_memory_report_ignores_containers_outside_the_demo_budget():
+    """#166: governance containers (opensearch, oauth2-proxy-*) are running but not in the etl budget."""
+    table = budget.load_table()
+    rendered = budget.Report(["core"], {"trino": ("core", 8 * budget.GIB, 1)}, [], 20 * budget.GIB, table)
+    use = {"trino": 2 * budget.GIB, "opensearch": budget.GIB, "oauth2-proxy-dagster": 1}
+    text = "\n".join(demo_m2.memory_report(use, use, rendered))
+    assert "| core | 2.00 |" in text and "opensearch" not in text
+
+
 @pytest.mark.skipif(not shutil.which("make"), reason="needs make")
 @pytest.mark.parametrize("orders", ["1; echo INJECTED", "abc", "-1"])
 def test_make_demo_rejects_unsafe_orders(orders):
