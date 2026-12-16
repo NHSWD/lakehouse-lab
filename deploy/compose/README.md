@@ -132,3 +132,25 @@ M2. **Open mode (`TRINO_AUTH=none`) is local-dev only**: `allow-all` trusts the 
 Trino's host ports bind to `127.0.0.1` (a unit test pins this in both modes). Compose has no default for `TRINO_AUTH` and
 refuses to start without `none` or `oauth2` (`make up` sets it; export it yourself for raw `docker compose` calls). `realm.json` is only imported into an empty Keycloak; to apply a changed file to a running stack use
 `python3 -m governance.apply_realm`. Persona checks: `governance/check_personas.py` (run by `make smoke-governance`).
+
+## `bi` and `obs` (ADR-0007, issue #179)
+`make up PROFILES=bi,obs` (core is implied; the full M4 set is `etl,governance,bi,obs`, 23 GiB of budget under the 24 GiB cap).
+`make up` creates the `superset` database and the `exporter` role in the core Postgres (`scripts/bi_obs_db.sh`, idempotent).
+`make smoke-bi` and `make smoke-obs` check them. Login through Keycloak, the Trino scrape, the `cube_sql` database, dashboards and
+the Dagster exporter come with G4, AI1 and D12; until then Superset has only the local `admin` (password `SUPERSET_ADMIN_PASSWORD`)
+and Grafana only `admin` (`GRAFANA_ADMIN_PASSWORD`).
+
+| Service | Image | `mem_limit` | Host port (127.0.0.1) | Health check |
+|---|---|---|---|---|
+| cube | cubejs/cube v1.8.42 | 512 MiB | 8100 (REST); SQL API 15432 internal | `/readyz` |
+| superset-init (one-shot) | built from `superset/` (6.1.0 + psycopg2, trino, authlib) | 768 MiB | none | exempt |
+| superset | same image | 1 GiB | 8088 | `/health` |
+| prometheus | prom/prometheus v3.17.0 (2 days retention) | 512 MiB | 9090 | `/-/ready` |
+| grafana | grafana/grafana 13.4.0 | 512 MiB | 3030 | `/api/health` |
+| cadvisor | ghcr.io/google/cadvisor v0.61.1 | 256 MiB | none | `/healthz` |
+| postgres-exporter | prometheuscommunity/postgres-exporter v0.21.1 | 64 MiB | none | `/metrics` |
+
+`bi` limits sum to 2.3 GiB of 3, `obs` to 1.32 GiB of 1.5 (the 128 MiB Dagster exporter of D12 completes the 1.47). cAdvisor is
+privileged and mounts the Docker socket read-only, so it is effectively root on the VM: it publishes no port and nothing else
+mounts the socket. The Cube models mount from `semantic/` (AI1). Measured after both smokes: cube 137, superset 200, grafana
+352, prometheus 59, cadvisor 24, postgres-exporter 12 MiB.

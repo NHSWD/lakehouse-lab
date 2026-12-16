@@ -55,6 +55,14 @@ LATE_SECRETS = (
     # audit log (G3): the writer's Keycloak client, and the bearer secret the Trino event listener sends it
     "KEYCLOAK_SVC_AUDIT_WRITER_SECRET",
     "AUDIT_INGEST_TOKEN",
+    # bi and obs profiles (ADR-0007): the Postgres roles are created by scripts/bi_obs_db.sh with these passwords
+    "SUPERSET_DB_PASSWORD",
+    "SUPERSET_SECRET_KEY",
+    "SUPERSET_ADMIN_PASSWORD",
+    "CUBE_API_SECRET",
+    "CUBE_SQL_PASSWORD",
+    "EXPORTER_DB_PASSWORD",
+    "GRAFANA_ADMIN_PASSWORD",
 )
 TLS_DIR = ROOT / "deploy" / "compose" / "trino" / "tls"
 TLS_SANS = "DNS:localhost,DNS:trino,IP:127.0.0.1"  # ADR-0006 s3: host clients and the Compose service name

@@ -1,6 +1,6 @@
-# `core`, `etl` and `governance` profiles (ADR-0002, ADR-0003, ADR-0006). Run through `make up` (budget guard + generated .env); a bare `docker compose`
+# `core`, `etl`, `governance`, `bi` and `obs` profiles (ADR-0002, ADR-0003, ADR-0006, ADR-0007). Run through `make up` (budget guard + generated .env); a bare `docker compose`
 # needs `--env-file ../../.env`. Every service has exactly one profile and a mem_limit (scripts/budget.py sums them).
-# No Docker socket is mounted anywhere. Host ports are PORT_* variables (defaults: deploy/ports.toml)
+# The Docker socket is mounted read-only only by cadvisor (ADR-0007 s6). Host ports are PORT_* variables (defaults: deploy/ports.toml)
 # and bind 127.0.0.1 only.
 name: lakehouse
 
@@ -24,6 +24,7 @@ services:
       SEAWEEDFS_VOLUME_PORT: ${CPORT_SEAWEEDFS_VOLUME:?run make env}
       SEAWEEDFS_FILER_PORT: ${CPORT_SEAWEEDFS_FILER:?run make env}
       SEAWEEDFS_S3_PORT: ${CPORT_SEAWEEDFS_S3:?run make env}
+      SEAWEEDFS_METRICS_PORT: ${CPORT_SEAWEEDFS_METRICS:?run make env} # Prometheus scrapes seaweedfs:<port> (obs profile)
     volumes:
       - seaweedfs-data:/data
       - ./seaweedfs/entrypoint.sh:/seaweedfs-entrypoint.sh:ro
@@ -686,9 +687,201 @@ services:
       timeout: 5s
       retries: 3
 
+  # `bi` profile (ADR-0007 s1, s5). Cube: REST published, Postgres-wire SQL API internal only; no Cube Store, no pre-aggregations.
+  cube:
+    image: cubejs/cube:v1.8.42@sha256:aa67717a00e00e5fa68319750846a96431ce28b0bf6ae77a3e1555e6fb0e6b10
+    profiles: [bi]
+    mem_limit: 512m
+    environment:
+      CUBEJS_DEV_MODE: "false"
+      CUBEJS_TELEMETRY: "false"
+      CUBEJS_CACHE_AND_QUEUE_DRIVER: memory # without Cube Store every query fails in production mode (research 0005 s1)
+      CUBEJS_API_SECRET: ${CUBE_API_SECRET:?run make env}
+      CUBEJS_PG_SQL_PORT: ${CPORT_CUBE_SQL:?run make env}
+      CUBE_SQL_PERSONAS: ${CUBE_SQL_PERSONAS:?add to .env, see .env.example} # personas allowed to log in to the SQL API
+      CUBE_SQL_PASSWORD: ${CUBE_SQL_PASSWORD:?run make env} # read by cube.js checkSqlAuth
+      CUBEJS_DB_TYPE: trino
+      CUBEJS_DB_HOST: trino
+      CUBEJS_DB_PORT: ${CPORT_TRINO_HTTPS:?run make env} # HTTPS only: the plain listener does not enforce tokens (ADR-0007 s4)
+      CUBEJS_DB_SSL: "true"
+      CUBEJS_DB_SSL_CA: /etc/trino-tls/trino.pem
+      CUBEJS_DB_PRESTO_CATALOG: ${POLARIS_CATALOG:?add to .env, see .env.example}
+      CUBEJS_DB_NAME: gold
+    volumes:
+      - ./cube/cube.js:/cube/conf/cube.js:ro
+      - ../../semantic:/cube/conf/model:ro # models, metrics and tests (AI1)
+      - ./trino/tls/trino.pem:/etc/trino-tls/trino.pem:ro
+    ports:
+      - "127.0.0.1:${PORT_CUBE_API:?run make env}:${CPORT_CUBE_API:?run make env}"
+    expose:
+      - "${CPORT_CUBE_SQL}"
+    depends_on:
+      trino:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:${CPORT_CUBE_API}/readyz', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  # Superset: custom image (drivers and authlib pinned), metadata in the core Postgres (scripts/bi_obs_db.sh creates the role).
+  superset-init:
+    image: lakehouse/superset:6.1.0
+    build:
+      context: ./superset
+    profiles: [bi]
+    mem_limit: 768m
+    restart: "no"
+    environment: &superset-env
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?run make env}
+      SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD:?run make env}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?run make env}
+      SUPERSET_DB_HOST: postgres
+      SUPERSET_DB_PORT: ${CPORT_POSTGRES:?run make env}
+      SUPERSET_DB_NAME: superset
+    command:
+      - sh
+      - -c
+      - >-
+        superset db upgrade &&
+        (superset fab create-admin --username admin --firstname Admin --lastname Admin --email admin@superset.local
+        --password "$$SUPERSET_ADMIN_PASSWORD" || superset fab reset-password --username admin --password "$$SUPERSET_ADMIN_PASSWORD") &&
+        superset init
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  superset:
+    image: lakehouse/superset:6.1.0
+    pull_policy: never # built by superset-init above
+    profiles: [bi]
+    mem_limit: 1024m
+    environment:
+      <<: *superset-env
+      SUPERSET_PORT: ${CPORT_SUPERSET:?run make env}
+      SERVER_WORKER_AMOUNT: "1"
+    command: ["/usr/bin/run-server.sh"]
+    ports:
+      - "127.0.0.1:${PORT_SUPERSET:?run make env}:${CPORT_SUPERSET:?run make env}"
+    depends_on:
+      superset-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:${CPORT_SUPERSET}/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # `obs` profile (ADR-0007 s6, s7). Limits sum to 1.47 of 1.5 GiB. The Dagster/Iceberg exporter (128 MiB) is D12's.
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    profiles: [obs]
+    mem_limit: 512m
+    environment:
+      CPORT_PROMETHEUS: ${CPORT_PROMETHEUS:?run make env}
+      CPORT_CADVISOR: ${CPORT_CADVISOR:?run make env}
+      CPORT_POSTGRES_EXPORTER: ${CPORT_POSTGRES_EXPORTER:?run make env}
+      CPORT_POLARIS_MGMT: ${CPORT_POLARIS_MGMT:?run make env}
+      CPORT_SEAWEEDFS_METRICS: ${CPORT_SEAWEEDFS_METRICS:?run make env}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        sed -e 's/[$$]{CPORT_PROMETHEUS}/'"$$CPORT_PROMETHEUS"'/g' -e 's/[$$]{CPORT_CADVISOR}/'"$$CPORT_CADVISOR"'/g'
+        -e 's/[$$]{CPORT_POSTGRES_EXPORTER}/'"$$CPORT_POSTGRES_EXPORTER"'/g' -e 's/[$$]{CPORT_POLARIS_MGMT}/'"$$CPORT_POLARIS_MGMT"'/g'
+        -e 's/[$$]{CPORT_SEAWEEDFS_METRICS}/'"$$CPORT_SEAWEEDFS_METRICS"'/g'
+        /etc/prometheus/prometheus.yml.tmpl > /tmp/prometheus.yml &&
+        exec /bin/prometheus --config.file=/tmp/prometheus.yml --web.listen-address=:$$CPORT_PROMETHEUS
+        --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=2d
+    volumes:
+      - ./prometheus/prometheus.yml.tmpl:/etc/prometheus/prometheus.yml.tmpl:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${PORT_PROMETHEUS:?run make env}:${CPORT_PROMETHEUS:?run make env}"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:${CPORT_PROMETHEUS}/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+  grafana:
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    profiles: [obs]
+    mem_limit: 512m
+    environment:
+      GF_SERVER_HTTP_PORT: ${CPORT_GRAFANA:?run make env}
+      CPORT_PROMETHEUS: ${CPORT_PROMETHEUS:?run make env} # the provisioned datasource URL
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run make env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    ports:
+      - "127.0.0.1:${PORT_GRAFANA:?run make env}:${CPORT_GRAFANA:?run make env}"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:${CPORT_GRAFANA}/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # cAdvisor holds the Docker socket (read-only) and runs privileged, so it is effectively root on the VM (ADR-0007 s6):
+  # no published port, and the only service in this file that mounts the socket. Flags are research 0005 s4.
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1@sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916
+    profiles: [obs]
+    mem_limit: 256m
+    privileged: true
+    cgroup: host
+    command:
+      - --port=${CPORT_CADVISOR:?run make env}
+      - --docker_only=true
+      - --housekeeping_interval=15s
+      - --enable_metrics=cpu,memory,network,diskIO
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.service
+    volumes:
+      - /:/rootfs:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:${CPORT_CADVISOR}/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.21.1@sha256:3b8e05a84282cd1199ad2fb6c66f362738bf4c68c1547d8f4226a34a7dd6d8d7
+    profiles: [obs]
+    mem_limit: 64m
+    command: ["--web.listen-address=:${CPORT_POSTGRES_EXPORTER:?run make env}"]
+    environment:
+      DATA_SOURCE_URI: postgres:${CPORT_POSTGRES:?run make env}/postgres?sslmode=disable
+      DATA_SOURCE_USER: exporter # created with pg_monitor by scripts/bi_obs_db.sh
+      DATA_SOURCE_PASS: ${EXPORTER_DB_PASSWORD:?run make env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:${CPORT_POSTGRES_EXPORTER}/metrics"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
 volumes:
   seaweedfs-data:
   postgres-data:
   dagster-storage:
   redpanda-data:
   opensearch-data:
+  prometheus-data:

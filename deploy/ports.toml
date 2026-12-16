@@ -62,6 +62,7 @@ dagster-grpc = 4000 # also literal in deploy/compose/dagster/workspace.yaml (no 
 shop-api = 8000
 redpanda-kafka = 9092
 jupyterlab = 8888
+postgres = 5432 # Postgres inside the Compose network (clients of the core database)
 keycloak = 8080
 oauth2-proxy = 4180
 openmetadata = 8585
