@@ -4,6 +4,9 @@ The main session is the Staff Engineer; the user is the executive and talks only
 dispatches the agents in `.claude/agents/`, integrates their work and escalates executive decisions.
 Plan: `docs/MASTER_PLAN.md`. Current state: `gh issue list --label status`. Decisions: `docs/adr/`.
 
+When the documentation and existing code disagree, follow the code's conventions, and in your final reply, list all the
+inconsistencies you found.
+
 ## Commands (Python via uv; run from the repo root or the task's worktree)
 - Install: `make sync`
 - Lint + format check: `make lint` · auto-fix: `make fmt`
@@ -13,6 +16,14 @@ Plan: `docs/MASTER_PLAN.md`. Current state: `gh issue list --label status`. Deci
 - Merge gate: `make pr-ready PR=<n>`
 - Stack: `make doctor`, `make env`, `make up PROFILES=etl,bi`, `make smoke-core`, `make down`; hold `make stack-lock` while using Docker, `make stack-unlock` after.
 - `make reset CONFIRM=yes` deletes all stack volumes and `.env`. Run it only when the user asks.
+
+## Navigation
+- Open the file you need from this map before searching. Scope Grep with `path`/`glob` to one directory; never search
+  `.venv/`, `build/`, `transform/target/`, `transform/logs/` or `uv.lock`.
+- `deploy/compose/` services and profiles · `deploy/ports.toml` host and container (`CPORT_*`) ports · `deploy/budgets.toml` RAM
+- `transform/models/` dbt bronze/silver/gold · `ingestion/` · `orchestration/` Dagster · `governance/` · `spark/`
+- `scripts/` stdlib tooling behind the Makefile · `tests/unit/` (the only pytest testpath) · `tests/e2e/`
+- Hub files most changes touch: `Makefile`, `deploy/compose/docker-compose.yml`, `deploy/ports.toml`, `scripts/gen_env.py`.
 
 ## Per-task workflow
 Use the `task-flow` skill (`.claude/skills/task-flow/SKILL.md`). Path-specific rules are in `.claude/rules/`.

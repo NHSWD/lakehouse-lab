@@ -228,3 +228,6 @@ __marimo__/
 
 # Trino self-signed TLS material (make env)
 deploy/compose/trino/tls/
+
+# dbt run logs
+transform/logs/
