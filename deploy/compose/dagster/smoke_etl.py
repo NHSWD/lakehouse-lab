@@ -11,8 +11,10 @@ from urllib.parse import urlsplit
 
 import boto3
 import duckdb
-import trino
 from pyspark.sql import SparkSession
+
+sys.path.insert(0, "/opt/dagster/code")  # piped into the code-location container
+from orchestration import trino_auth  # noqa: E402
 
 env = os.environ
 catalog, bucket = env["POLARIS_CATALOG"], env["S3_BUCKET_LANDING"]
@@ -46,7 +48,7 @@ try:
     row = spark.sql(f"SELECT count(*), sum(x) FROM {table}").first()
     check("Spark Connect read s3a CSV and wrote Iceberg", (row[0], row[1]))
 
-    cur = trino.dbapi.connect(host=env["TRINO_HOST"], port=int(env["TRINO_PORT"]), user="smoke").cursor()
+    cur = trino_auth.connect("svc-dagster", "smoke").cursor()
     cur.execute(f"SELECT count(*), sum(x) FROM {table}")
     check("Trino reads the Spark table", tuple(cur.fetchone()))
 

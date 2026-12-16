@@ -1,0 +1,212 @@
+{
+  "catalogs": [
+    {
+      "user": "data_engineer",
+      "allow": "all"
+    },
+    {
+      "user": "analyst|regional_analyst|data_scientist|auditor|service-account-svc-notebooks",
+      "allow": "read-only"
+    },
+    {
+      "user": "service-account-svc-dbt|service-account-svc-dagster|service-account-svc-e2e",
+      "allow": "all"
+    }
+  ],
+  "schemas": [
+    {
+      "user": "data_engineer|service-account-svc-dbt|service-account-svc-dagster|service-account-svc-e2e",
+      "owner": true
+    }
+  ],
+  "tables": [
+    {
+      "user": "data_engineer|service-account-svc-dbt|service-account-svc-dagster|service-account-svc-e2e",
+      "schema": ".*",
+      "table": ".*",
+      "privileges": [
+        "SELECT",
+        "INSERT",
+        "DELETE",
+        "UPDATE",
+        "OWNERSHIP"
+      ]
+    },
+    {
+      "user": ".*",
+      "schema": ".*",
+      "table": ".*\\$.*",
+      "privileges": []
+    },
+    {
+      "user": "regional_analyst",
+      "schema": "silver",
+      "table": "customers",
+      "privileges": [
+        "SELECT"
+      ],
+      "columns": [
+        {
+          "name": "name",
+          "mask": "CAST('****' AS varchar)"
+        },
+        {
+          "name": "email",
+          "mask": "CAST(regexp_replace(email, '^[^@]+', '****') AS varchar)"
+        },
+        {
+          "name": "phone",
+          "mask": "CAST(concat('***-', substr(phone, -4)) AS varchar)"
+        },
+        {
+          "name": "address",
+          "mask": "CAST('****' AS varchar)"
+        }
+      ],
+      "filter": "regexp_like(address, ', (Springfield|Riverton|Fairview|Lakeside) [0-9]{5}$')"
+    },
+    {
+      "user": "analyst",
+      "schema": "silver",
+      "table": "customers",
+      "privileges": [
+        "SELECT"
+      ],
+      "columns": [
+        {
+          "name": "name",
+          "mask": "CAST('****' AS varchar)"
+        },
+        {
+          "name": "email",
+          "mask": "CAST(regexp_replace(email, '^[^@]+', '****') AS varchar)"
+        },
+        {
+          "name": "phone",
+          "mask": "CAST(concat('***-', substr(phone, -4)) AS varchar)"
+        },
+        {
+          "name": "address",
+          "mask": "CAST('****' AS varchar)"
+        }
+      ]
+    },
+    {
+      "user": "regional_analyst",
+      "schema": "gold",
+      "table": "dim_customer",
+      "privileges": [
+        "SELECT"
+      ],
+      "columns": [
+        {
+          "name": "name",
+          "mask": "CAST('****' AS varchar)"
+        },
+        {
+          "name": "email",
+          "mask": "CAST(regexp_replace(email, '^[^@]+', '****') AS varchar)"
+        },
+        {
+          "name": "phone",
+          "mask": "CAST(concat('***-', substr(phone, -4)) AS varchar)"
+        },
+        {
+          "name": "address",
+          "mask": "CAST('****' AS varchar)"
+        }
+      ],
+      "filter": "regexp_like(address, ', (Springfield|Riverton|Fairview|Lakeside) [0-9]{5}$')"
+    },
+    {
+      "user": "analyst",
+      "schema": "gold",
+      "table": "dim_customer",
+      "privileges": [
+        "SELECT"
+      ],
+      "columns": [
+        {
+          "name": "name",
+          "mask": "CAST('****' AS varchar)"
+        },
+        {
+          "name": "email",
+          "mask": "CAST(regexp_replace(email, '^[^@]+', '****') AS varchar)"
+        },
+        {
+          "name": "phone",
+          "mask": "CAST(concat('***-', substr(phone, -4)) AS varchar)"
+        },
+        {
+          "name": "address",
+          "mask": "CAST('****' AS varchar)"
+        }
+      ]
+    },
+    {
+      "user": "data_scientist",
+      "schema": "gold",
+      "table": "dim_customer",
+      "privileges": [
+        "SELECT"
+      ],
+      "columns": [
+        {
+          "name": "name",
+          "mask": "CAST(to_hex(sha256(to_utf8(name))) AS varchar)"
+        },
+        {
+          "name": "email",
+          "mask": "CAST(to_hex(sha256(to_utf8(email))) AS varchar)"
+        },
+        {
+          "name": "phone",
+          "mask": "CAST(to_hex(sha256(to_utf8(phone))) AS varchar)"
+        },
+        {
+          "name": "address",
+          "mask": "CAST(to_hex(sha256(to_utf8(address))) AS varchar)"
+        }
+      ]
+    },
+    {
+      "user": "analyst|regional_analyst",
+      "schema": "silver|gold",
+      "table": ".*",
+      "privileges": [
+        "SELECT"
+      ]
+    },
+    {
+      "user": "data_scientist|service-account-svc-notebooks",
+      "schema": "gold",
+      "table": ".*",
+      "privileges": [
+        "SELECT"
+      ]
+    },
+    {
+      "user": "auditor",
+      "schema": "audit",
+      "table": ".*",
+      "privileges": [
+        "SELECT"
+      ]
+    },
+    {
+      "user": "data_engineer|analyst|regional_analyst|data_scientist|auditor|ai-agent|service-account-svc-notebooks",
+      "schema": "information_schema",
+      "table": ".*",
+      "privileges": [
+        "SELECT"
+      ]
+    }
+  ],
+  "impersonation": [
+    {
+      "original_user": "ai-agent",
+      "new_user": "analyst"
+    }
+  ]
+}

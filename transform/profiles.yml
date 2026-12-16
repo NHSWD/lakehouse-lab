@@ -1,15 +1,18 @@
-# No secrets: Trino has no authentication in M1 (ADR-0003 s5) and holds the Polaris and S3 credentials itself.
+# No secrets here. Trino holds the Polaris and S3 credentials itself. Without governance it has no authentication
+# (method none); with it (TRINO_AUTH=oauth2) orchestration/trino_auth.py sets the JWT of the svc-dbt service account.
 # Everything that differs between environments comes from the environment (.env through Compose).
 lakehouse:
   target: trino
   outputs:
     trino:
       type: trino
-      method: none
-      user: dbt
+      method: "{{ env_var('TRINO_DBT_METHOD', 'none') }}"
+      jwt_token: "{{ env_var('TRINO_JWT', '') }}"
+      user: "{{ env_var('TRINO_DBT_USER', 'dbt') }}"
       host: "{{ env_var('TRINO_HOST') }}"
-      port: "{{ env_var('TRINO_PORT') | int }}"
+      port: "{{ (env_var('TRINO_TLS_PORT', '0') if env_var('TRINO_AUTH', 'none') == 'oauth2' else env_var('TRINO_PORT')) | int }}"
       database: "{{ env_var('POLARIS_CATALOG') }}"
       schema: silver
-      http_scheme: http
+      http_scheme: "{{ 'https' if env_var('TRINO_AUTH', 'none') == 'oauth2' else 'http' }}"
+      cert: "{{ env_var('TRINO_CA') if env_var('TRINO_AUTH', 'none') == 'oauth2' else true }}"
       threads: 1

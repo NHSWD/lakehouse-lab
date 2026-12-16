@@ -67,6 +67,7 @@ up: ## budget-guarded start: make up PROFILES=etl,bi (core always included; refu
 		python3 -I $(MAKEFILE_DIR)scripts/gen_env.py --env "$$LAKEHOUSE_ENV_FILE" || exit $$?; \
 		export COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE"; \
 		python3 -I "$(BUDGET_PY)" --compose-file "$$f" check --profiles "$$PROFILES" || exit $$?; \
+		export TRINO_AUTH=none; case ",$$norm," in *,governance,*) export TRINO_AUTH=oauth2;; esac; \
 		case ",$$norm," in *,governance,*) \
 			COMPOSE_PROFILES=core docker compose -f "$$f" up -d --wait postgres || exit $$?; \
 			sh $(MAKEFILE_DIR)scripts/governance_db.sh || exit $$?;; esac; \

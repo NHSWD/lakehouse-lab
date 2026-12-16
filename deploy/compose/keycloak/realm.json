@@ -11,7 +11,21 @@
       "secret": "${KEYCLOAK_CLIENT_TRINO_SECRET}",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
-      "redirectUris": ["https://localhost:${PORT_TRINO_HTTPS}/oauth2/callback"]
+      "redirectUris": [
+        "https://localhost:${PORT_TRINO_HTTPS}/oauth2/callback"
+      ],
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     },
     {
       "clientId": "oauth2-proxy-dagster",
@@ -21,7 +35,9 @@
       "secret": "${KEYCLOAK_CLIENT_DAGSTER_PROXY_SECRET}",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
-      "redirectUris": ["http://localhost:${PORT_OAUTH2_PROXY_DAGSTER}/oauth2/callback"]
+      "redirectUris": [
+        "http://localhost:${PORT_OAUTH2_PROXY_DAGSTER}/oauth2/callback"
+      ]
     },
     {
       "clientId": "oauth2-proxy-jupyter",
@@ -31,7 +47,259 @@
       "secret": "${KEYCLOAK_CLIENT_JUPYTER_PROXY_SECRET}",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
-      "redirectUris": ["http://localhost:${PORT_OAUTH2_PROXY_JUPYTER}/oauth2/callback"]
+      "redirectUris": [
+        "http://localhost:${PORT_OAUTH2_PROXY_JUPYTER}/oauth2/callback"
+      ]
+    },
+    {
+      "clientId": "ai-agent",
+      "name": "M5 text-to-SQL agent (may only run queries as a persona, see governance/rules.py)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_AI_AGENT_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "lakehouse-cli",
+      "name": "Headless persona logins for demos and tests (password grant, no secret, 127.0.0.1 only)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "svc-dbt",
+      "name": "Service account of dbt (client credentials, ADR-0006 s3)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_SVC_DBT_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "attributes": {
+        "access.token.lifespan": "3600"
+      },
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "svc-dagster",
+      "name": "Service account of dagster (client credentials, ADR-0006 s3)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_SVC_DAGSTER_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "attributes": {
+        "access.token.lifespan": "3600"
+      },
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "svc-e2e",
+      "name": "Service account of e2e (client credentials, ADR-0006 s3)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_SVC_E2E_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "attributes": {
+        "access.token.lifespan": "3600"
+      },
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "svc-notebooks",
+      "name": "Service account of notebooks (client credentials, ADR-0006 s3)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_SVC_NOTEBOOKS_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "attributes": {
+        "access.token.lifespan": "3600"
+      },
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "data_engineer",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "data_engineer@demo.invalid",
+      "firstName": "Data",
+      "lastName": "Engineer",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "analyst",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "analyst@demo.invalid",
+      "firstName": "Ann",
+      "lastName": "Analyst",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KEYCLOAK_PERSONA_PASSWORD_ANALYST}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "regional_analyst",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "regional_analyst@demo.invalid",
+      "firstName": "Reg",
+      "lastName": "Analyst",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KEYCLOAK_PERSONA_PASSWORD_REGIONAL_ANALYST}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "data_scientist",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "data_scientist@demo.invalid",
+      "firstName": "Dana",
+      "lastName": "Scientist",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KEYCLOAK_PERSONA_PASSWORD_DATA_SCIENTIST}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "auditor",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "auditor@demo.invalid",
+      "firstName": "Audrey",
+      "lastName": "Auditor",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KEYCLOAK_PERSONA_PASSWORD_AUDITOR}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "ai-agent",
+      "enabled": true,
+      "serviceAccountClientId": "ai-agent"
+    },
+    {
+      "username": "service-account-svc-dbt",
+      "enabled": true,
+      "serviceAccountClientId": "svc-dbt"
+    },
+    {
+      "username": "service-account-svc-dagster",
+      "enabled": true,
+      "serviceAccountClientId": "svc-dagster"
+    },
+    {
+      "username": "service-account-svc-e2e",
+      "enabled": true,
+      "serviceAccountClientId": "svc-e2e"
+    },
+    {
+      "username": "service-account-svc-notebooks",
+      "enabled": true,
+      "serviceAccountClientId": "svc-notebooks"
     }
   ]
 }

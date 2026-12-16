@@ -3,44 +3,87 @@ version: 2
 models:
   - name: daily_revenue
     description: Orders per UTC day. total_amount covers every status, revenue excludes cancelled orders.
+    config:
+      contract: {enforced: true}
     columns:
       - name: order_date
+        data_type: date
         data_tests: [unique, not_null]
       - name: order_count
+        data_type: bigint
         data_tests: [not_null]
       - name: total_amount
+        data_type: decimal(38,2)
         data_tests: [not_null]
       - name: revenue
+        data_type: decimal(38,2)
         data_tests: [not_null]
 
   - name: orders_by_status
     description: Orders per status over all days.
+    config:
+      contract: {enforced: true}
     columns:
       - name: status
+        data_type: varchar
         data_tests: [unique, not_null]
       - name: order_count
+        data_type: bigint
         data_tests: [not_null]
       - name: total_amount
+        data_type: decimal(38,2)
         data_tests: [not_null]
 
   - name: dim_product
     description: Current product attributes (one row per product).
+    config:
+      contract: {enforced: true}
     columns:
       - name: product_key
+        data_type: varchar
         data_tests: [unique, not_null]
+      - name: product_id
+        data_type: varchar
+      - name: name
+        data_type: varchar
+      - name: category
+        data_type: varchar
+      - name: price
+        data_type: decimal(12,2)
+      - name: updated_at
+        data_type: timestamp(6)
 
   - name: dim_date
     description: One row per calendar day.
+    config:
+      contract: {enforced: true}
     columns:
       - name: date_key
+        data_type: integer
         data_tests: [unique, not_null]
+      - name: date_day
+        data_type: date
+      - name: year
+        data_type: bigint
+      - name: month
+        data_type: bigint
+      - name: day_of_month
+        data_type: bigint
+      - name: day_of_week
+        data_type: bigint
+      - name: is_weekend
+        data_type: boolean
 
   - name: fct_order_items
     description: One row per order item; customer_key is the dim_customer version valid at order time.
+    config:
+      contract: {enforced: true}
     columns:
       - name: order_item_id
+        data_type: varchar
         data_tests: [unique, not_null]
       - name: customer_key
+        data_type: varchar
         data_tests:
           - not_null
           - relationships:
@@ -48,6 +91,7 @@ models:
                 to: ref('dim_customer')
                 field: dbt_scd_id
       - name: product_key
+        data_type: varchar
         data_tests:
           - not_null
           - relationships:
@@ -55,34 +99,59 @@ models:
                 to: ref('dim_product')
                 field: product_key
       - name: date_key
+        data_type: integer
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('dim_date')
                 field: date_key
+      - name: order_id
+        data_type: varchar
+      - name: order_ts
+        data_type: timestamp(6) with time zone
+      - name: status
+        data_type: varchar
+      - name: quantity
+        data_type: integer
+      - name: unit_price
+        data_type: decimal(12,2)
+      - name: line_amount
+        data_type: decimal(22,2)
 
   - name: fct_page_views
     description: One row per page view; customer_key is null for an anonymous session, product_key for a non-product page.
+    config:
+      contract: {enforced: true}
     columns:
       - name: event_id
+        data_type: varchar
         data_tests: [unique, not_null]
       - name: customer_key
+        data_type: varchar
         data_tests:
           - relationships:
               arguments:
                 to: ref('dim_customer')
                 field: dbt_scd_id
       - name: product_key
+        data_type: varchar
         data_tests:
           - relationships:
               arguments:
                 to: ref('dim_product')
                 field: product_key
       - name: date_key
+        data_type: integer
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('dim_date')
                 field: date_key
+      - name: session_id
+        data_type: varchar
+      - name: event_ts
+        data_type: timestamp(6)
+      - name: url
+        data_type: varchar

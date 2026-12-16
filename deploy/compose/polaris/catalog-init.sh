@@ -71,4 +71,21 @@ for ns in bronze silver gold; do
     -H "Authorization: Bearer $ptok" -H 'Content-Type: application/json' -d "{\"namespace\":[\"$ns\"],\"properties\":{}}")
   ok_or_exists "namespace $ns" "$code"
 done
+# --- persona principals (ADR-0006 s3, G1). Native principals, mapped one to one to the personas that need direct table access:
+#   data_engineer -> the `pipeline` principal above (full catalog access, the engineering path for Spark, DuckDB, dbt)
+#   data_scientist -> principal `data_scientist`, catalog role gold_reader (read on the gold namespace only): the denial demo
+# analyst, regional_analyst and auditor get NO Polaris principal: they are served by Trino, where masks and filters apply.
+# A direct load outside the grants is refused by Polaris (403), whatever Trino would have allowed.
+DS="${DATA_SCIENTIST_PRINCIPAL:-data_scientist}"
+code=$(api POST /principals "$(printf '{"principal":{"name":"%s"},"credentialRotationRequired":false}' "$DS")")
+case "$code" in 2??) echo "principal $DS: created";; 409) echo "principal $DS: exists";; *) echo "principal $DS: HTTP $code" >&2; cat /tmp/resp >&2; exit 1;; esac
+code=$(api POST /principals/$DS/reset "$(printf '{"clientId":"%s","clientSecret":"%s"}' "${POLARIS_DATA_SCIENTIST_CLIENT_ID:?}" "${POLARIS_DATA_SCIENTIST_CLIENT_SECRET:?}")")
+case "$code" in 2??) echo "$DS credentials: set to supplied pair";; *) echo "reset $DS: HTTP $code" >&2; cat /tmp/resp >&2; exit 1;; esac
+ok_or_exists "principal role data_scientist_role" "$(api POST /principal-roles '{"principalRole":{"name":"data_scientist_role"}}')"
+ok_or_exists "assign data_scientist_role" "$(api PUT /principals/$DS/principal-roles '{"principalRole":{"name":"data_scientist_role"}}')"
+ok_or_exists "catalog role gold_reader" "$(api POST /catalogs/$CAT/catalog-roles '{"catalogRole":{"name":"gold_reader"}}')"
+for priv in NAMESPACE_LIST NAMESPACE_READ_PROPERTIES TABLE_LIST TABLE_READ_PROPERTIES TABLE_READ_DATA; do
+  ok_or_exists "grant $priv on gold" "$(api PUT /catalogs/$CAT/catalog-roles/gold_reader/grants "$(printf '{"grant":{"type":"namespace","namespace":["gold"],"privilege":"%s"}}' "$priv")")"
+done
+ok_or_exists "bind gold_reader" "$(api PUT /principal-roles/data_scientist_role/catalog-roles/$CAT '{"catalogRole":{"name":"gold_reader"}}')"
 echo "catalog-init: done"
