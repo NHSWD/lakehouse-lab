@@ -71,6 +71,7 @@ NON_SECRET = {
     "KEYCLOAK_REALM": "lakehouse",
     "KEYCLOAK_ADMIN_USER": "admin",
     "OPENMETADATA_ADMIN_EMAIL": "admin@open-metadata.org",
+    "CUBE_SQL_PERSONAS": "data_engineer,analyst,regional_analyst,business_user,data_scientist",
 }
 
 

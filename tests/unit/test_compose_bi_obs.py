@@ -4,7 +4,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from scripts import budget
+from scripts import budget, gen_env
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_DIR = ROOT / "deploy" / "compose"
@@ -50,14 +50,17 @@ def test_only_the_adr_ports_are_published():
     assert "expose" in SERVICES["cube"] and "15432" not in SERVICES["cube"]  # the SQL port comes from CPORT_CUBE_SQL
 
 
-def test_prometheus_targets_match_ports_toml():
-    text = (COMPOSE_DIR / "prometheus" / "prometheus.yml").read_text()
-    container = PORTS["container"]
-    assert f"cadvisor:{container['cadvisor']}" in text
-    assert f"postgres-exporter:{container['postgres-exporter']}" in text
-    assert f"seaweedfs:{container['seaweedfs-metrics']}" in text
-    assert f"polaris:{container['polaris-mgmt']}" in text
-    assert f"localhost:{container['prometheus']}" in text
+def test_prometheus_targets_use_container_port_variables():
+    text = (COMPOSE_DIR / "prometheus" / "prometheus.yml.tmpl").read_text()
+    names = ("prometheus", "cadvisor", "postgres-exporter", "polaris-mgmt", "seaweedfs-metrics")
+    used = set(re.findall(r"\$\{(CPORT_[A-Z_]+)\}", text))
+    assert used == {gen_env.port_var(n, "CPORT_") for n in names}
+    assert all(n in PORTS["container"] for n in names)
+    assert not re.search(r":\d{4}\b", text)
+    for var in used:  # passed to the container and substituted by the entrypoint
+        assert f"{var}: ${{{var}:?" in SERVICES["prometheus"]
+        assert f"${{{var}}}" in SERVICES["prometheus"]
+    assert "CPORT_PROMETHEUS" in SERVICES["grafana"]
 
 
 def test_superset_image_pins_base_and_extras():

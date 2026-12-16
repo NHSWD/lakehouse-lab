@@ -2,7 +2,7 @@
 // SQL API login: the shared password is the secret in .env (CUBE_SQL_PASSWORD); only known personas may connect, and the
 // user name becomes the security context. The per-persona Trino connection (driverFactory: svc-cube Bearer + user = persona
 // over HTTPS) is added by G4/AI1 once the Keycloak client exists.
-const PERSONAS = ["data_engineer", "analyst", "regional_analyst", "business_user", "data_scientist"];
+const PERSONAS = (process.env.CUBE_SQL_PERSONAS || "").split(",").map((p) => p.trim()).filter(Boolean); // from .env
 
 module.exports = {
   checkSqlAuth: async (req, user) => {

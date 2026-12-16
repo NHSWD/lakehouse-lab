@@ -7,7 +7,10 @@ admin created by the init job is the only login.
 import os
 
 SECRET_KEY = os.environ["SUPERSET_SECRET_KEY"]
-SQLALCHEMY_DATABASE_URI = f"postgresql+psycopg2://superset:{os.environ['SUPERSET_DB_PASSWORD']}@postgres:5432/superset"
+SQLALCHEMY_DATABASE_URI = (
+    f"postgresql+psycopg2://superset:{os.environ['SUPERSET_DB_PASSWORD']}"
+    f"@{os.environ['SUPERSET_DB_HOST']}:{os.environ['SUPERSET_DB_PORT']}/{os.environ['SUPERSET_DB_NAME']}"
+)
 # one worker, sync SQL Lab, no Redis or Celery (ADR-0007 s5)
 WTF_CSRF_ENABLED = True
 TALISMAN_ENABLED = False

@@ -698,6 +698,7 @@ services:
       CUBEJS_CACHE_AND_QUEUE_DRIVER: memory # without Cube Store every query fails in production mode (research 0005 s1)
       CUBEJS_API_SECRET: ${CUBE_API_SECRET:?run make env}
       CUBEJS_PG_SQL_PORT: ${CPORT_CUBE_SQL:?run make env}
+      CUBE_SQL_PERSONAS: ${CUBE_SQL_PERSONAS:?add to .env, see .env.example} # personas allowed to log in to the SQL API
       CUBE_SQL_PASSWORD: ${CUBE_SQL_PASSWORD:?run make env} # read by cube.js checkSqlAuth
       CUBEJS_DB_TYPE: trino
       CUBEJS_DB_HOST: trino
@@ -736,6 +737,9 @@ services:
       SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:?run make env}
       SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD:?run make env}
       SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:?run make env}
+      SUPERSET_DB_HOST: postgres
+      SUPERSET_DB_PORT: ${CPORT_POSTGRES:?run make env}
+      SUPERSET_DB_NAME: superset
     command:
       - sh
       - -c
@@ -775,13 +779,24 @@ services:
     image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     profiles: [obs]
     mem_limit: 512m
-    command:
-      - --config.file=/etc/prometheus/prometheus.yml
-      - --web.listen-address=:${CPORT_PROMETHEUS:?run make env}
-      - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=2d
+    environment:
+      CPORT_PROMETHEUS: ${CPORT_PROMETHEUS:?run make env}
+      CPORT_CADVISOR: ${CPORT_CADVISOR:?run make env}
+      CPORT_POSTGRES_EXPORTER: ${CPORT_POSTGRES_EXPORTER:?run make env}
+      CPORT_POLARIS_MGMT: ${CPORT_POLARIS_MGMT:?run make env}
+      CPORT_SEAWEEDFS_METRICS: ${CPORT_SEAWEEDFS_METRICS:?run make env}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        sed -e 's/[$$]{CPORT_PROMETHEUS}/'"$$CPORT_PROMETHEUS"'/g' -e 's/[$$]{CPORT_CADVISOR}/'"$$CPORT_CADVISOR"'/g'
+        -e 's/[$$]{CPORT_POSTGRES_EXPORTER}/'"$$CPORT_POSTGRES_EXPORTER"'/g' -e 's/[$$]{CPORT_POLARIS_MGMT}/'"$$CPORT_POLARIS_MGMT"'/g'
+        -e 's/[$$]{CPORT_SEAWEEDFS_METRICS}/'"$$CPORT_SEAWEEDFS_METRICS"'/g'
+        /etc/prometheus/prometheus.yml.tmpl > /tmp/prometheus.yml &&
+        exec /bin/prometheus --config.file=/tmp/prometheus.yml --web.listen-address=:$$CPORT_PROMETHEUS
+        --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=2d
     volumes:
-      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/prometheus.yml.tmpl:/etc/prometheus/prometheus.yml.tmpl:ro
       - prometheus-data:/prometheus
     ports:
       - "127.0.0.1:${PORT_PROMETHEUS:?run make env}:${CPORT_PROMETHEUS:?run make env}"
@@ -798,6 +813,7 @@ services:
     mem_limit: 512m
     environment:
       GF_SERVER_HTTP_PORT: ${CPORT_GRAFANA:?run make env}
+      CPORT_PROMETHEUS: ${CPORT_PROMETHEUS:?run make env} # the provisioned datasource URL
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run make env}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
@@ -849,7 +865,7 @@ services:
     mem_limit: 64m
     command: ["--web.listen-address=:${CPORT_POSTGRES_EXPORTER:?run make env}"]
     environment:
-      DATA_SOURCE_URI: postgres:5432/postgres?sslmode=disable
+      DATA_SOURCE_URI: postgres:${CPORT_POSTGRES:?run make env}/postgres?sslmode=disable
       DATA_SOURCE_USER: exporter # created with pg_monitor by scripts/bi_obs_db.sh
       DATA_SOURCE_PASS: ${EXPORTER_DB_PASSWORD:?run make env}
     depends_on:

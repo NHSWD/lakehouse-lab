@@ -1,0 +1,24 @@
+# Prometheus scrape config (ADR-0007 s6). The ${CPORT_*} placeholders are filled from the container
+# environment by the service entrypoint in docker-compose.yml (Prometheus has no env expansion of its own). Targets are Compose service names; nothing here is published to the host.
+# Added later: Trino (HTTPS + svc-prom token, G4), the Dagster/Iceberg exporter (D12).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:${CPORT_PROMETHEUS}"]
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:${CPORT_CADVISOR}"]
+  - job_name: postgres
+    static_configs:
+      - targets: ["postgres-exporter:${CPORT_POSTGRES_EXPORTER}"]
+  - job_name: polaris
+    metrics_path: /q/metrics
+    static_configs:
+      - targets: ["polaris:${CPORT_POLARIS_MGMT}"]
+  - job_name: seaweedfs
+    static_configs:
+      - targets: ["seaweedfs:${CPORT_SEAWEEDFS_METRICS}"]
