@@ -103,7 +103,7 @@ idempotently (the init script only runs on a fresh volume, so an existing stack 
 | openmetadata-migrate (one-shot) | openmetadata/server 2.1.1 | 1 GiB | none | exempt |
 | openmetadata-server | openmetadata/server 2.1.1 (`-Xmx768m`) | 1.5 GiB | 8585 (admin 8586 internal) | admin `/healthcheck` |
 
-`governance` total 4.88 GiB of 6 (audit-writer 128 MiB and the ingestion one-shot arrive with G3 and G2); `core+etl+governance` 16.56 GiB of 20.
+`governance` total 5.0 GiB of 6 (audit-writer 128 MiB added by G3, measured 13 MiB; the ingestion one-shot runs at scale 0); `core+etl+governance` 16.69 GiB of 20.
 Measured with `docker stats` after `make smoke-governance`: keycloak 564 MiB, opensearch 960 MiB, openmetadata-server 926 MiB, proxies 9 MiB each.
 
 - **TLS for Trino:** `make env` creates a self-signed PEM (certificate and private key, mode 0644, demo only: do not reuse it elsewhere) in `trino/tls/` (git-ignored; SAN `localhost`, `trino`, `127.0.0.1`) and Trino serves HTTPS on 8443
@@ -114,6 +114,15 @@ Measured with `docker stats` after `make smoke-governance`: keycloak 564 MiB, op
 - **Secrets:** Keycloak DB/admin passwords, client secrets, cookie secrets and `TRINO_SHARED_SECRET` are generated into `.env` by `make env`
   (an existing `.env` gets the missing ones and missing non-secret defaults, never an overwrite).
 - `make smoke-governance` checks all of the above (needs `etl` for the SSO proxy upstreams).
+
+## Audit log (issue #149)
+`audit-writer` (python:3.13-alpine pinned by digest, `governance/audit_writer.py` bind-mounted, 128 MiB, internal port 8700, health `/health`)
+receives Trino's completed-query events (`trino/http-event-listener.properties`, loaded in oauth2 mode only, bearer `AUDIT_INGEST_TOKEN`)
+and polls the Keycloak login events (admin API, client `svc-audit-writer` with `view-events` and the `kc-admin-api` scope
+Keycloak 26.8 requires). Both land in `<catalog>.audit.events` through Trino as `service-account-svc-audit-writer`, the only user
+that may write the `audit` schema. Only `auditor` reads it; everyone else, the engineer included, is denied. Trino does not wait for the
+writer: a stopped writer costs no query (the events of that window are lost, and the writer retries inserts while Trino is down).
+Checks: `governance/check_audit.py` (run by `make smoke-governance`).
 
 ## Governance access (issues #146, #148)
 With the `governance` profile `make up` sets `TRINO_AUTH=oauth2`: Trino serves HTTPS only, every client logs in to
