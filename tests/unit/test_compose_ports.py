@@ -38,7 +38,9 @@ ENTRY = re.compile(
     r'- "127\.0\.0\.1:\$\{(PORT_[A-Z0-9_]+):\?run make env\}:(\d+|\$\{CPORT_[A-Z0-9_]+:\?run make env\})"'
 )
 with open(PORTS_FILE, "rb") as f:
-    CONTAINER = {gen_env.port_var(n, "CPORT_"): p for n, p in tomllib.load(f)["container"].items()}
+    _toml = tomllib.load(f)
+CONTAINER = {gen_env.port_var(n, "CPORT_"): p for n, p in _toml["container"].items()}
+INTERNAL = set(_toml["container_internal"].values())  # image-internal ports that may stay literal
 
 
 @pytest.fixture(autouse=True)
@@ -129,6 +131,49 @@ def test_governance_container_ports_come_from_ports_toml():
         assert literal not in code, literal
     cfg = "".join(f.read_text() for f in (ROOT / "deploy" / "compose" / "trino").glob("config.*.properties"))
     assert not re.search(r"(port=|:)\d{4}", cfg)
+
+
+PORT_LIKE = re.compile(r"(?<![\w.])[1-9]\d{3,4}(?![\w.])")
+CONFIGS = [
+    *(ROOT / "deploy" / "compose").glob("*/*.sh"),
+    *(ROOT / "deploy" / "compose" / "trino").glob("config.*.properties"),
+    ROOT / "deploy" / "compose" / "dagster" / "dagster.yaml",
+]
+
+
+def _literal_ports(text: str) -> set[int]:
+    code = "\n".join(line.split(" #")[0] for line in text.splitlines() if not line.lstrip().startswith("#"))
+    return {int(m) for m in PORT_LIKE.findall(code)}
+
+
+def test_no_literal_core_container_port_in_compose_or_configs():
+    """Container ports come from `${CPORT_*}` (ports.toml [container]); only [container_internal] may stay literal."""
+    allowed = INTERNAL | {65536}  # 65536: the nofile ulimit
+    assert _literal_ports(COMPOSE) <= allowed, sorted(_literal_ports(COMPOSE) - allowed)
+    for f in CONFIGS:
+        assert _literal_ports(f.read_text()) <= allowed, f
+    assert "--port" not in (ROOT / "deploy" / "compose" / "jupyter" / "Dockerfile").read_text()  # Compose passes it
+    assert _literal_ports((ROOT / "deploy" / "compose" / "seaweedfs" / "entrypoint.sh").read_text()) <= allowed
+    for script in ("smoke_core.sh", "smoke_etl.sh", "smoke_governance.sh"):
+        assert not re.search(r"dc port \S+ \d", (ROOT / "scripts" / script).read_text()), script
+
+
+def test_dagster_workspace_port_matches_the_grpc_container_port():
+    """workspace.yaml cannot read the environment, so its literal must equal [container] dagster-grpc."""
+    ws = (ROOT / "deploy" / "compose" / "dagster" / "workspace.yaml").read_text()
+    assert re.search(r"^\s+port: (\d+)$", ws, re.M).group(1) == str(CONTAINER["CPORT_DAGSTER_GRPC"])
+
+
+def test_template_defaults_expand_to_ports_toml_and_unknown_names_fail(tmp_path):
+    env = tmp_path / ".env"
+    assert gen_env.main(["--env", str(env)]) == 0
+    values = gen_env.read_values(env.read_text())
+    assert values["S3_ENDPOINT"] == f"http://seaweedfs-s3:{CONTAINER['CPORT_SEAWEEDFS_S3']}"
+    assert values["TRINO_PORT"] == str(CONTAINER["CPORT_TRINO"])
+    assert all("${" not in v for v in values.values())
+    bad = tmp_path / "example"
+    bad.write_text("X=${CPORT_NOPE}\n")
+    assert gen_env.main(["--example", str(bad), "--env", str(tmp_path / "e2")]) == 2
 
 
 # ---- Trino auth modes (#158): open mode is local-dev only, so it must fail closed and stay on loopback

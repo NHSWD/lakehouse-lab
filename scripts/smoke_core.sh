@@ -25,7 +25,7 @@ set -a; . "$COMPOSE_ENV_FILES"; set +a
 C="${POLARIS_CATALOG:?}"
 LANDING="${S3_BUCKET_LANDING:?}"
 WAREHOUSE="${S3_BUCKET_WAREHOUSE:?}"
-s3="$(dc port seaweedfs 8333)" || fail "S3 port is not published"
+s3="$(dc port seaweedfs "${CPORT_SEAWEEDFS_S3:?}")" || fail "S3 port is not published"
 for b in "$LANDING" "$WAREHOUSE"; do
   code="$(curl -s -o /dev/null -w '%{http_code}' -I --user "$S3_ACCESS_KEY:$S3_SECRET_KEY" --aws-sigv4 aws:amz:${S3_REGION:?}:s3 "http://$s3/$b")"
   [ "$code" = 200 ] || fail "bucket $b: HTTP $code"

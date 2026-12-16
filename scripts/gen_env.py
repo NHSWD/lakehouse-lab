@@ -3,8 +3,8 @@
 
 Every variable in the template with an empty value gets a random value; a non-empty template value is kept.
 Each host port in deploy/ports.toml becomes `PORT_<NAME>`,
-each `[container]` port `CPORT_<NAME>`. An existing file only gets the port variables,
-LATE_SECRETS and non-secret template defaults it lacks.
+each `[container]` port `CPORT_<NAME>`; a `${CPORT_<NAME>}` in a template default is written as that port. An existing
+file only gets the port variables, LATE_SECRETS and non-secret template defaults it lacks.
 Also creates Trino's self-signed TLS PEM (ADR-0006) when missing.
 Usage: gen_env.py [--example PATH] [--env PATH] [--ports-file PATH]
 [--tls-dir PATH]. Exit 0 ok, 2 on usage error. Stdlib only.
@@ -82,6 +82,17 @@ def load_ports(path: Path) -> dict[str, int]:
     return ports
 
 
+def expand_ports(value: str, ports: dict[str, int]) -> str:
+    """Replace `${CPORT_<NAME>}` with its port; an unknown name is an error, never a literal `${...}` in `.env`."""
+
+    def sub(m: re.Match) -> str:
+        if m.group(1) not in ports:
+            raise ValueError(f"{m.group(1)} is not a [container] port of ports.toml")
+        return str(ports[m.group(1)])
+
+    return re.sub(r"\$\{(CPORT_[A-Z0-9_]+)\}", sub, value)
+
+
 def assignments(values: dict) -> str:
     return "".join(f"{name}={value}\n" for name, value in values.items())
 
@@ -144,12 +155,14 @@ def add_missing(env: Path, ports: dict[str, int], defaults: dict[str, str] | Non
     print(f"{env}: added {', '.join(missing)}")
 
 
-def generate(example: str) -> str:
+def generate(example: str, ports: dict[str, int] | None = None) -> str:
     out = []
     for line in example.splitlines():
         m = LINE.match(line)
         if m and not m.group(2).strip():
             line = f"{m.group(1)}={random_value(m.group(1))}"
+        elif m:
+            line = f"{m.group(1)}={expand_ports(m.group(2), ports or {})}"
         out.append(line)
     return "\n".join(out) + "\n"
 
@@ -167,16 +180,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"gen_env: cannot use {a.ports_file}: {e}", file=sys.stderr)
         return 2
     try:
-        text = generate(a.example.read_text())
-    except OSError as e:
-        print(f"gen_env: cannot read {a.example}: {e}", file=sys.stderr)
+        example = a.example.read_text()
+        text = generate(example, ports)
+        defaults = {k: expand_ports(v, ports) for k, v in read_values(example).items() if v}
+    except (OSError, ValueError) as e:
+        print(f"gen_env: cannot use {a.example}: {e}", file=sys.stderr)
         return 2
     ensure_tls(a.tls_dir or TLS_DIR)
     try:
         fd = os.open(a.env, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
         try:
-            add_missing(a.env, ports, {k: v for k, v in read_values(a.example.read_text()).items() if v})
+            add_missing(a.env, ports, defaults)
         except (OSError, UnicodeDecodeError) as e:
             print(f"gen_env: cannot update {a.env}: {e}", file=sys.stderr)
             return 2

@@ -31,7 +31,8 @@ spark.hadoop.fs.s3a.aws.credentials.provider org.apache.hadoop.fs.s3a.SimpleAWSC
 spark.hadoop.fs.s3a.access.key ${S3_ACCESS_KEY}
 spark.hadoop.fs.s3a.secret.key ${S3_SECRET_KEY}
 spark.redaction.regex (?i)secret|password|token|credential|access[._-]?key
-spark.ui.port 4040
+spark.ui.port ${SPARK_UI_PORT:?}
+spark.connect.grpc.binding.port ${SPARK_CONNECT_PORT:?}
 CONF
 # driver heap 2g of the 3 GiB mem_limit (<= 70%, ADR-0002 s3); local mode, so the driver is the whole Spark JVM
 exec /opt/spark/bin/spark-submit --class org.apache.spark.sql.connect.service.SparkConnectServer \

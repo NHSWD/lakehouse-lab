@@ -9,6 +9,7 @@ export TRINO_AUTH="${TRINO_AUTH:-none}" # compose requires it; only `make up` pi
 dc() { docker compose -f "$F" --profile core --profile etl "$@"; }
 fail() { echo "FAIL: $*" >&2; dc ps -a >&2 || true; exit 1; }
 
+set -a; . "$COMPOSE_ENV_FILES"; set +a # CPORT_* for the published-port lookups
 for s in spark dagster-daemon dagster-webserver shop-api redpanda jupyterlab; do
   st="$(dc ps --format '{{.Health}}' "$s")"
   [ "$st" = healthy ] || fail "$s is not healthy ($st)"
@@ -16,8 +17,8 @@ for s in spark dagster-daemon dagster-webserver shop-api redpanda jupyterlab; do
 done
 
 # the published UIs, from the host
-spark_ui="$(dc port spark 4040)" || fail "Spark UI port is not published"
-dagster="$(dc port dagster-webserver 3000)" || fail "Dagster port is not published"
+spark_ui="$(dc port spark "${CPORT_SPARK_UI:?}")" || fail "Spark UI port is not published"
+dagster="$(dc port dagster-webserver "${CPORT_DAGSTER:?}")" || fail "Dagster port is not published"
 curl -sf -o /dev/null "http://$spark_ui/api/v1/applications" || fail "Spark UI on $spark_ui"
 echo "ok: Spark UI answers on $spark_ui"
 q='{"query":"{ workspaceOrError { ... on Workspace { locationEntries { name loadStatus locationOrLoadError { __typename } } } } }"}'
@@ -99,7 +100,7 @@ rpk topic delete "$topic" >/dev/null || fail "Redpanda topic delete"
 echo "ok: Redpanda produce and consume on the advertised broker address"
 
 # JupyterLab from the host: refused without the token or with a wrong one, served with it
-jupyter="$(dc port jupyterlab 8888)" || fail "JupyterLab port is not published"
+jupyter="$(dc port jupyterlab "${CPORT_JUPYTERLAB:?}")" || fail "JupyterLab port is not published"
 status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 for path in api/status api/contents api/kernels; do
   code="$(status "http://$jupyter/$path")"
