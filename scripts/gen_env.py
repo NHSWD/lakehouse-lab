@@ -60,9 +60,9 @@ def read_values(text: str) -> dict[str, str]:
 def load_ports(path: Path) -> dict[str, int]:
     """`PORT_<NAME>` -> port for every `[profiles.*]` entry; of every profile, as Compose interpolates all services."""
     with open(path, "rb") as f:
-        profiles = tomllib.load(f).get("profiles", {})
+        data = tomllib.load(f)
+    profiles, container = data.get("profiles", {}), data.get("container", {})
     ports = {port_var(name): port for table in profiles.values() for name, port in table.items()}
-    container = tomllib.load(open(path, "rb")).get("container", {})
     ports |= {port_var(name, "CPORT_"): port for name, port in container.items()}
     if not ports or not all(type(p) is int and 1 <= p <= 65535 for p in ports.values()):
         raise ValueError("needs [profiles.*] tables of ports in 1..65535")
@@ -85,7 +85,7 @@ def ensure_tls(tls_dir: Path) -> None:
 
     Mode 0644 on purpose: the bind-mounted file must be readable by the `trino` user in the container (a Linux host
     would otherwise fail); the certificate only covers localhost, 127.0.0.1 and the service name, and the host
-    ports bind 127.0.0.1.
+    ports bind 127.0.0.1. The private key is in the same file: demo only, never reuse this PEM outside this stack.
     """
     pem = tls_dir / "trino.pem"
     if pem.exists():

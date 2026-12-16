@@ -106,7 +106,7 @@ idempotently (the init script only runs on a fresh volume, so an existing stack 
 `governance` total 4.88 GiB of 6 (audit-writer 128 MiB and the ingestion one-shot arrive with G3 and G2); `core+etl+governance` 16.56 GiB of 20.
 Measured with `docker stats` after `make smoke-governance`: keycloak 564 MiB, opensearch 960 MiB, openmetadata-server 926 MiB, proxies 9 MiB each.
 
-- **TLS for Trino:** `make env` creates a self-signed PEM in `trino/tls/` (git-ignored; SAN `localhost`, `trino`, `127.0.0.1`) and Trino serves HTTPS on 8443
+- **TLS for Trino:** `make env` creates a self-signed PEM (certificate and private key, mode 0644, demo only: do not reuse it elsewhere) in `trino/tls/` (git-ignored; SAN `localhost`, `trino`, `127.0.0.1`) and Trino serves HTTPS on 8443
   next to the unchanged HTTP listener on 8090. Existing clients (dbt, Dagster, notebooks, smoke scripts) keep working; OAuth2, HTTPS-only and the
   service-account switch land together in G1/D11 (ADR-0006 s3).
 - **Issuer:** `http://localhost:${PORT_KEYCLOAK}/realms/<realm>` for browsers and `iss`; containers use `http://keycloak:8080` for token and JWKS
