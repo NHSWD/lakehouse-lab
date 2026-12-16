@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -103,7 +104,8 @@ class DemoError(Exception):
 
 def compose(*args: str, stdin: str | None = None, timeout: int = 900) -> str:
     argv = ["docker", "compose", "-f", str(COMPOSE), "--profile", "core", "--profile", "etl", *args]
-    p = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout, check=False)
+    env = {**os.environ, "TRINO_AUTH": os.environ.get("TRINO_AUTH", "none")}  # compose requires it; exec/port never recreate
+    p = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout, check=False, env=env)
     if p.returncode != 0:
         raise DemoError(f"docker compose {args[0]} failed (exit {p.returncode}):\n{p.stderr.strip()[-3000:]}")
     return p.stdout
