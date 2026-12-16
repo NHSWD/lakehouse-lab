@@ -16,6 +16,8 @@ flags:
 vars:
   # the generator's contract (ingestion/orders.py STATUSES); a unit test keeps the two equal
   order_statuses: [placed, paid, shipped, delivered, cancelled]
+  # the regional_analyst's region (governance/rules.py REGION_CITIES); a unit test keeps the two equal
+  region_cities: [Springfield, Riverton, Fairview, Lakeside]
 
 models:
   lakehouse:

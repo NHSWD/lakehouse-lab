@@ -4,6 +4,8 @@
     select
         customer_id,
         dbt_scd_id as customer_key,
+        -- the region: the city that ends the address ("<street>, <city> <zip>"); not PII, so facts can carry it
+        regexp_extract(address, ', ([^,]+) [0-9]{5}$', 1) as customer_country,
         case
             when row_number() over (partition by customer_id order by dbt_valid_from) = 1
                 then timestamp '1970-01-01 00:00:00.000000'

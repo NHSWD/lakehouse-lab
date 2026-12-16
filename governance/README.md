@@ -13,13 +13,13 @@ shared and nothing is hard-coded. Tokens carry `aud=trino` through an audience m
 `make reset CONFIRM=yes` removes the `.env` of the checkout it runs from and fails if that checkout has none. Run it from a checkout
 or worktree that has the `.env` the stack was started with.
 
-## Known limit: the region filter covers only the customer tables
+## Region filter on the customer tables and the gold facts
 The `regional_analyst` sees only the customers whose address ends in one of four cities (`REGION_CITIES` in `rules.py`).
-The data has **no country or region column**, only the free-text address, so a row filter exists on `silver.customers` and
-`gold.dim_customer` only. Orders, order items, products, `daily_revenue` and the other gold tables have no column to filter on and
-are readable in full by the regional analyst (PII masks still apply to the customer tables). A real region needs a region column
-added upstream (source data, dbt models) first; `tests/unit/test_governance_rules.py` pins the covered tables, so widening the
-filter is a deliberate change.
+`silver.customers` and `gold.dim_customer` filter on `address`. `gold.fct_order_items` and `gold.fct_page_views` carry the
+non-PII column `customer_country` (the same city, from the dbt macro `customer_versions`) and are filtered on it, because a row
+filter on the dimension does not limit the facts (ADR-0007 s3). Anonymous page views have no country and are hidden from the
+regional analyst. Other gold tables (`daily_revenue`, `orders_by_status`, ...) have no customer column and stay readable in full.
+A unit test keeps both filters, the dbt var `region_cities` and the column in sync.
 
 ## Audit log (issue #149, ADR-0006 s7)
 Every completed Trino query and every Keycloak login lands in `<catalog>.audit.events` (`governance/audit_writer.py`, the

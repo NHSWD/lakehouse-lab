@@ -207,6 +207,24 @@
       ]
     },
     {
+      "user": "regional_analyst",
+      "schema": "gold",
+      "table": "fct_order_items",
+      "privileges": [
+        "SELECT"
+      ],
+      "filter": "customer_country IN ('Springfield', 'Riverton', 'Fairview', 'Lakeside')"
+    },
+    {
+      "user": "regional_analyst",
+      "schema": "gold",
+      "table": "fct_page_views",
+      "privileges": [
+        "SELECT"
+      ],
+      "filter": "customer_country IN ('Springfield', 'Riverton', 'Fairview', 'Lakeside')"
+    },
+    {
       "user": "analyst|regional_analyst",
       "schema": "silver|gold",
       "table": ".*",
