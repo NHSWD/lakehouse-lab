@@ -38,6 +38,11 @@ LATE_SECRETS = (
     "OAUTH2_PROXY_DAGSTER_COOKIE_SECRET",
     "OAUTH2_PROXY_JUPYTER_COOKIE_SECRET",
     "TRINO_SHARED_SECRET",
+    # identity and RBAC (G1): persona demo password, ai-agent secret, Polaris data_scientist principal
+    "KEYCLOAK_PERSONA_PASSWORD",
+    "KEYCLOAK_AI_AGENT_SECRET",
+    "POLARIS_DATA_SCIENTIST_CLIENT_ID",
+    "POLARIS_DATA_SCIENTIST_CLIENT_SECRET",
 )
 TLS_DIR = ROOT / "deploy" / "compose" / "trino" / "tls"
 TLS_SANS = "DNS:localhost,DNS:trino,IP:127.0.0.1"  # ADR-0006 s3: host clients and the Compose service name
