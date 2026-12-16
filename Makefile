@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor env up down reset smoke-core smoke-etl smoke-governance metadata-ingest demo-m1 demo-m2 demo-m3 stack-lock stack-unlock
+.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor env up down reset smoke-core smoke-etl smoke-governance smoke-bi smoke-obs metadata-ingest demo-m1 demo-m2 demo-m3 stack-lock stack-unlock
 
 UV ?= uv
 BASE ?= origin/main
@@ -60,7 +60,7 @@ doctor: ## preflight: Docker, RAM, arch, ports (DOCTOR_ARGS="--strict --json --p
 env: ## generate the git-ignored .env (0600) or add missing PORT_* variables; never overwrites a value
 	python3 -I $(MAKEFILE_DIR)scripts/gen_env.py --env "$$LAKEHOUSE_ENV_FILE"
 
-up: ## budget-guarded start: make up PROFILES=etl,bi (core always included; refuses above 20 GiB, ADR-0002)
+up: ## budget-guarded start: make up PROFILES=etl,bi (core always included; refuses above 24 GiB, ADR-0002)
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
 		f="$(COMPOSE_FILE_ABS)"; \
 		norm="$$(python3 -I "$(BUDGET_PY)" normalize --profiles "$$PROFILES")" || exit $$?; \
@@ -71,6 +71,9 @@ up: ## budget-guarded start: make up PROFILES=etl,bi (core always included; refu
 		case ",$$norm," in *,governance,*) \
 			COMPOSE_PROFILES=core docker compose -f "$$f" up -d --wait postgres || exit $$?; \
 			sh $(MAKEFILE_DIR)scripts/governance_db.sh || exit $$?;; esac; \
+		case ",$$norm," in *,bi,*|*,obs,*) \
+			COMPOSE_PROFILES=core docker compose -f "$$f" up -d --wait postgres || exit $$?; \
+			sh $(MAKEFILE_DIR)scripts/bi_obs_db.sh || exit $$?;; esac; \
 		COMPOSE_PROFILES="$$norm" docker compose -f "$$f" up -d --wait --build
 
 down: ## stop the stack and remove containers (named volumes, i.e. data, are kept)
@@ -88,6 +91,12 @@ smoke-etl: ## etl smoke: health, UIs, Spark/Trino/DuckDB, shop API, Redpanda, Ju
 
 smoke-governance: ## governance smoke: Keycloak, SSO proxies, OpenMetadata, Trino TLS, existing clients (needs `make up PROFILES=etl,governance`)
 	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/smoke_governance.sh
+
+smoke-bi: ## bi smoke: Cube and Superset health, admin login, SQL API login rules (needs `make up PROFILES=bi`)
+	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/smoke_bi.sh
+
+smoke-obs: ## obs smoke: Prometheus targets, cAdvisor and Postgres series, Grafana datasource (needs `make up PROFILES=obs`)
+	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/smoke_obs.sh
 
 metadata-ingest: ## ingest Trino, dbt and Dagster metadata into OpenMetadata and add the landing lineage (needs `make up PROFILES=etl,governance` and a dbt run)
 	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/metadata_ingest.sh

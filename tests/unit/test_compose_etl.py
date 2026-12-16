@@ -67,8 +67,12 @@ def test_jupyterlab_cannot_start_without_a_token():
     assert not re.search(r"(token|password)=", ETL["jupyterlab"] + dockerfile, re.I)
 
 
-def test_no_docker_socket_is_mounted():
-    assert "docker.sock" not in COMPOSE
+def test_only_cadvisor_mounts_the_docker_socket_read_only():
+    """ADR-0007 s6: cAdvisor needs it for per-container series; nothing else may have it."""
+    holders = {n for n, b in SERVICES.items() if "docker.sock" in b}
+    assert holders == {"cadvisor"}
+    assert "/var/run/docker.sock:/var/run/docker.sock:ro" in SERVICES["cadvisor"]
+    assert "ports:" not in SERVICES["cadvisor"]
 
 
 @pytest.mark.parametrize("image", ["spark", "dagster", "jupyter"])
@@ -105,7 +109,17 @@ def test_spark_redacts_every_secret_variable_name():
         assert regex.search(key), key
 
 
-@pytest.mark.parametrize("script", ["scripts/smoke_etl.sh", "deploy/compose/spark/entrypoint.sh"])
+@pytest.mark.parametrize(
+    "script",
+    [
+        "scripts/smoke_etl.sh",
+        "scripts/smoke_bi.sh",
+        "scripts/smoke_obs.sh",
+        "scripts/bi_obs_db.sh",
+        "deploy/compose/spark/entrypoint.sh",
+        "deploy/compose/seaweedfs/entrypoint.sh",
+    ],
+)
 def test_shell_scripts_parse(script):
     assert subprocess.run(["sh", "-n", str(ROOT / script)], capture_output=True).returncode == 0
 
