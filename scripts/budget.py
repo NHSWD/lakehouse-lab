@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`make up` RAM budget guard (ADR-0002): sum `mem_limit` of the selected services and refuse above 20 GiB.
+"""`make up` RAM budget guard (ADR-0002): sum `mem_limit` of the selected services and refuse above the limit.
 
 Reads the rendered Compose config (`docker compose config --format json`) through an injectable runner, so unit tests
 need no Docker. The budget table lives in deploy/budgets.toml (ADR-0002). Stdlib only.

@@ -30,7 +30,7 @@ def runner_for(config, rc=0, err="", calls=None):
 
 
 def test_budget_table_matches_adr_0002():
-    assert TABLE.limit_gib == 20
+    assert TABLE.limit_gib == 24
     assert TABLE.profiles == {"core": 5.5, "etl": 7, "governance": 6, "bi": 3, "ai": 2, "obs": 1.5}
     for name, profs in TABLE.combinations:
         assert "core" in profs
@@ -84,21 +84,21 @@ def test_within_budget_passes_with_breakdown():
     assert r.ok and r.total == 11 * GIB
     assert r.per_profile == {"core": 4 * GIB, "etl": 7 * GIB}
     text = b.render_report(r)
-    assert "core" in text and "etl" in text and "pg" in text and "11 GiB of 20 GiB" in text
+    assert "core" in text and "etl" in text and "pg" in text and "11 GiB of 24 GiB" in text
 
 
 def test_exactly_at_limit_passes_and_just_over_refuses():
-    assert b.evaluate(cfg(a=("core", "20g")), ["core"], TABLE).ok
-    r = b.evaluate(cfg(a=("core", "20g"), b=("etl", "1m")), ["core", "etl"], TABLE)
+    assert b.evaluate(cfg(a=("core", "24g")), ["core"], TABLE).ok
+    r = b.evaluate(cfg(a=("core", "24g"), b=("etl", "1m")), ["core", "etl"], TABLE)
     assert not r.ok and "over budget" in b.render_report(r)
 
 
 def test_over_budget_shows_per_profile_breakdown():
-    r = b.evaluate(cfg(a=("core", "6g"), s=("etl", "7g"), g=("governance", "8g")), ["core", "etl", "governance"], TABLE)
+    r = b.evaluate(cfg(a=("core", "8g"), s=("etl", "8g"), g=("governance", "9g")), ["core", "etl", "governance"], TABLE)
     text = b.render_report(r)
     assert not r.ok
-    assert "21 GiB of 20 GiB" in text and "1 GiB over budget" in text
-    assert "governance" in text and "over)" in text  # governance 8 > its 6 budget
+    assert "25 GiB of 24 GiB" in text and "1 GiB over budget" in text
+    assert "governance" in text and "over)" in text  # governance 9 > its 6 budget
 
 
 def test_service_without_mem_limit_is_refused_even_under_budget():
@@ -172,7 +172,7 @@ def test_main_exit_codes(tmp_path, capsys):
     f = tmp_path / "c.yml"
     f.write_text("")
     ok = runner_for(cfg(a=("core", "1g")))
-    over = runner_for(cfg(a=("core", "21g")))
+    over = runner_for(cfg(a=("core", "25g")))
     base = ["--compose-file", str(f)]
     assert b.main([*base, "check", "--profiles", "core"], ok) == 0
     assert b.main([*base, "check", "--profiles", "core"], over) == 1
@@ -246,7 +246,7 @@ def test_replicas_multiply_mem_limit_and_are_refused_over_budget():
     r = b.evaluate(config, ["core"], TABLE)
     assert r.total == 29 * GIB and not r.ok
     text = b.render_report(r)
-    assert "x 4 replicas" in text and "x 5 replicas" in text and "29 GiB of 20 GiB" in text
+    assert "x 4 replicas" in text and "x 5 replicas" in text and "29 GiB of 24 GiB" in text
 
 
 def test_scale_wins_over_deploy_replicas_and_default_is_one():

@@ -13,7 +13,7 @@ GIB = 2**30
 ARM = d.PlatformInfo("Darwin", "arm64", False, True, 32 * GIB)
 
 
-def info_ok(mem=24 * GIB, arch="aarch64", **extra):
+def info_ok(mem=26 * GIB, arch="aarch64", **extra):
     data = {
         "MemTotal": mem,
         "Architecture": arch,
@@ -125,11 +125,11 @@ def test_compose_runner_errors_and_no_docker():
     [
         (11.99, d.FAIL),
         (12, d.WARN),
-        (21.99, d.WARN),
-        (22, d.PASS),
-        (23.4, d.PASS),
-        (26, d.PASS),
-        (26.01, d.WARN),
+        (24.99, d.WARN),
+        (25, d.PASS),
+        (25.4, d.PASS),
+        (27, d.PASS),
+        (27.01, d.WARN),
         (64, d.WARN),
     ],
 )
@@ -140,11 +140,11 @@ def test_ram_boundaries(gib, status):
 def test_ram_warn_message_matches_adr_0002():
     r = d.check_ram(ARM, info_ok(mem=16 * GIB))
     assert r.status == d.WARN
-    assert "core plus one small profile only" in r.message
+    assert "the full M4 profile set needs 26 GB" in r.message
 
 
 def test_ram_thresholds_are_constants():
-    assert (d.RAM_FAIL_BELOW_GIB, d.RAM_PASS_MIN_GIB, d.RAM_PASS_MAX_GIB) == (12, 22, 26)
+    assert (d.RAM_FAIL_BELOW_GIB, d.RAM_PASS_MIN_GIB, d.RAM_PASS_MAX_GIB) == (12, 25, 27)
 
 
 @pytest.mark.parametrize("bad", [0, -1, None, "24", True])
