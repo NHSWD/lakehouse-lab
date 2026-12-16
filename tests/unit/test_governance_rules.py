@@ -193,3 +193,24 @@ def test_statement_follows_next_uri_and_sends_the_identity():
         assert _Trino.seen == [("Bearer tok", "analyst", "SELECT 1")]
     finally:
         srv.shutdown()
+
+
+def test_iceberg_metadata_tables_bypass_no_mask_or_filter():
+    """`customers$files` exposes raw column bounds: only the engineer and the writers may read `$` tables."""
+    for user in (
+        "analyst",
+        "regional_analyst",
+        "data_scientist",
+        "auditor",
+        "ai-agent",
+        "service-account-svc-notebooks",
+    ):
+        for schema, table in (
+            ("silver", "customers$files"),
+            ("gold", "dim_customer$files"),
+            ("gold", "dim_date$snapshots"),
+        ):
+            rule = first_match(user, schema, table)
+            assert rule is None or rule["privileges"] == [], (user, table)
+    for user in ("data_engineer", "service-account-svc-dbt", "service-account-svc-dagster"):
+        assert "SELECT" in first_match(user, "silver", "customers$files")["privileges"]

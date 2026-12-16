@@ -150,6 +150,17 @@ def main(argv: list[str] | None = None) -> int:
     for sql in (PLAIN, GOLD):
         expect(f"auditor is denied: {sql[:40]}...", denied("auditor", sql) is not None, "query succeeded")
 
+    # Iceberg metadata tables carry raw column bounds, so they are denied to everyone but the engineer
+    meta = (
+        "SELECT json_extract_scalar(readable_metrics, '$.email.lower_bound') "
+        'FROM {c}.silver."customers$files" LIMIT 1',
+        'SELECT count(*) FROM {c}.gold."dim_customer$files"',
+    )
+    for persona in ("analyst", "regional_analyst", "data_scientist", "auditor"):
+        for sql in meta:
+            expect(f"{persona} is denied metadata tables: {sql[-28:]}", denied(persona, sql) is not None, "succeeded")
+    expect("data_engineer may read metadata tables", bool(run("data_engineer", meta[1])))
+
     # ai-agent: no grants of its own; may run as analyst and nothing else
     agent = token(
         keycloak,

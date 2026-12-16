@@ -33,6 +33,12 @@
       ]
     },
     {
+      "user": ".*",
+      "schema": ".*",
+      "table": ".*\\$.*",
+      "privileges": []
+    },
+    {
       "user": "regional_analyst",
       "schema": "silver",
       "table": "customers",

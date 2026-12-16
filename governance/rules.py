@@ -103,6 +103,9 @@ def build() -> dict:
 
     all_privileges = ("SELECT", "INSERT", "DELETE", "UPDATE", "OWNERSHIP")
     tables = [table(_users(ENGINEER, writers), ".*", privileges=all_privileges)]
+    # Iceberg metadata tables (customers$files, $snapshots, ...) expose raw column bounds and bypass masks and filters:
+    # only the engineer and the writers above (first match wins) may read them; everyone else is denied.
+    tables.append(table(".*", ".*", r".*\$.*", privileges=()))
     for qualified, cols in pii.items():
         schema, name = qualified.split(".", 1)
         masked = {c: MASKS[c] for c in cols}
