@@ -1,0 +1,33 @@
+cubes:
+  # Not a gold table: a union of the two facts so that sessions and orders share one grain (no join fan-out).
+  - name: funnel
+    description: Sessions with page views and orders per day and country, the base of the conversion metric.
+    meta: {owner: marketing-analytics, source: gold.fct_page_views + gold.fct_order_items}
+    sql: >
+      SELECT date_key, customer_country, session_id, CAST(NULL AS varchar) AS order_id, CAST(NULL AS varchar) AS status
+      FROM gold.fct_page_views
+      UNION ALL
+      SELECT date_key, customer_country, CAST(NULL AS varchar), order_id, status
+      FROM gold.fct_order_items
+
+    dimensions:
+      - {name: date_key, sql: date_key, type: number}
+      - {name: customer_country, sql: customer_country, type: string}
+
+    measures:
+      - name: sessions
+        sql: session_id
+        type: count_distinct
+        description: Distinct sessions with a page view.
+        meta: {owner: marketing-analytics}
+      - name: orders
+        sql: order_id
+        type: count_distinct
+        filters: [{sql: "{CUBE}.status <> 'cancelled'"}]
+        description: Distinct non-cancelled orders.
+        meta: {owner: marketing-analytics}
+      - name: conversion
+        sql: "{orders} * 1.0 / NULLIF({sessions}, 0)"
+        type: number
+        description: Non-cancelled orders divided by sessions with a page view. Orders carry no session id, so this is a ratio of counts, not a per-session rate.
+        meta: {owner: marketing-analytics, unit: ratio}

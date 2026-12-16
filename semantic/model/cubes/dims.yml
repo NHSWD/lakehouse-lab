@@ -1,0 +1,21 @@
+cubes:
+  - name: dim_product
+    sql_table: gold.dim_product
+    description: Current product attributes (gold). Not PII.
+    meta: {owner: data-engineer}
+    dimensions:
+      - {name: product_key, sql: product_key, type: string, primary_key: true}
+      - {name: name, sql: name, type: string}
+      - {name: category, sql: category, type: string}
+      - {name: price, sql: price, type: number}
+
+  - name: dim_date
+    sql_table: gold.dim_date
+    description: One row per calendar day (gold).
+    meta: {owner: data-engineer}
+    dimensions:
+      - {name: date_key, sql: date_key, type: number, primary_key: true}
+      - {name: date_day, sql: date_day, type: time}
+      - {name: year, sql: year, type: number}
+      - {name: month, sql: month, type: number}
+      - {name: is_weekend, sql: is_weekend, type: boolean}

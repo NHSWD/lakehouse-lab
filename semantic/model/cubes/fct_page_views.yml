@@ -1,0 +1,31 @@
+cubes:
+  - name: fct_page_views
+    sql_table: gold.fct_page_views
+    description: One row per page view (gold). Anonymous sessions have no customer.
+    meta: {owner: data-engineer, source: transform/models/gold/fct_page_views.sql}
+
+    joins:
+      - name: dim_product
+        relationship: many_to_one
+        sql: "{CUBE}.product_key = {dim_product}.product_key"
+      - name: dim_date
+        relationship: many_to_one
+        sql: "{CUBE}.date_key = {dim_date}.date_key"
+
+    dimensions:
+      - {name: event_id, sql: event_id, type: string, primary_key: true}
+      - {name: session_id, sql: session_id, type: string}
+      - {name: url, sql: url, type: string}
+      - {name: customer_country, sql: customer_country, type: string, description: Non-PII; null for anonymous sessions.}
+      - {name: event_ts, sql: event_ts, type: time}
+
+    measures:
+      - name: page_views
+        type: count
+        description: Page view events.
+        meta: {owner: marketing-analytics}
+      - name: sessions
+        sql: session_id
+        type: count_distinct
+        description: Distinct sessions with at least one page view.
+        meta: {owner: marketing-analytics}
