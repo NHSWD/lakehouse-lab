@@ -30,8 +30,8 @@ from pathlib import Path
 PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
 
 # Thresholds (GiB of the Docker VM's MemTotal), final per ADR-0002 (docs/adr/0002-ram-budget-and-compose-profiles.md).
-RAM_PASS_MIN_GIB = 22
-RAM_PASS_MAX_GIB = 26
+RAM_PASS_MIN_GIB = 25  # ADR-0002 amendment 2026-12-16: a 26 GiB VM reports about 25.4
+RAM_PASS_MAX_GIB = 27
 RAM_FAIL_BELOW_GIB = 12
 HOST_RAM_MIN_GIB = 31  # a "32 GB" Mac reports slightly less
 
@@ -254,21 +254,21 @@ def check_ram(plat: PlatformInfo, info: DockerInfo) -> Result:
             "ram",
             FAIL,
             f"Docker VM has {gib:.1f} GiB (< {RAM_FAIL_BELOW_GIB})",
-            "Docker Desktop > Settings > Resources: raise Memory to ~24 GB",
+            "Docker Desktop > Settings > Resources: raise Memory to 26 GB",
         )
     elif gib < RAM_PASS_MIN_GIB:
         res = Result(
             "ram",
             WARN,
-            f"Docker VM has {gib:.1f} GiB (< {RAM_PASS_MIN_GIB}): enough for core plus one small profile only",
-            "raise Memory to ~24 GB before enabling extra profiles",
+            f"Docker VM has {gib:.1f} GiB (< {RAM_PASS_MIN_GIB}): the full M4 profile set needs 26 GB",
+            "raise Memory to 26 GB before enabling the M4 profiles",
         )
     elif gib > RAM_PASS_MAX_GIB:
         res = Result(
             "ram",
             WARN,
             f"Docker VM has {gib:.1f} GiB (> {RAM_PASS_MAX_GIB}): leaves the host short of RAM",
-            "lower Memory to ~24 GB",
+            "lower Memory to 26 GB",
         )
     else:
         res = Result("ram", PASS, f"Docker VM has {gib:.1f} GiB")

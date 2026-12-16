@@ -1,6 +1,6 @@
 # ADR-0002: RAM budget and Compose profile strategy
 
-- Status: accepted, amended 2026-12-14 (M2: `etl` 7 to 8 GiB) and 2026-12-15 (M3: limits trimmed, `core` 5.5, `etl` 7)
+- Status: accepted, amended 2026-12-14 (M2: `etl` 7 to 8 GiB), 2026-12-15 (M3: limits trimmed, `core` 5.5, `etl` 7) and 2026-12-16 (M4: cap 24 GiB, VM 26 GiB, **executive**)
 - Tag: **team** (ratifies the master-plan guard-rail; no scope change)
 - Date: 2026-12-11
 - Deciders: Staff Engineer
@@ -26,7 +26,7 @@ the first measured values replace them (see Review).
 | VM overhead (kernel, page cache, Docker daemon) | 4 | not allocatable to services |
 | **Service budget** | **20** | sum of `mem_limit` of every running service |
 
-Rule: **the sum of `mem_limit` over the running services must be <= 20 GiB.** Limits, not observed usage, are what is summed, so
+Rule: **the sum of `mem_limit` over the running services must be <= 20 GiB** (24 GiB from the 2026-12-16 amendment). Limits, not observed usage, are what is summed, so
 the check is static and reproducible.
 
 ### 2. Profiles
@@ -44,7 +44,7 @@ starts nothing. Budgets are `mem_limit` sums in GiB (estimates).
 | | Sum of all profiles | 25 (5 over budget, on purpose) |
 
 The full stack is **not** meant to run at once. Allowed combinations are any set of profiles whose budgets sum to <= 20 that
-includes `core`. Examples: `core+etl` = 12.5 (the M1 and M2 demos), `core+etl+governance` = 18.5 (M3), `core+etl+bi+obs` = 17 (M4),
+includes `core`. Examples: `core+etl` = 12.5 (the M1 and M2 demos), `core+etl+governance` = 18.5 (M3), `core+etl+governance+bi+obs` = 23 (M4, amended 2026-12-16),
 `core+governance+bi+ai` = 16.5 (M5 persona demo). Each milestone demo declares its profile set.
 
 **Plan wording:** the master plan says M1 runs "Compose profile `core`" with Spark, Dagster and dbt. This ADR supersedes that
@@ -113,6 +113,14 @@ a JVM limit never drops below its `-Xmx` / 0.7. Trino (2.1 of 2.5 GiB), Spark (2
 `core` goes from 5.56 to 5.31 GiB of limits, `etl` from 7.19 to 6.44. The profile budgets become `core` 5.5 and `etl` 7 (the
 `etl` 8 of the M2 amendment is withdrawn), `governance` stays 6 and holds exactly the ADR-0006 s8 list. `core+etl+governance`
 is 18.5 of budget and 17.75 of limits, 2.25 GiB under the 20 GiB cap, which does not move. The three limits change in `docker-compose.yml` in the same PR as this amendment. If a measured peak after the trim exceeds 85% of its new limit, the limit goes back and this table is amended.
+
+**Amendment (2026-12-16, M4; tag: executive, plan decision 1 in #175; ADR-0007 s7):** the cap goes from **20 to 24 GiB** so that
+`core+etl+governance+bi+obs` (5.5 + 7 + 6 + 3 + 1.5 = 23 GiB of budget) fits with 1 GiB of slack. The Docker Desktop VM must be at least
+**26 GiB**, which leaves the host 6 GiB (the 28 GiB VM rejected below is still rejected). Docker reports `MemTotal` about 0.6 GiB under
+the setting, so `make doctor` passes between 25 and 27 GiB reported, warns below 25 (the full M4 set may not fit) and above 27, and fails
+below 12 as before. The `bi` (3) and `obs` (1.5) budgets are unchanged; `obs` has only 0.03 GiB of slack (limits 1.47). M3 peaks were 9.44 GiB
+against 16.69 GiB of limits, so real use stays far below the cap. The tables above keep their figures, with the rule now "sum of `mem_limit` <= 24 GiB".
+The M4 combination in section 2 is `core+etl+governance+bi+obs` = 23.
 
 ## Alternatives considered
 - **Sum observed usage instead of limits**: reflects reality, but is not reproducible and cannot run before the stack is up.
