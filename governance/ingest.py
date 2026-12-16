@@ -69,11 +69,35 @@ def wait_for(url: str, seconds: int = 300) -> None:
             time.sleep(3)
 
 
-def om_token(api: str, env=os.environ) -> str:
-    """JWT of the OpenMetadata admin (basic auth, ADR-0006 s4). The credentials default to the product's own."""
-    email = env.get("OPENMETADATA_ADMIN_EMAIL", "admin@open-metadata.org")
-    password = env.get("OPENMETADATA_ADMIN_PASSWORD", "admin")
+# OpenMetadata creates its admin with this password and has no setting to choose another (v2.1 docs). Used once, to
+# rotate to the generated OPENMETADATA_ADMIN_PASSWORD; after that the product default no longer works.
+INITIAL_ADMIN_PASSWORD = "admin"
+
+
+def om_login(api: str, email: str, password: str) -> str:
     return request("POST", f"{api}/v1/users/login", {"email": email, "password": b64(password)})["accessToken"]
+
+
+def om_token(api: str, env=os.environ) -> str:
+    """JWT of the OpenMetadata admin, signed in with the generated password (`make env`). On a fresh server the admin
+    still has the product's initial password: the first call rotates it to the generated one."""
+    email, password = env["OPENMETADATA_ADMIN_EMAIL"], env["OPENMETADATA_ADMIN_PASSWORD"]
+    try:
+        return om_login(api, email, password)
+    except RuntimeError as err:
+        if "HTTP 40" not in str(err):  # 400/401: the generated password is not set yet
+            raise
+    token = om_login(api, email, INITIAL_ADMIN_PASSWORD)
+    body = {
+        "username": email.split("@", 1)[0],
+        "oldPassword": INITIAL_ADMIN_PASSWORD,
+        "newPassword": password,
+        "confirmPassword": password,
+        "requestType": "SELF",
+    }
+    request("PUT", f"{api}/v1/users/changePassword", body, {"Authorization": f"Bearer {token}"})
+    print("openmetadata: admin password rotated to the generated one", flush=True)
+    return om_login(api, email, password)
 
 
 def trino_token(env=os.environ) -> str:

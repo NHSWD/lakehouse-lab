@@ -637,6 +637,8 @@ services:
       TRINO_CA: /etc/trino-tls/trino.pem
       KEYCLOAK_TOKEN_URL: http://keycloak:${CPORT_KEYCLOAK:?run make env}/realms/${KEYCLOAK_REALM:?add to .env, see .env.example}/protocol/openid-connect/token
       KEYCLOAK_SVC_E2E_SECRET: ${KEYCLOAK_SVC_E2E_SECRET:?run make env}
+      OPENMETADATA_ADMIN_EMAIL: ${OPENMETADATA_ADMIN_EMAIL:?add to .env, see .env.example}
+      OPENMETADATA_ADMIN_PASSWORD: ${OPENMETADATA_ADMIN_PASSWORD:?run make env}
     volumes:
       - ../../governance:/app/governance:ro
       - ../../build/metadata:/data:ro

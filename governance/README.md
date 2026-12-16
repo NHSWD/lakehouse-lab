@@ -29,5 +29,6 @@ container and runs the one-shot `openmetadata-ingestion` container (`ingest.py`,
   reports these (Spark and dlt emit no lineage; Spark OpenLineage is out of scope), so `ingest.py` writes them, mirroring `LANDING`.
 Result: landing -> bronze -> silver -> gold in the OpenMetadata UI (port 8585). `python -m governance.ingest --verify` (run through
 `smoke-governance`) checks the PII tags and the upstream of `gold.fct_order_items`.
-The ingestion signs in with OpenMetadata's default admin (`OPENMETADATA_ADMIN_EMAIL`/`_PASSWORD` override it); the UI is on
-loopback only, and its own basic auth is the documented M3 gap.
+The ingestion signs in as the OpenMetadata admin with the generated `OPENMETADATA_ADMIN_PASSWORD`. OpenMetadata has no setting
+for the initial password, so on a fresh server the first run rotates the product's initial one (`INITIAL_ADMIN_PASSWORD`, used
+only for that) to the generated one. The UI is on loopback only; its own basic auth is the documented M3 gap.

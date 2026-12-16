@@ -101,3 +101,38 @@ def test_the_image_pins_the_server_version_with_hashes():
     assert "openmetadata/server:2.1.1@" in COMPOSE
     assert "--require-hashes" in (base / "Dockerfile").read_text()
     assert "--hash=sha256:" in (base / "requirements.txt").read_text()
+
+
+def test_admin_password_is_generated_and_never_defaults():
+    from scripts import gen_env  # noqa: PLC0415
+
+    assert "OPENMETADATA_ADMIN_PASSWORD" in gen_env.LATE_SECRETS
+    assert "OPENMETADATA_ADMIN_PASSWORD=\n" in (ROOT / ".env.example").read_text()
+    assert "OPENMETADATA_ADMIN_PASSWORD:?" in COMPOSE
+    assert not re.search(r"OPENMETADATA_ADMIN_[A-Z]+:-", COMPOSE)  # no fallback value in Compose
+    src = (ROOT / "governance" / "ingest.py").read_text()
+    assert src.count("INITIAL_ADMIN_PASSWORD") >= 3 and 'get("OPENMETADATA_ADMIN_PASSWORD"' not in src
+
+
+def test_om_token_rotates_the_initial_password_once(monkeypatch):
+    calls = []
+
+    def fake(method, url, body=None, headers=None, timeout=60):
+        calls.append((method, url.rsplit("/", 1)[1], body and body.get("password")))
+        if url.endswith("/login") and body["password"] == ingest.b64("initial-not-it"):
+            return {"accessToken": "T"}
+        if url.endswith("/login") and body["password"] == ingest.b64(ingest.INITIAL_ADMIN_PASSWORD) and not rotated:
+            return {"accessToken": "T0"}
+        if url.endswith("/login") and rotated:
+            return {"accessToken": "T1"}
+        if url.endswith("changePassword"):
+            rotated.append(1)
+            assert body["newPassword"] == "gen" and body["username"] == "admin"
+            return {}
+        raise RuntimeError("POST x: HTTP 401")
+
+    rotated: list[int] = []
+    monkeypatch.setattr(ingest, "request", fake)
+    env = {"OPENMETADATA_ADMIN_EMAIL": "admin@open-metadata.org", "OPENMETADATA_ADMIN_PASSWORD": "gen"}
+    assert ingest.om_token("http://om/api", env) == "T1"
+    assert ("PUT", "changePassword", None) in calls

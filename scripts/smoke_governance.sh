@@ -76,15 +76,21 @@ else
   echo "skip: persona checks (silver.customers does not exist yet; run make demo-m2 first)"
 fi
 # metadata: the ingestion ran (`make metadata-ingest`): PII tags and landing-to-gold lineage are in OpenMetadata
-if dc run --rm --no-deps -T --entrypoint python openmetadata-ingestion -c "
-import json,os,urllib.request as u
+# exit 0 = service exists, 3 = HTTP 404 (not ingested yet: the only skip), anything else fails the smoke
+rc=0
+dc run --rm --no-deps -T --entrypoint python openmetadata-ingestion -c "
+import os,sys,urllib.error,urllib.request as u
 from governance import ingest
 api=os.environ['OPENMETADATA_API']
 t=ingest.om_token(api)
 r=u.Request(api+'/v1/services/databaseServices/name/'+ingest.TRINO_SERVICE,headers={'Authorization':'Bearer '+t})
-u.urlopen(r)" >/dev/null 2>&1; then
-  dc run --rm --no-deps -T openmetadata-ingestion --verify || fail "OpenMetadata PII tags or lineage"
-else
-  echo "skip: metadata checks (no ingested Trino service; run make metadata-ingest after make demo-m2)"
-fi
+try:
+    u.urlopen(r)
+except urllib.error.HTTPError as e:
+    sys.exit(3 if e.code == 404 else 1)" || rc=$?
+case "$rc" in
+  0) dc run --rm --no-deps -T openmetadata-ingestion --verify || fail "OpenMetadata PII tags or lineage";;
+  3) echo "skip: metadata checks (no ingested Trino service; run make metadata-ingest after make demo-m2)";;
+  *) fail "OpenMetadata ingestion probe failed (exit $rc)";;
+esac
 echo "governance smoke passed"

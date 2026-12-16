@@ -31,6 +31,7 @@ LATE_SECRETS = (
     # governance profile (ADR-0006); the databases are created by scripts/governance_db.sh with these passwords
     "KEYCLOAK_DB_PASSWORD",
     "OPENMETADATA_DB_PASSWORD",
+    "OPENMETADATA_ADMIN_PASSWORD",
     "KEYCLOAK_ADMIN_PASSWORD",
     "KEYCLOAK_CLIENT_TRINO_SECRET",
     "KEYCLOAK_CLIENT_DAGSTER_PROXY_SECRET",
