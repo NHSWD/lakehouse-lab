@@ -82,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     from scripts.gen_env import read_values
 
     env = read_values(Path(args.env).read_text())
-    realm, password = env["KEYCLOAK_REALM"], env["KEYCLOAK_PERSONA_PASSWORD"]
+    realm = env["KEYCLOAK_REALM"]
     keycloak = f"http://localhost:{env['PORT_KEYCLOAK']}"
     trino = f"https://localhost:{env['PORT_TRINO_HTTPS']}"
     pem = str(ROOT / "deploy" / "compose" / "trino" / "tls" / "trino.pem")
@@ -94,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
             failures.append(label)
 
     def tok(persona: str) -> str:
+        password = env["KEYCLOAK_PERSONA_PASSWORD_" + persona.upper()]
         form = {"grant_type": "password", "client_id": "lakehouse-cli", "username": persona, "password": password}
         return token(keycloak, realm, form)
 

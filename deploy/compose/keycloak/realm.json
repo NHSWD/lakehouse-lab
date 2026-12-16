@@ -13,6 +13,18 @@
       "directAccessGrantsEnabled": false,
       "redirectUris": [
         "https://localhost:${PORT_TRINO_HTTPS}/oauth2/callback"
+      ],
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
       ]
     },
     {
@@ -48,7 +60,19 @@
       "secret": "${KEYCLOAK_AI_AGENT_SECRET}",
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
-      "serviceAccountsEnabled": true
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     },
     {
       "clientId": "lakehouse-cli",
@@ -57,7 +81,19 @@
       "protocol": "openid-connect",
       "publicClient": true,
       "standardFlowEnabled": false,
-      "directAccessGrantsEnabled": true
+      "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     },
     {
       "clientId": "svc-dbt",
@@ -71,7 +107,19 @@
       "serviceAccountsEnabled": true,
       "attributes": {
         "access.token.lifespan": "3600"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     },
     {
       "clientId": "svc-dagster",
@@ -85,7 +133,19 @@
       "serviceAccountsEnabled": true,
       "attributes": {
         "access.token.lifespan": "3600"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     },
     {
       "clientId": "svc-e2e",
@@ -99,7 +159,19 @@
       "serviceAccountsEnabled": true,
       "attributes": {
         "access.token.lifespan": "3600"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     },
     {
       "clientId": "svc-notebooks",
@@ -113,7 +185,19 @@
       "serviceAccountsEnabled": true,
       "attributes": {
         "access.token.lifespan": "3600"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -127,7 +211,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "${KEYCLOAK_PERSONA_PASSWORD}",
+          "value": "${KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER}",
           "temporary": false
         }
       ]
@@ -142,7 +226,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "${KEYCLOAK_PERSONA_PASSWORD}",
+          "value": "${KEYCLOAK_PERSONA_PASSWORD_ANALYST}",
           "temporary": false
         }
       ]
@@ -157,7 +241,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "${KEYCLOAK_PERSONA_PASSWORD}",
+          "value": "${KEYCLOAK_PERSONA_PASSWORD_REGIONAL_ANALYST}",
           "temporary": false
         }
       ]
@@ -172,7 +256,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "${KEYCLOAK_PERSONA_PASSWORD}",
+          "value": "${KEYCLOAK_PERSONA_PASSWORD_DATA_SCIENTIST}",
           "temporary": false
         }
       ]
@@ -187,7 +271,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "${KEYCLOAK_PERSONA_PASSWORD}",
+          "value": "${KEYCLOAK_PERSONA_PASSWORD_AUDITOR}",
           "temporary": false
         }
       ]

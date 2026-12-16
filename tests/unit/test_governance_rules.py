@@ -103,7 +103,8 @@ def test_realm_has_the_five_personas_and_the_agent():
     svc = {f"service-account-svc-{n}" for n in ("dbt", "dagster", "e2e", "notebooks")}
     assert set(users) == {*rules.PERSONAS, rules.AGENT, *svc}
     for persona in rules.PERSONAS:
-        assert users[persona]["credentials"][0]["value"] == "${KEYCLOAK_PERSONA_PASSWORD}"  # never a literal secret
+        # never a literal secret, and one password per persona (no shared secret on the public lakehouse-cli client)
+        assert users[persona]["credentials"][0]["value"] == "${KEYCLOAK_PERSONA_PASSWORD_" + persona.upper() + "}"
     assert users[rules.AGENT]["serviceAccountClientId"] == "ai-agent" and "credentials" not in users[rules.AGENT]
     clients = {c["clientId"]: c for c in REALM["clients"]}
     assert (
@@ -111,6 +112,24 @@ def test_realm_has_the_five_personas_and_the_agent():
     )
     assert not clients["ai-agent"]["standardFlowEnabled"]
     assert {"trino", "oauth2-proxy-dagster", "oauth2-proxy-jupyter", "lakehouse-cli"} <= set(clients)
+
+
+def test_every_trino_client_gets_the_trino_audience_and_no_account_audience_is_accepted():
+    clients = {c["clientId"]: c for c in REALM["clients"]}
+    for cid in ("trino", "lakehouse-cli", "ai-agent", "svc-dbt", "svc-dagster", "svc-e2e", "svc-notebooks"):
+        (mapper,) = clients[cid]["protocolMappers"]
+        assert mapper["protocolMapper"] == "oidc-audience-mapper"
+        assert mapper["config"]["included.client.audience"] == "trino"
+        assert mapper["config"]["access.token.claim"] == "true"
+    config = (ROOT / "deploy" / "compose" / "trino" / "config.oauth2.properties").read_text()
+    assert "additional-audiences" not in config and "oauth2.client-id=trino" in config
+
+
+def test_region_filter_covers_exactly_the_customer_tables():
+    # no country column exists, so only the tables with the address column are filtered (governance/README.md)
+    filtered = {(r["schema"], r["table"]) for r in RULES["tables"] if "filter" in r}
+    assert filtered == {("silver", "customers"), ("gold", "dim_customer")}
+    assert {r["user"] for r in RULES["tables"] if "filter" in r} == {rules.REGIONAL}
 
 
 def test_realm_placeholders_are_all_passed_to_keycloak():
