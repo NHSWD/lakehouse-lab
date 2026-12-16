@@ -324,7 +324,7 @@ services:
       retries: 10
       start_period: 5s
 
-  # Kafka broker for the clickstream (ADR-0005 s4). No host port: clients use KAFKA_BROKERS (redpanda:CPORT_REDPANDA_KAFKA) on the Compose network,
+  # Kafka broker for the clickstream (ADR-0005 s4). No host port: clients use KAFKA_BROKERS (host redpanda, port CPORT_REDPANDA_KAFKA) on the Compose network,
   # unauthenticated like Spark Connect. Metrics reporting to the vendor is off.
   redpanda:
     image: redpandadata/redpanda:v26.3.2@sha256:ba4172f2ca0b196344b96a41e0ce557ddd3fab46523b0724df313ab87886ecdd
@@ -426,7 +426,7 @@ services:
   # ---- governance profile (ADR-0006) ----
 
   # One issuer, two addresses (ADR-0006 s1): the browser-facing issuer is http://localhost:${PORT_KEYCLOAK}/realms/<realm>
-  # (KC_HOSTNAME); containers reach Keycloak at http://keycloak:CPORT_KEYCLOAK and name the token and JWKS endpoints explicitly.
+  # (KC_HOSTNAME); containers reach Keycloak at http://keycloak on port CPORT_KEYCLOAK and name the token and JWKS endpoints explicitly.
   # The realm is imported from deploy/compose/keycloak/realm.json (G1 extends it); ${VAR} placeholders are filled from this env.
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
@@ -483,7 +483,7 @@ services:
 
   # SSO in front of Dagster and JupyterLab, one proxy per upstream (ADR-0006 s2). The direct ports stay (etl works without
   # governance). Discovery is off: the issuer only validates `iss`; login goes to the host-facing address, the code
-  # exchange and JWKS to keycloak:CPORT_KEYCLOAK. The cookie name differs because cookies do not isolate by port on localhost.
+  # exchange and JWKS to keycloak on port CPORT_KEYCLOAK. The cookie name differs because cookies do not isolate by port on localhost.
   oauth2-proxy-dagster:
     image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6-alpine@sha256:398b6e2ee5b8c9d61ae8f099236568b9eae9cdc28f5645542bb1e03d57d477ed
     profiles: [governance]
