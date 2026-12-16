@@ -360,7 +360,9 @@ def memory_report(peak: dict[str, int], after: dict[str, int], rendered: budget.
     lines += ["", "| profile | peak GiB | mem_limit sum GiB | ADR-0002 budget GiB | verdict |", "|---|---|---|---|---|"]
     used_total = 0.0
     for profile in rendered.profiles:
-        used = sum(b for s, b in peak.items() if rendered.per_service[s][0] == profile) / budget.GIB
+        # governance containers are not in the demo budget
+        in_budget = {s: b for s, b in peak.items() if s in rendered.per_service}
+        used = sum(b for s, b in in_budget.items() if rendered.per_service[s][0] == profile) / budget.GIB
         limits = sum(lim for p, lim, _ in rendered.per_service.values() if p == profile) / budget.GIB
         limit = rendered.table.profiles[profile]
         used_total += used
