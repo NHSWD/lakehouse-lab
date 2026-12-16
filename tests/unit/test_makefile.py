@@ -189,3 +189,12 @@ def test_demo_m2_keeps_governance_when_trino_runs_in_oauth2_mode():
 
 def test_demo_m2_is_listed_in_help():
     assert "demo-m2" in make("help").stdout
+
+
+def test_demo_m3_starts_etl_and_governance_then_runs_the_demo():
+    r = make("-n", "demo-m3", "ORDERS=1000")
+    assert r.returncode == 0
+    assert "PROFILES=etl,governance" in r.stdout and "tests.e2e.demo_m3" in r.stdout
+    assert r.stdout.index("PROFILES=etl,governance") < r.stdout.index("tests.e2e.demo_m3")
+    assert '--orders "$ORDERS"' in r.stdout
+    assert "demo-m3" in make("help").stdout

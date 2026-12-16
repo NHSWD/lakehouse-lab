@@ -35,3 +35,9 @@ Like `make pr-ready PR=...`, `make up PROFILES=...` carries an argument, so it i
 Runs the whole M2 pipeline (history plus two simulated days, batch, REST and stream into bronze, dbt star schema, Iceberg
 maintenance, notebooks) and verifies it; see `docs/runbooks/m2.md`. `make demo-m1` is an alias; the M1 slice alone is in
 `docs/runbooks/m1-slice.md`.
+
+## M3 demo: `make demo-m3`
+
+Starts `core` + `etl` + `governance`, runs the same pipeline behind Keycloak and TLS, logs in as each persona, and checks masks,
+the row filter, hashing, `ai-agent` impersonation, the Polaris denial, SSO, the audit log, lineage and the contract and test
+gates; see `docs/runbooks/m3.md`.
