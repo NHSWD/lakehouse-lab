@@ -21,4 +21,4 @@ COPY --chown=jupyter:jupyter notebooks/ /home/jupyter/work/
 RUN python -c "import duckdb; c = duckdb.connect(); c.execute('INSTALL httpfs'); c.execute('INSTALL iceberg'); c.execute('INSTALL avro')"
 
 # login is by JUPYTER_TOKEN from the environment; Compose refuses to start without it
-CMD ["jupyter", "lab", "--ip=0.0.0.0", "--port=8888", "--no-browser"]
+CMD ["jupyter", "lab", "--ip=0.0.0.0", "--no-browser"]

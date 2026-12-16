@@ -43,13 +43,34 @@ grafana = 3030
 [host_native.ai]
 ollama = 11434
 
-# Container-side ports (what the process listens on inside the container), one source for the Compose files and Trino.
-# Generated into `.env` as `CPORT_<NAME>`; doctor never probes them. Only ports this repo chooses or references across
-# services are listed; image-internal ones (OpenSearch 9200, Postgres 5432, Keycloak management 9000) stay in the Compose file.
+# Container-side ports (what the process listens on inside the container), one source for the Compose files, the
+# entrypoints and Trino. Generated into `.env` as `CPORT_<NAME>`; doctor never probes them. Every port this repo
+# publishes, probes or references across services is listed; the image-internal ones are in [container_internal].
 [container]
+seaweedfs-master = 9333
+seaweedfs-volume = 8080
+seaweedfs-filer = 8888
+seaweedfs-s3 = 8333
+polaris-api = 8181
+polaris-mgmt = 8182
 trino = 8080
 trino-https = 8443
+spark-ui = 4040
+spark-connect = 15002
+dagster = 3000
+dagster-grpc = 4000 # also literal in deploy/compose/dagster/workspace.yaml (no env support there; a unit test keeps them equal)
+shop-api = 8000
+redpanda-kafka = 9092
+jupyterlab = 8888
 keycloak = 8080
 oauth2-proxy = 4180
-dagster = 3000
-jupyterlab = 8888
+openmetadata = 8585
+openmetadata-admin = 8586
+
+# Ports of the images that cannot be changed (or that no other service chooses): they stay literal in the Compose files
+# and configs, are not generated into `.env`, and tests/unit/test_compose_ports.py allows exactly these literals.
+[container_internal]
+postgres = 5432
+opensearch = 9200
+keycloak-management = 9000
+redpanda-admin = 9644 # set in redpanda.yaml, not worth overriding for a health probe

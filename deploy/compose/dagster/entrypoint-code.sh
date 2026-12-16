@@ -4,7 +4,7 @@
 set -euo pipefail
 # the asset graph reads the dbt manifest at import; it is parsed here because it holds values from the environment
 dbt parse --quiet --project-dir /opt/dagster/code/transform --profiles-dir /opt/dagster/code/transform
-dagster api grpc --host 0.0.0.0 --port 4000 --module-name orchestration.definitions --working-directory /opt/dagster/code &
+dagster api grpc --host 0.0.0.0 --port "${DAGSTER_GRPC_PORT:?}" --module-name orchestration.definitions --working-directory /opt/dagster/code &
 dagster-daemon run --workspace /opt/dagster/home/workspace.yaml &
 trap 'kill $(jobs -p) 2>/dev/null || true' TERM INT
 status=0

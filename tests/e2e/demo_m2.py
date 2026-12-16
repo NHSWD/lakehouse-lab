@@ -30,7 +30,7 @@ from pathlib import Path
 
 from ingestion import clickstream as clicks
 from ingestion import orders as gen
-from scripts import budget
+from scripts import budget, gen_env
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "compose" / "docker-compose.yml"
@@ -447,7 +447,10 @@ def run_notebooks() -> list[Check]:
 
 
 def demo(orders: int, days: int, events: int) -> int:
-    url = f"http://{compose('port', 'dagster-webserver', '3000').strip()}/graphql"
+    env_file = Path(os.environ.get("COMPOSE_ENV_FILES", ROOT / ".env"))
+    default = gen_env.load_ports(ROOT / "deploy" / "ports.toml")["CPORT_DAGSTER"]
+    cport = gen_env.read_values(env_file.read_text()).get("CPORT_DAGSTER") or default
+    url = f"http://{compose('port', 'dagster-webserver', str(cport)).strip()}/graphql"
     ps = [json.loads(line) for line in compose("ps", "--format", "json").splitlines() if line.strip()]
     ids = {c["Name"]: c["Service"] for c in ps}
     rendered = budget.check("etl", budget.load_table(), COMPOSE, budget.subprocess_runner)
