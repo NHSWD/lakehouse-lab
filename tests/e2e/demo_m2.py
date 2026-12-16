@@ -36,6 +36,7 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "compose" / "docker-compose.yml"
 VERIFY = ROOT / "tests" / "e2e" / "verify_m2.py"
 REPORT = ROOT / "build" / "m2-demo-report.md"
+PROFILES = ["core", "etl"]  # `make demo-m3` adds "governance" (tests/e2e/demo_m3.py)
 JOB = "daily_batch"
 MAINTENANCE_JOB = "maintenance"
 NOTEBOOKS = "/home/jupyter/work"
@@ -103,7 +104,8 @@ class DemoError(Exception):
 
 
 def compose(*args: str, stdin: str | None = None, timeout: int = 900) -> str:
-    argv = ["docker", "compose", "-f", str(COMPOSE), "--profile", "core", "--profile", "etl", *args]
+    profiles = [a for p in PROFILES for a in ("--profile", p)]
+    argv = ["docker", "compose", "-f", str(COMPOSE), *profiles, *args]
     p = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout, check=False)
     if p.returncode != 0:
         raise DemoError(f"docker compose {args[0]} failed (exit {p.returncode}):\n{p.stderr.strip()[-3000:]}")
