@@ -2,7 +2,8 @@
 """Generate a git-ignored `.env` (mode 0600) from `.env.example`; never overwrites an existing value (ADR-0003 s4).
 
 Every variable in the template with an empty value gets a random value; a non-empty template value is kept.
-Each host port in deploy/ports.toml becomes `PORT_<NAME>`. An existing file only gets the port variables,
+Each host port in deploy/ports.toml becomes `PORT_<NAME>`,
+each `[container]` port `CPORT_<NAME>`. An existing file only gets the port variables,
 LATE_SECRETS and non-secret template defaults it lacks.
 Also creates Trino's self-signed TLS PEM (ADR-0006) when missing.
 Usage: gen_env.py [--example PATH] [--env PATH] [--ports-file PATH]
@@ -42,8 +43,8 @@ TLS_DIR = ROOT / "deploy" / "compose" / "trino" / "tls"
 TLS_SANS = "DNS:localhost,DNS:trino,IP:127.0.0.1"  # ADR-0006 s3: host clients and the Compose service name
 
 
-def port_var(name: str) -> str:
-    return "PORT_" + name.upper().replace("-", "_")
+def port_var(name: str, prefix: str = "PORT_") -> str:
+    return prefix + name.upper().replace("-", "_")
 
 
 def read_values(text: str) -> dict[str, str]:
@@ -61,6 +62,8 @@ def load_ports(path: Path) -> dict[str, int]:
     with open(path, "rb") as f:
         profiles = tomllib.load(f).get("profiles", {})
     ports = {port_var(name): port for table in profiles.values() for name, port in table.items()}
+    container = tomllib.load(open(path, "rb")).get("container", {})
+    ports |= {port_var(name, "CPORT_"): port for name, port in container.items()}
     if not ports or not all(type(p) is int and 1 <= p <= 65535 for p in ports.values()):
         raise ValueError("needs [profiles.*] tables of ports in 1..65535")
     return ports

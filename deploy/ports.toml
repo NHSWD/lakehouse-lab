@@ -42,3 +42,14 @@ grafana = 3030
 
 [host_native.ai]
 ollama = 11434
+
+# Container-side ports (what the process listens on inside the container), one source for the Compose files and Trino.
+# Generated into `.env` as `CPORT_<NAME>`; doctor never probes them. Only ports this repo chooses or references across
+# services are listed; image-internal ones (OpenSearch 9200, Postgres 5432, Keycloak management 9000) stay in the Compose file.
+[container]
+trino = 8080
+trino-https = 8443
+keycloak = 8080
+oauth2-proxy = 4180
+dagster = 3000
+jupyterlab = 8888

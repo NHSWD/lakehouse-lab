@@ -24,9 +24,9 @@ realm="${KEYCLOAK_REALM:?}"
 issuer="http://localhost:${PORT_KEYCLOAK:?}/realms/$realm"
 disc="$(curl -sf "$issuer/.well-known/openid-configuration")" || fail "realm $realm: no discovery document on the host"
 case "$disc" in *"\"issuer\":\"$issuer\""*) echo "ok: issuer $issuer (host)";; *) fail "host issuer differs from $issuer";; esac
-inner="$(dc exec -T oauth2-proxy-dagster wget -q -O - "http://keycloak:8080/realms/$realm/.well-known/openid-configuration")" \
-  || fail "container cannot reach Keycloak at keycloak:8080"
-case "$inner" in *"\"issuer\":\"$issuer\""*) echo "ok: same issuer from the Compose network (token and JWKS at keycloak:8080)";; *) fail "container issuer differs";; esac
+inner="$(dc exec -T oauth2-proxy-dagster wget -q -O - "http://keycloak:${CPORT_KEYCLOAK:?}/realms/$realm/.well-known/openid-configuration")" \
+  || fail "container cannot reach Keycloak at keycloak:$CPORT_KEYCLOAK"
+case "$inner" in *"\"issuer\":\"$issuer\""*) echo "ok: same issuer from the Compose network (token and JWKS at keycloak:$CPORT_KEYCLOAK)";; *) fail "container issuer differs";; esac
 jwks="$(curl -sf "http://localhost:${PORT_KEYCLOAK}/realms/$realm/protocol/openid-connect/certs")" && case "$jwks" in *'"keys"'*) ;; *) fail "no JWKS";; esac
 
 # oauth2-proxy: an unauthenticated browser request is sent to the Keycloak login (302 to the host-facing issuer)
