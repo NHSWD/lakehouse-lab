@@ -104,8 +104,7 @@ class DemoError(Exception):
 
 def compose(*args: str, stdin: str | None = None, timeout: int = 900) -> str:
     argv = ["docker", "compose", "-f", str(COMPOSE), "--profile", "core", "--profile", "etl", *args]
-    env = {**os.environ, "TRINO_AUTH": os.environ.get("TRINO_AUTH", "none")}  # compose requires it
-    p = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout, check=False, env=env)
+    p = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout, check=False)
     if p.returncode != 0:
         raise DemoError(f"docker compose {args[0]} failed (exit {p.returncode}):\n{p.stderr.strip()[-3000:]}")
     return p.stdout
@@ -510,6 +509,7 @@ def demo(orders: int, days: int, events: int) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    os.environ.setdefault("TRINO_AUTH", "none")  # compose has no default; the demo boots etl without governance
     p = argparse.ArgumentParser(description="Run and verify the M2 pipeline.")
     p.add_argument("--orders", type=int, default=gen.DEFAULT_ORDERS)
     p.add_argument("--days", type=int, default=DEFAULT_DAYS, help="simulated days after the history (default 2)")
