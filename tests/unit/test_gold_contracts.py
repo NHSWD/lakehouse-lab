@@ -39,3 +39,9 @@ def test_trino_auth_helper_is_plain_without_governance_and_a_jwt_with_it(monkeyp
         "TRINO_JWT": "token-of-svc-dbt",
         "TRINO_DBT_USER": "service-account-svc-dbt",
     }
+
+
+def test_failing_dbt_tests_are_blocking_asset_checks_in_dagster():
+    """dagster-dbt turns severity-error dbt tests into blocking checks (checked live in the code location)."""
+    assert "severity: warn" not in GOLD and "severity: warn" not in (ROOT / "transform" / "dbt_project.yml").read_text()
+    assert "@dbt_assets" in (ROOT / "orchestration" / "definitions.py").read_text()
