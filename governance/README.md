@@ -10,6 +10,9 @@ Identity and access policy of the `governance` profile (issue #146, ADR-0006).
 Each persona has its own generated password (`KEYCLOAK_PERSONA_PASSWORD_<PERSONA>` in `.env`, made by `make env`); nothing is
 shared and nothing is hard-coded. Tokens carry `aud=trino` through an audience mapper, so Trino needs no extra accepted audience.
 
+`make reset CONFIRM=yes` removes the `.env` of the checkout it runs from and fails if that checkout has none. Run it from a checkout
+or worktree that has the `.env` the stack was started with.
+
 ## Known limit: the region filter covers only the customer tables
 The `regional_analyst` sees only the customers whose address ends in one of four cities (`REGION_CITIES` in `rules.py`).
 The data has **no country or region column**, only the free-text address, so a row filter exists on `silver.customers` and
