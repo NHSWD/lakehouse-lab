@@ -69,11 +69,26 @@ def main(argv: list[str] | None = None) -> int:
         realm,
         {"grant_type": "client_credentials", "client_id": "ai-agent", "client_secret": env["KEYCLOAK_AI_AGENT_SECRET"]},
     )
+    cube = (
+        token(
+            keycloak,
+            realm,
+            {
+                "grant_type": "client_credentials",
+                "client_id": "svc-cube",
+                "client_secret": env["KEYCLOAK_SVC_CUBE_SECRET"],
+            },
+        )
+        if "KEYCLOAK_SVC_CUBE_SECRET" in env
+        else None
+    )
     c = CATALOG
     # 1. queries to be audited; the marker is in the text so the auditor can find exactly these statements
     for persona in PERSONAS:
         run(persona, f"SELECT '{marker}-{persona}'")
     run("ai-agent", f"SELECT '{marker}-agent'", user="analyst", bearer=agent)
+    if cube:
+        run("svc-cube", f"SELECT '{marker}-cube'", user="business_user", bearer=cube)
     probe = (
         f"SELECT count(*) FROM {c}.information_schema.tables WHERE table_schema = 'silver' AND table_name = 'customers'"
     )
@@ -113,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
     # 4. the auditor reads it back (events arrive within seconds; Keycloak is polled every few seconds)
     pii_tags = ("analyst-mask", "regional", "engineer-raw", "denied")
     # a plain query ends in `-<name>'`, the PII reads in `-<tag> */` (so `analyst` never matches `analyst-mask`)
-    needles = {t: f"{marker}-{t} */" for t in pii_tags} | {t: f"{marker}-{t}'" for t in (*PERSONAS, "agent")}
+    needles = {t: f"{marker}-{t} */" for t in pii_tags} | {t: f"{marker}-{t}'" for t in (*PERSONAS, "agent", "cube")}
     q_sql = (
         f"SELECT principal, user_name, agent_account, state, masked, filtered, query FROM {audit} "
         f"WHERE event_type = 'query' AND strpos(query, '{marker}') > 0 AND strpos(query, 'FROM {audit}') = 0"
@@ -128,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         rows, logins = run("auditor", q_sql), run("auditor", l_sql)
         failed = any(r[0] == bad and r[1] == "LOGIN_ERROR" for r in logins)
         found = {t for r in rows for t, n in needles.items() if n in r[6]}
-        wanted = {*PERSONAS, "agent", *(pii_tags if have_silver else ("denied",))}
+        wanted = {*PERSONAS, "agent", *(("cube",) if cube else ()), *(pii_tags if have_silver else ("denied",))}
         if found >= wanted and failed and any(r[0] == "auditor" for r in logins):
             break
         time.sleep(2)
@@ -142,6 +157,14 @@ def main(argv: list[str] | None = None) -> int:
     expect(
         "the agent's query records both identities (principal ai-agent, user analyst, agent_account ai-agent)", both, r
     )
+    if cube:
+        r = by_tag.get("cube")
+        both = bool(r) and r[:3] == ["service-account-svc-cube", "business_user", "service-account-svc-cube"]
+        expect(
+            "Cube's query records both identities (principal svc-cube, user business_user, agent_account svc-cube)",
+            both,
+            r,
+        )
     if have_silver:
         for tag, masked, filtered, label in (
             ("analyst-mask", True, False, "analyst's query on PII is flagged masked, not filtered"),

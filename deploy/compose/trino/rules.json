@@ -5,7 +5,7 @@
       "allow": "all"
     },
     {
-      "user": "analyst|regional_analyst|data_scientist|auditor|service-account-svc-notebooks",
+      "user": "analyst|regional_analyst|data_scientist|auditor|business_user|service-account-svc-notebooks",
       "allow": "read-only"
     },
     {
@@ -207,6 +207,32 @@
       ]
     },
     {
+      "user": "business_user",
+      "schema": "gold",
+      "table": "dim_customer",
+      "privileges": [
+        "SELECT"
+      ],
+      "columns": [
+        {
+          "name": "name",
+          "mask": "CAST('****' AS varchar)"
+        },
+        {
+          "name": "email",
+          "mask": "CAST(regexp_replace(email, '^[^@]+', '****') AS varchar)"
+        },
+        {
+          "name": "phone",
+          "mask": "CAST(concat('***-', substr(phone, -4)) AS varchar)"
+        },
+        {
+          "name": "address",
+          "mask": "CAST('****' AS varchar)"
+        }
+      ]
+    },
+    {
       "user": "regional_analyst",
       "schema": "gold",
       "table": "fct_order_items",
@@ -233,7 +259,7 @@
       ]
     },
     {
-      "user": "data_scientist|service-account-svc-notebooks",
+      "user": "data_scientist|business_user|service-account-svc-notebooks",
       "schema": "gold",
       "table": ".*",
       "privileges": [
@@ -241,7 +267,7 @@
       ]
     },
     {
-      "user": "data_engineer|analyst|regional_analyst|data_scientist|auditor|ai-agent|service-account-svc-notebooks",
+      "user": "data_engineer|analyst|regional_analyst|data_scientist|auditor|business_user|ai-agent|service-account-svc-notebooks",
       "schema": "information_schema",
       "table": ".*",
       "privileges": [
@@ -253,6 +279,10 @@
     {
       "original_user": "ai-agent",
       "new_user": "analyst"
+    },
+    {
+      "original_user": "service-account-svc-cube",
+      "new_user": "data_engineer|analyst|regional_analyst|business_user|data_scientist"
     }
   ]
 }

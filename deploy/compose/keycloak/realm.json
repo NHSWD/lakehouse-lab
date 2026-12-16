@@ -6,6 +6,15 @@
   "eventsExpiration": 2592000,
   "enabledEventTypes": ["LOGIN", "LOGIN_ERROR", "LOGOUT", "CLIENT_LOGIN", "CLIENT_LOGIN_ERROR"],
   "eventsListeners": ["jboss-logging"],
+  "roles": {
+    "realm": [
+      {"name": "superset-admin", "description": "Superset Admin (AUTH_ROLES_MAPPING in deploy/compose/superset/superset_config.py)"},
+      {"name": "superset-alpha", "description": "Superset Alpha: build charts and dashboards on every dataset"},
+      {"name": "superset-gamma", "description": "Superset Gamma: view the dashboards and datasets granted to the role (business_user)"},
+      {"name": "grafana-admin", "description": "Grafana server admin (GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH)"},
+      {"name": "grafana-viewer", "description": "Grafana Viewer"}
+    ]
+  },
   "clients": [
     {
       "clientId": "trino",
@@ -229,6 +238,88 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "superset",
+      "name": "Superset login (FAB AUTH_OAUTH; realm roles arrive as the `groups` claim, ADR-0007 s5)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_CLIENT_SUPERSET_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:${PORT_SUPERSET}/oauth-authorized/keycloak"
+      ],
+      "protocolMappers": [
+        {
+          "name": "realm-roles-as-groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "groups",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "grafana",
+      "name": "Grafana login (generic OAuth; realm roles arrive as the `roles` claim, ADR-0007 s6)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_CLIENT_GRAFANA_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:${PORT_GRAFANA}/login/generic_oauth"
+      ],
+      "protocolMappers": [
+        {
+          "name": "realm-roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "svc-cube",
+      "name": "Cube's Trino connection: no grants of its own, may only run queries as a BI persona (ADR-0007 s2, impersonation rule)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_SVC_CUBE_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "attributes": {
+        "access.token.lifespan": "900"
+      },
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -239,6 +330,7 @@
       "email": "data_engineer@demo.invalid",
       "firstName": "Data",
       "lastName": "Engineer",
+      "realmRoles": ["superset-admin", "grafana-admin"],
       "credentials": [
         {
           "type": "password",
@@ -254,6 +346,7 @@
       "email": "analyst@demo.invalid",
       "firstName": "Ann",
       "lastName": "Analyst",
+      "realmRoles": ["superset-alpha", "grafana-viewer"],
       "credentials": [
         {
           "type": "password",
@@ -269,6 +362,7 @@
       "email": "regional_analyst@demo.invalid",
       "firstName": "Reg",
       "lastName": "Analyst",
+      "realmRoles": ["superset-alpha", "grafana-viewer"],
       "credentials": [
         {
           "type": "password",
@@ -284,6 +378,7 @@
       "email": "data_scientist@demo.invalid",
       "firstName": "Dana",
       "lastName": "Scientist",
+      "realmRoles": ["superset-alpha", "grafana-viewer"],
       "credentials": [
         {
           "type": "password",
@@ -299,10 +394,27 @@
       "email": "auditor@demo.invalid",
       "firstName": "Audrey",
       "lastName": "Auditor",
+      "realmRoles": ["grafana-viewer"],
       "credentials": [
         {
           "type": "password",
           "value": "${KEYCLOAK_PERSONA_PASSWORD_AUDITOR}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "business_user",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "business_user@demo.invalid",
+      "firstName": "Bea",
+      "lastName": "Business",
+      "realmRoles": ["superset-gamma"],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KEYCLOAK_PERSONA_PASSWORD_BUSINESS_USER}",
           "temporary": false
         }
       ]
@@ -339,6 +451,11 @@
       "clientRoles": {
         "realm-management": ["view-events"]
       }
+    },
+    {
+      "username": "service-account-svc-cube",
+      "enabled": true,
+      "serviceAccountClientId": "svc-cube"
     }
   ]
 }

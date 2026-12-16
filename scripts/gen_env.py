@@ -63,6 +63,13 @@ LATE_SECRETS = (
     "CUBE_SQL_PASSWORD",
     "EXPORTER_DB_PASSWORD",
     "GRAFANA_ADMIN_PASSWORD",
+    # BI identities (G4): the business_user persona, the Superset and Grafana login clients, Cube's Trino client and the
+    # local Superset user OpenMetadata reads dashboards with
+    "KEYCLOAK_PERSONA_PASSWORD_BUSINESS_USER",
+    "KEYCLOAK_CLIENT_SUPERSET_SECRET",
+    "KEYCLOAK_CLIENT_GRAFANA_SECRET",
+    "KEYCLOAK_SVC_CUBE_SECRET",
+    "SUPERSET_OM_PASSWORD",
 )
 TLS_DIR = ROOT / "deploy" / "compose" / "trino" / "tls"
 TLS_SANS = "DNS:localhost,DNS:trino,IP:127.0.0.1"  # ADR-0006 s3: host clients and the Compose service name

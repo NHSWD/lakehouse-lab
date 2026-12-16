@@ -159,3 +159,20 @@ def test_request_tolerates_empty_and_non_json_bodies(monkeypatch):
 
 def test_verify_asks_for_upstream_depth_3():
     assert "upstreamDepth=3" in Path(ingest.__file__).read_text()
+
+
+def test_superset_source_reads_through_the_api_as_svc_om_and_links_to_trino():
+    env = ENV | {"SUPERSET_URL": "http://superset:8088", "SUPERSET_OM_PASSWORD": "pw"}
+    cfg = ingest.superset_source(env)
+    conn = cfg["serviceConnection"]["config"]
+    assert conn["type"] == "Superset" and conn["hostPort"] == "http://superset:8088"
+    assert conn["connection"] == {"provider": "db", "username": "svc-om", "password": "pw"}
+    assert cfg["sourceConfig"]["config"]["lineageInformation"] == {"dbServicePrefixes": [ingest.TRINO_SERVICE]}
+    assert "SUPERSET_OM_PASSWORD" in COMPOSE.split("\n  openmetadata-ingestion:\n", 1)[1].split("\n  cube:", 1)[0]
+    assert "svc-om" in COMPOSE and "SUPERSET_OM_PASSWORD" in COMPOSE.split("\n  superset-init:\n", 1)[1]
+
+
+def test_superset_is_skipped_when_bi_is_not_running(monkeypatch):
+    assert not ingest.superset_up({})
+    monkeypatch.setattr(ingest, "request", lambda *a, **k: (_ for _ in ()).throw(OSError("down")))
+    assert not ingest.superset_up({"SUPERSET_URL": "http://superset:8088", "SUPERSET_OM_PASSWORD": "pw"})

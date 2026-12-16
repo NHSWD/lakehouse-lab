@@ -25,6 +25,7 @@ from pathlib import Path
 
 TRINO_SERVICE = "lakehouse-trino"
 DAGSTER_SERVICE = "lakehouse-dagster"
+SUPERSET_SERVICE = "lakehouse-superset"
 LANDING_SERVICE = "landing"
 SCHEMAS = ("bronze", "silver", "gold")
 # What feeds each bronze table, as (container name, description). Mirrors spark/bronze.py, ingestion/shop_dlt.py and the
@@ -184,6 +185,44 @@ def dagster_source(env) -> dict:
     }
 
 
+def superset_source(env) -> dict:
+    """Dashboards, charts and datasets of Superset through its API as the local `svc-om` user (provider db works
+    under OAuth). `lineageInformation.dbServicePrefixes` makes OpenMetadata link a dataset to the Trino table of the
+    same name: Cube names its cubes after the gold tables (ADR-0007 s1), so the edge lands on gold. The config is
+    validated against the OpenMetadata models; it is unverified against a live Superset with dashboards (D12)."""
+    return {
+        "type": "superset",
+        "serviceName": SUPERSET_SERVICE,
+        "serviceConnection": {
+            "config": {
+                "type": "Superset",
+                "hostPort": env["SUPERSET_URL"],
+                "connection": {"provider": "db", "username": "svc-om", "password": env["SUPERSET_OM_PASSWORD"]},
+            }
+        },
+        "sourceConfig": {
+            "config": {
+                "type": "DashboardMetadata",
+                "lineageInformation": {"dbServicePrefixes": [TRINO_SERVICE]},
+                "includeDataModels": True,
+                "markDeletedDashboards": True,
+            }
+        },
+    }
+
+
+def superset_up(env) -> bool:
+    """Superset is in the optional `bi` profile: ingest it only when it answers."""
+    url = env.get("SUPERSET_URL")
+    if not url or not env.get("SUPERSET_OM_PASSWORD"):
+        return False
+    try:
+        request("GET", f"{url}/health", timeout=5)
+    except (RuntimeError, OSError):
+        return False
+    return True
+
+
 def run_workflow(cfg: dict, workdir: Path, name: str) -> None:
     path = workdir / f"{name}.json"
     path.write_text(json.dumps(cfg))
@@ -267,6 +306,27 @@ def verify(env=os.environ) -> int:
         print(f"FAIL: no lineage into gold.fct_order_items from {missing}", file=sys.stderr)
         return 1
     print("ok: lineage landing -> bronze -> silver -> gold.fct_order_items")
+    return verify_superset(api, h, base)
+
+
+def verify_superset(api: str, h: dict, base: str) -> int:
+    """When Superset was ingested and has dashboards, each chart's dataset must trace back to a gold table."""
+    q = urllib.parse.quote
+    try:
+        dash = request("GET", f"{api}/v1/dashboards?service={SUPERSET_SERVICE}&limit=50", headers=h).get("data", [])
+    except RuntimeError:
+        dash = []
+    if not dash:
+        print("skip: no Superset dashboards ingested yet")
+        return 0
+    for d in dash:
+        lin = request(
+            "GET", f"{api}/v1/lineage/dashboard/name/{q(d['fullyQualifiedName'], safe='')}?upstreamDepth=3", headers=h
+        )
+        if not any(n.get("fullyQualifiedName", "").startswith(f"{base}.gold.") for n in lin.get("nodes", [])):
+            print(f"FAIL: dashboard {d['fullyQualifiedName']} has no lineage to a gold table", file=sys.stderr)
+            return 1
+    print(f"ok: {len(dash)} Superset dashboard(s) trace to gold")
     return 0
 
 
@@ -283,6 +343,10 @@ def main(env=os.environ) -> int:
         run_workflow(workflow(trino_source(env, trino_token(env)), api, jwt), work, "trino")
         run_workflow(workflow(dbt_source(manifest), api, jwt), work, "dbt")
         run_workflow(workflow(dagster_source(env), api, jwt), work, "dagster")
+        if superset_up(env):
+            run_workflow(workflow(superset_source(env), api, jwt), work, "superset")
+        else:
+            print("superset: not running (profile bi), dashboards not ingested", flush=True)
     add_landing_lineage(api, jwt, env["POLARIS_CATALOG"])
     print("metadata ingestion done")
     return 0
