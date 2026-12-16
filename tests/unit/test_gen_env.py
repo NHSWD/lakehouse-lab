@@ -18,6 +18,15 @@ NAMES = [
     "S3_ACCESS_KEY",
     "S3_SECRET_KEY",
     "JUPYTER_TOKEN",
+    "KEYCLOAK_DB_PASSWORD",
+    "OPENMETADATA_DB_PASSWORD",
+    "KEYCLOAK_ADMIN_PASSWORD",
+    "KEYCLOAK_CLIENT_TRINO_SECRET",
+    "KEYCLOAK_CLIENT_DAGSTER_PROXY_SECRET",
+    "KEYCLOAK_CLIENT_JUPYTER_PROXY_SECRET",
+    "OAUTH2_PROXY_DAGSTER_COOKIE_SECRET",
+    "OAUTH2_PROXY_JUPYTER_COOKIE_SECRET",
+    "TRINO_SHARED_SECRET",
 ]
 
 
@@ -37,7 +46,14 @@ NON_SECRET = {
     "SHOP_API_URL": "http://shop-api:8000",
     "KAFKA_BROKERS": "redpanda:9092",
     "RUNTIME__DLTHUB_TELEMETRY": "false",
+    "KEYCLOAK_REALM": "lakehouse",
+    "KEYCLOAK_ADMIN_USER": "admin",
 }
+
+
+@pytest.fixture(autouse=True)
+def _no_repo_tls(tmp_path, monkeypatch):
+    monkeypatch.setattr(gen_env, "TLS_DIR", tmp_path / "tls")
 
 
 def test_example_names_are_the_adr_contract():
@@ -68,14 +84,32 @@ def test_existing_env_gets_a_jupyter_token_once_and_no_other_secret(tmp_path, ca
     values = gen_env.read_values(env.read_text())
     assert re.fullmatch(r"[0-9a-f]{48}", values["JUPYTER_TOKEN"])
     assert values["POSTGRES_PASSWORD"] == "keep" and "S3_SECRET_KEY" not in values
+    for name in gen_env.LATE_SECRETS[1:]:  # governance secrets (ADR-0006) are added too
+        assert values[name]
+    assert len(values["OAUTH2_PROXY_DAGSTER_COOKIE_SECRET"]) == 32  # oauth2-proxy: 16, 24 or 32 bytes
     assert values["JUPYTER_TOKEN"] not in capsys.readouterr().out
     before = env.read_text()
     assert gen_env.main(["--env", str(env)]) == 0
     assert env.read_text() == before
 
 
+def test_tls_pem_is_created_once_with_the_sans(tmp_path):
+    openssl = pytest.importorskip("shutil").which("openssl")
+    if not openssl:
+        pytest.skip("needs openssl")
+    tls = tmp_path / "tls"
+    assert gen_env.main(["--env", str(tmp_path / ".env"), "--tls-dir", str(tls)]) == 0
+    pem = tls / "trino.pem"
+    text = pem.read_text()
+    assert "BEGIN CERTIFICATE" in text and "PRIVATE KEY" in text
+    assert sorted(p.name for p in tls.iterdir()) == ["trino.pem"]  # temp files removed
+    assert gen_env.main(["--env", str(tmp_path / ".env"), "--tls-dir", str(tls)]) == 0
+    assert pem.read_text() == text  # never replaced
+
+
 def test_gitignore_covers_env():
     assert re.search(r"^\.env$", (ROOT / ".gitignore").read_text(), re.M)
+    assert re.search(r"^deploy/compose/trino/tls/$", (ROOT / ".gitignore").read_text(), re.M)
 
 
 HARD_CODED = re.compile(

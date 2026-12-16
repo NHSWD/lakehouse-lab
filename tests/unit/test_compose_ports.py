@@ -24,11 +24,25 @@ PUBLISHED = {
     ("polaris", 8181): "polaris-api",
     ("polaris", 8182): "polaris-mgmt",
     ("trino", 8080): "trino",
+    ("trino", 8443): "trino-https",
+    ("keycloak", 8080): "keycloak",
+    ("oauth2-proxy-dagster", 4180): "oauth2-proxy-dagster",
+    ("oauth2-proxy-jupyter", 4180): "oauth2-proxy-jupyter",
+    ("openmetadata-server", 8585): "openmetadata",
     ("spark", 4040): "spark-ui",
     ("dagster-webserver", 3000): "dagster",
     ("jupyterlab", 8888): "jupyterlab",
 }
-ENTRY = re.compile(r'- "127\.0\.0\.1:\$\{(PORT_[A-Z0-9_]+):\?run make env\}:(\d+)"')
+ENTRY = re.compile(
+    r'- "127\.0\.0\.1:\$\{(PORT_[A-Z0-9_]+):\?run make env\}:(\d+|\$\{CPORT_[A-Z0-9_]+:\?run make env\})"'
+)
+with open(PORTS_FILE, "rb") as f:
+    CONTAINER = {gen_env.port_var(n, "CPORT_"): p for n, p in tomllib.load(f)["container"].items()}
+
+
+@pytest.fixture(autouse=True)
+def _no_repo_tls(tmp_path, monkeypatch):
+    monkeypatch.setattr(gen_env, "TLS_DIR", tmp_path / "tls")
 
 
 def published() -> dict[tuple[str, int], str]:
@@ -44,7 +58,10 @@ def published() -> dict[tuple[str, int], str]:
             for item in items:
                 m = ENTRY.fullmatch(item.strip())
                 assert m, f"{name}: host port must be a PORT_ variable on 127.0.0.1: {item.strip()}"
-                out[name, int(m.group(2))] = m.group(1)
+                cport = m.group(2)
+                if cport.startswith("$"):  # container side from ports.toml [container]
+                    cport = CONTAINER[cport.split("{")[1].split(":")[0]]
+                out[name, int(cport)] = m.group(1)
     return out
 
 
@@ -99,6 +116,15 @@ def test_doctor_probes_the_ports_set_in_the_env_file(tmp_path):
             doctor.apply_overrides(ports, env)
 
 
-@pytest.mark.parametrize("script", ["smoke_core.sh", "smoke_etl.sh"])
+@pytest.mark.parametrize("script", ["smoke_core.sh", "smoke_etl.sh", "smoke_governance.sh"])
 def test_smoke_scripts_have_no_literal_host_port(script):
     assert not re.search(r"127\.0\.0\.1:\d", (ROOT / "scripts" / script).read_text())
+
+
+def test_governance_container_ports_come_from_ports_toml():
+    lines = COMPOSE.split("# ---- governance profile", 1)[1].splitlines()
+    code = "\n".join(line for line in lines if not line.lstrip().startswith("#"))
+    for literal in ("keycloak:8080", "dagster-webserver:3000", "jupyterlab:8888", "4180"):
+        assert literal not in code, literal
+    cfg = (ROOT / "deploy" / "compose" / "trino" / "config.properties").read_text()
+    assert not re.search(r"(port=|:)\d{4}", cfg)

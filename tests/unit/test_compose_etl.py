@@ -40,7 +40,7 @@ def test_etl_services_have_limits_and_health_checks():
 def test_budgets_hold():
     table = budget.load_table()
     etl = sum(mem(b) for b in ETL.values()) / budget.GIB
-    core = sum(mem(b) for n, b in SERVICES.items() if n not in ETL) / budget.GIB
+    core = sum(mem(b) for n, b in SERVICES.items() if "profiles: [core]" in b) / budget.GIB
     assert etl <= table.profiles["etl"]
     assert core + etl <= 14  # ADR-0002 s2
 

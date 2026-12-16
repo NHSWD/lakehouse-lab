@@ -2,9 +2,12 @@
 """Generate a git-ignored `.env` (mode 0600) from `.env.example`; never overwrites an existing value (ADR-0003 s4).
 
 Every variable in the template with an empty value gets a random value; a non-empty template value is kept.
-Each host port in deploy/ports.toml becomes `PORT_<NAME>`. An existing file only gets the port variables
-and LATE_SECRETS it lacks.
-Usage: gen_env.py [--example PATH] [--env PATH] [--ports-file PATH]. Exit 0 ok, 2 on usage error. Stdlib only.
+Each host port in deploy/ports.toml becomes `PORT_<NAME>`,
+each `[container]` port `CPORT_<NAME>`. An existing file only gets the port variables,
+LATE_SECRETS and non-secret template defaults it lacks.
+Also creates Trino's self-signed TLS PEM (ADR-0006) when missing.
+Usage: gen_env.py [--example PATH] [--env PATH] [--ports-file PATH]
+[--tls-dir PATH]. Exit 0 ok, 2 on usage error. Stdlib only.
 """
 
 from __future__ import annotations
@@ -13,6 +16,8 @@ import argparse
 import os
 import re
 import secrets
+import shutil
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -21,11 +26,25 @@ ROOT = Path(__file__).resolve().parent.parent
 LINE = re.compile(r"^([A-Z][A-Z0-9_]*)=(.*)$")
 ASSIGN = re.compile(r"^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=(.*)$")
 # Secrets no data volume was initialised with, so generating them into an existing .env cannot break a stack.
-LATE_SECRETS = ("JUPYTER_TOKEN",)
+LATE_SECRETS = (
+    "JUPYTER_TOKEN",
+    # governance profile (ADR-0006); the databases are created by scripts/governance_db.sh with these passwords
+    "KEYCLOAK_DB_PASSWORD",
+    "OPENMETADATA_DB_PASSWORD",
+    "KEYCLOAK_ADMIN_PASSWORD",
+    "KEYCLOAK_CLIENT_TRINO_SECRET",
+    "KEYCLOAK_CLIENT_DAGSTER_PROXY_SECRET",
+    "KEYCLOAK_CLIENT_JUPYTER_PROXY_SECRET",
+    "OAUTH2_PROXY_DAGSTER_COOKIE_SECRET",
+    "OAUTH2_PROXY_JUPYTER_COOKIE_SECRET",
+    "TRINO_SHARED_SECRET",
+)
+TLS_DIR = ROOT / "deploy" / "compose" / "trino" / "tls"
+TLS_SANS = "DNS:localhost,DNS:trino,IP:127.0.0.1"  # ADR-0006 s3: host clients and the Compose service name
 
 
-def port_var(name: str) -> str:
-    return "PORT_" + name.upper().replace("-", "_")
+def port_var(name: str, prefix: str = "PORT_") -> str:
+    return prefix + name.upper().replace("-", "_")
 
 
 def read_values(text: str) -> dict[str, str]:
@@ -41,8 +60,10 @@ def read_values(text: str) -> dict[str, str]:
 def load_ports(path: Path) -> dict[str, int]:
     """`PORT_<NAME>` -> port for every `[profiles.*]` entry; of every profile, as Compose interpolates all services."""
     with open(path, "rb") as f:
-        profiles = tomllib.load(f).get("profiles", {})
+        data = tomllib.load(f)
+    profiles, container = data.get("profiles", {}), data.get("container", {})
     ports = {port_var(name): port for table in profiles.values() for name, port in table.items()}
+    ports |= {port_var(name, "CPORT_"): port for name, port in container.items()}
     if not ports or not all(type(p) is int and 1 <= p <= 65535 for p in ports.values()):
         raise ValueError("needs [profiles.*] tables of ports in 1..65535")
     return ports
@@ -54,15 +75,51 @@ def assignments(values: dict) -> str:
 
 def random_value(name: str) -> str:
     # hex: safe in JDBC URLs, JSON and shell; S3 access key is 20 chars, everything else 32 or 48
+    if name.endswith("COOKIE_SECRET"):
+        return secrets.token_hex(16)  # oauth2-proxy needs exactly 16, 24 or 32 bytes: 32 hex characters
     return secrets.token_hex(10 if name.endswith(("CLIENT_ID", "ACCESS_KEY")) else 24)
 
 
-def add_missing(env: Path, ports: dict[str, int]) -> None:
-    """Append the port variables and late secrets `env` lacks (or has empty); report changed ports."""
+def ensure_tls(tls_dir: Path) -> None:
+    """Create Trino's self-signed PEM (key + certificate) once; never replaces an existing one (ADR-0006 s3).
+
+    Mode 0644 on purpose: the bind-mounted file must be readable by the `trino` user in the container (a Linux host
+    would otherwise fail); the certificate only covers localhost, 127.0.0.1 and the service name, and the host
+    ports bind 127.0.0.1. The private key is in the same file: demo only, never reuse this PEM outside this stack.
+    """
+    pem = tls_dir / "trino.pem"
+    if pem.exists():
+        return
+    if not shutil.which("openssl"):
+        print("gen_env: openssl not found: Trino's TLS certificate was not created", file=sys.stderr)
+        return
+    tls_dir.mkdir(parents=True, exist_ok=True)
+    key, crt = tls_dir / "key.tmp", tls_dir / "crt.tmp"
+    try:
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "825", "-subj", "/CN=trino"]
+            + ["-addext", f"subjectAltName={TLS_SANS}", "-keyout", str(key), "-out", str(crt)],
+            check=True,
+            capture_output=True,
+        )
+        pem.write_bytes(crt.read_bytes() + key.read_bytes())
+        pem.chmod(0o644)
+        print(f"{pem} created (self-signed, SAN {TLS_SANS})")
+    except (OSError, subprocess.CalledProcessError) as e:
+        print(f"gen_env: cannot create {pem}: {e}", file=sys.stderr)
+    finally:
+        key.unlink(missing_ok=True)
+        crt.unlink(missing_ok=True)
+
+
+def add_missing(env: Path, ports: dict[str, int], defaults: dict[str, str] | None = None) -> None:
+    """Append the port variables, late secrets and non-secret template defaults `env` lacks (or has empty)."""
     text = env.read_text()
     values = read_values(text)
+    defaults = defaults or {}
     missing = {name: str(port) for name, port in ports.items() if not values.get(name)}
     missing |= {name: random_value(name) for name in LATE_SECRETS if not values.get(name)}
+    missing |= {name: v for name, v in defaults.items() if not values.get(name)}
     for name, port in ports.items():
         if name not in missing and values[name] != str(port):
             print(f"{env}: {name}={values[name]} kept (ports.toml: {port})")
@@ -88,6 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--example", type=Path, default=ROOT / ".env.example")
     p.add_argument("--env", type=Path, default=ROOT / ".env")
+    p.add_argument("--tls-dir", type=Path, default=None)
     p.add_argument("--ports-file", type=Path, default=ROOT / "deploy" / "ports.toml")
     a = p.parse_args(argv)
     try:
@@ -100,11 +158,12 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as e:
         print(f"gen_env: cannot read {a.example}: {e}", file=sys.stderr)
         return 2
+    ensure_tls(a.tls_dir or TLS_DIR)
     try:
         fd = os.open(a.env, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
         try:
-            add_missing(a.env, ports)
+            add_missing(a.env, ports, {k: v for k, v in read_values(a.example.read_text()).items() if v})
         except (OSError, UnicodeDecodeError) as e:
             print(f"gen_env: cannot update {a.env}: {e}", file=sys.stderr)
             return 2

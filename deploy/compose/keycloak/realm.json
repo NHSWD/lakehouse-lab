@@ -1,0 +1,37 @@
+{
+  "realm": "${KEYCLOAK_REALM}",
+  "enabled": true,
+  "registrationAllowed": false,
+  "clients": [
+    {
+      "clientId": "trino",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_CLIENT_TRINO_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["https://localhost:${PORT_TRINO_HTTPS}/oauth2/callback"]
+    },
+    {
+      "clientId": "oauth2-proxy-dagster",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_CLIENT_DAGSTER_PROXY_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:${PORT_OAUTH2_PROXY_DAGSTER}/oauth2/callback"]
+    },
+    {
+      "clientId": "oauth2-proxy-jupyter",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_CLIENT_JUPYTER_PROXY_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:${PORT_OAUTH2_PROXY_JUPYTER}/oauth2/callback"]
+    }
+  ]
+}

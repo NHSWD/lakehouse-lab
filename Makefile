@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor env up down reset smoke-core smoke-etl demo-m1 demo-m2 stack-lock stack-unlock
+.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor env up down reset smoke-core smoke-etl smoke-governance demo-m1 demo-m2 stack-lock stack-unlock
 
 UV ?= uv
 BASE ?= origin/main
@@ -67,6 +67,9 @@ up: ## budget-guarded start: make up PROFILES=etl,bi (core always included; refu
 		python3 -I $(MAKEFILE_DIR)scripts/gen_env.py --env "$$LAKEHOUSE_ENV_FILE" || exit $$?; \
 		export COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE"; \
 		python3 -I "$(BUDGET_PY)" --compose-file "$$f" check --profiles "$$PROFILES" || exit $$?; \
+		case ",$$norm," in *,governance,*) \
+			COMPOSE_PROFILES=core docker compose -f "$$f" up -d --wait postgres || exit $$?; \
+			sh $(MAKEFILE_DIR)scripts/governance_db.sh || exit $$?;; esac; \
 		COMPOSE_PROFILES="$$norm" docker compose -f "$$f" up -d --wait --build
 
 down: ## stop the stack and remove containers (named volumes, i.e. data, are kept)
@@ -81,6 +84,9 @@ smoke-core: ## core boot smoke: health, buckets, Polaris token, Trino CREATE SCH
 
 smoke-etl: ## etl smoke: health, UIs, Spark/Trino/DuckDB, shop API, Redpanda, JupyterLab (needs `make up PROFILES=etl`)
 	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/smoke_etl.sh
+
+smoke-governance: ## governance smoke: Keycloak, SSO proxies, OpenMetadata, Trino TLS, existing clients (needs `make up PROFILES=etl,governance`)
+	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/smoke_governance.sh
 
 demo-m2: ## M2 demo: start etl, run the pipeline for two simulated days via Dagster, verify it (ORDERS=1000 to scale; needs the stack lock)
 	@case "$$ORDERS" in *[!0-9]*) echo "invalid ORDERS (digits only)"; exit 2;; esac

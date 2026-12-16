@@ -225,3 +225,6 @@ __marimo__/
 # Local agent state
 .claude/settings.local.json
 .claude/worktrees/
+
+# Trino self-signed TLS material (make env)
+deploy/compose/trino/tls/
