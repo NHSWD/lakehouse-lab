@@ -48,4 +48,5 @@ jobs:
         if: failure() && steps.changes.outputs.core == 'true'
         env:
           COMPOSE_ENV_FILES: ${{ github.workspace }}/.env
+        env: {TRINO_AUTH: none} # compose requires it; logs only reads
         run: docker compose -f deploy/compose/docker-compose.yml --profile '*' logs --no-color --tail 200

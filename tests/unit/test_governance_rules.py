@@ -150,7 +150,8 @@ def test_trino_wiring():
     assert "allow-all" in (trino_dir / "access-control.none.properties").read_text()
     trino = COMPOSE.split("\n  trino:\n", 1)[1].split("\n  spark:", 1)[0]
     assert "./trino/rules.json:/etc/trino/rules.json:ro" in trino
-    assert "config.${TRINO_AUTH:-none}.properties" in trino and "access-control.${TRINO_AUTH:-none}.properties" in trino
+    assert "config.${TRINO_AUTH:?" in trino and "access-control.${TRINO_AUTH:?" in trino  # fail closed, no default
+    assert "create_host_path: false" in trino and "${TRINO_AUTH:-" not in COMPOSE
     for name in re.findall(r"\$\{ENV:(\w+)\}", config):
         assert f"      {name}: " in trino, name  # every variable the config reads reaches the container
     assert (

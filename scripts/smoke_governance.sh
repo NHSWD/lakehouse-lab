@@ -6,6 +6,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 F="$ROOT/deploy/compose/docker-compose.yml"
 COMPOSE_ENV_FILES="${COMPOSE_ENV_FILES:-$ROOT/.env}"
 export COMPOSE_ENV_FILES
+export TRINO_AUTH="${TRINO_AUTH:-oauth2}" # compose requires it; only `make up` picks the mode (exec/ps never recreate)
 dc() { docker compose -f "$F" --profile core --profile etl --profile governance "$@"; }
 fail() { echo "FAIL: $*" >&2; dc ps -a >&2 || true; exit 1; }
 set -a; . "$COMPOSE_ENV_FILES"; set +a

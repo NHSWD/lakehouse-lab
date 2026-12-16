@@ -9,6 +9,7 @@ import pytest
 from scripts import doctor, gen_env
 
 ROOT = Path(__file__).resolve().parents[2]
+COMPOSE_FILE = ROOT / "deploy" / "compose" / "docker-compose.yml"
 COMPOSE = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
 PORTS_FILE = ROOT / "deploy" / "ports.toml"
 with open(PORTS_FILE, "rb") as f:
@@ -128,3 +129,59 @@ def test_governance_container_ports_come_from_ports_toml():
         assert literal not in code, literal
     cfg = "".join(f.read_text() for f in (ROOT / "deploy" / "compose" / "trino").glob("config.*.properties"))
     assert not re.search(r"(port=|:)\d{4}", cfg)
+
+
+# ---- Trino auth modes (#158): open mode is local-dev only, so it must fail closed and stay on loopback
+
+TRINO_AUTH_MODES = ("none", "oauth2")
+
+
+def test_trino_auth_has_no_default_and_open_mode_is_loopback_only():
+    assert "${TRINO_AUTH:-" not in COMPOSE  # unset must not silently mean open mode
+    trino = COMPOSE.split("\n  trino:\n", 1)[1].split("\n  spark:", 1)[0]
+    block = trino.split("    ports:\n", 1)[1].split("\n    depends_on", 1)[0]
+    ports = re.findall(r'^\s+- "([^"]+)"$', block, flags=re.M)
+    assert len(ports) == 2 and all(p.startswith("127.0.0.1:") for p in ports)  # both modes share these bindings
+    for mode in TRINO_AUTH_MODES:  # the files each mode mounts exist
+        for kind in ("config", "access-control"):
+            assert (ROOT / "deploy" / "compose" / "trino" / f"{kind}.{mode}.properties").is_file()
+
+
+def _compose_ok():
+    import subprocess
+
+    try:
+        return subprocess.run(["docker", "compose", "version"], capture_output=True).returncode == 0
+    except FileNotFoundError:
+        return False
+
+
+def _render(env_file: Path, auth: str | None):
+    import os
+    import subprocess
+
+    env = {k: v for k, v in os.environ.items() if k != "TRINO_AUTH"}
+    env["COMPOSE_ENV_FILES"] = str(env_file)
+    if auth:
+        env["TRINO_AUTH"] = auth
+    return subprocess.run(
+        ["docker", "compose", "-f", str(COMPOSE_FILE), "--profile", "*", "config", "--format", "json"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+
+
+@pytest.mark.skipif(not _compose_ok(), reason="needs docker compose")
+def test_rendered_compose_fails_closed_and_binds_loopback(tmp_path):
+    import json
+
+    env_file = tmp_path / ".env"
+    assert gen_env.main(["--env", str(env_file)]) == 0
+    r = _render(env_file, None)
+    assert r.returncode != 0 and "TRINO_AUTH must be none or oauth2" in r.stderr
+    for mode in TRINO_AUTH_MODES:
+        r = _render(env_file, mode)
+        assert r.returncode == 0, r.stderr
+        for p in json.loads(r.stdout)["services"]["trino"]["ports"]:
+            assert p["host_ip"] == "127.0.0.1", (mode, p)
