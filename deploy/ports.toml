@@ -2,7 +2,7 @@
 # Mapping decided in ADR-0002 section 5, one table per profile. Services whose ADR is still pending are left out (see comments).
 # `[host_native.<profile>]` lists ports owned by host processes outside Docker (e.g. Ollama): doctor never probes them,
 # so a running host service is not reported as a conflict. They still count for the no-duplicates unit test.
-# Containers keep their internal defaults; only the host side differs. Avoid 5000/7000 (AirPlay), 80/443.
+# This section is the host side only; container-side ports are in [container] below. Avoid 5000/7000 (AirPlay), 80/443.
 
 [profiles.core]
 seaweedfs-master = 9333
