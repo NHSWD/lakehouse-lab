@@ -128,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
         rows, logins = run("auditor", q_sql), run("auditor", l_sql)
         failed = any(r[0] == bad and r[1] == "LOGIN_ERROR" for r in logins)
         found = {t for r in rows for t, n in needles.items() if n in r[6]}
-        if found >= {*PERSONAS, "agent"} and failed and any(r[0] == "auditor" for r in logins):
+        if found >= {*PERSONAS, "agent", *(pii_tags if have_silver else ("denied",))} and failed and any(r[0] == "auditor" for r in logins):
             break
         time.sleep(2)
     by_tag = {t: r for r in rows for t, n in needles.items() if n in r[6]}
