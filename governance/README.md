@@ -21,6 +21,23 @@ are readable in full by the regional analyst (PII masks still apply to the custo
 added upstream (source data, dbt models) first; `tests/unit/test_governance_rules.py` pins the covered tables, so widening the
 filter is a deliberate change.
 
+## Audit log (issue #149, ADR-0006 s7)
+Every completed Trino query and every Keycloak login lands in `<catalog>.audit.events` (`governance/audit_writer.py`, the
+`audit-writer` container). Only `auditor` reads it (`rules.py`); the engineer is denied too, and only
+`service-account-svc-audit-writer` writes. Columns that matter: `principal` is the authenticated caller, `user_name` the
+effective persona, `agent_account` is set when they differ (`ai-agent` running as `analyst`: principal `ai-agent`, user
+`analyst`, agent_account `ai-agent`); `masked` and `filtered` say whether a mask or row filter applied; `tables` is JSON with the
+columns read and the expressions; `state` is `FINISHED`/`FAILED` for a query and the Keycloak event type for a login
+(`LOGIN`, `LOGIN_ERROR`, `LOGOUT`, `CLIENT_LOGIN`, `CLIENT_LOGIN_ERROR`; `principal` is the username).
+`python3 governance/check_audit.py` proves it end to end (also run by `make smoke-governance`).
+Decisions the ADR left to G3:
+- **Keycloak route:** the admin events API, polled every 5 s with the writer's own client (no extra container or SPI). Keycloak 26.8 needs
+  the `kc-admin-api` client scope on a service account that calls the admin API; without it the call is a 401.
+- **Dead receiver:** tested, a stopped writer does not fail or slow a query (Trino only logs the failed post), so the Kafka fallback is not needed.
+  The events during the outage are lost; a Trino outage is covered by retrying the insert.
+- **Not audited:** the writer's own inserts (they would audit themselves) and its own Keycloak logins. Spark and DuckDB reads (known limit).
+- **Trust:** the receiver checks a bearer secret (`AUDIT_INGEST_TOKEN`), the port is not published.
+
 ## Metadata ingestion and lineage (issue #147, ADR-0006 s4, s5)
 `make metadata-ingest` (needs `make up PROFILES=etl,governance` and a pipeline run) copies the dbt manifest out of the Dagster
 container and runs the one-shot `openmetadata-ingestion` container (`ingest.py`, scale 0 so `make up` never starts it):

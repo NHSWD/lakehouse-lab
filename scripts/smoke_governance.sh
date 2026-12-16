@@ -11,7 +11,7 @@ dc() { docker compose -f "$F" --profile core --profile etl --profile governance 
 fail() { echo "FAIL: $*" >&2; dc ps -a >&2 || true; exit 1; }
 set -a; . "$COMPOSE_ENV_FILES"; set +a
 
-for s in keycloak opensearch openmetadata-server oauth2-proxy-dagster oauth2-proxy-jupyter trino; do
+for s in keycloak opensearch openmetadata-server oauth2-proxy-dagster oauth2-proxy-jupyter audit-writer trino; do
   st="$(dc ps --format '{{.Health}}' "$s")"
   [ "$st" = healthy ] || fail "$s is not healthy ($st)"
   echo "ok: $s healthy"
@@ -75,6 +75,8 @@ if [ "$(trino "SELECT count(*) FROM ${POLARIS_CATALOG}.information_schema.tables
 else
   echo "skip: persona checks (silver.customers does not exist yet; run make demo-m2 first)"
 fi
+# audit log: queries and logins land in <catalog>.audit.events, only the auditor reads it (governance/check_audit.py)
+python3 "$ROOT/governance/check_audit.py" --env "$COMPOSE_ENV_FILES" || fail "audit log checks"
 # metadata: the ingestion ran (`make metadata-ingest`): PII tags and landing-to-gold lineage are in OpenMetadata
 # exit 0 = service exists, 3 = HTTP 404 (not ingested yet: the only skip), anything else fails the smoke
 rc=0

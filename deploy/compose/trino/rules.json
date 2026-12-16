@@ -9,17 +9,53 @@
       "allow": "read-only"
     },
     {
-      "user": "service-account-svc-dbt|service-account-svc-dagster|service-account-svc-e2e",
+      "user": "service-account-svc-dbt|service-account-svc-dagster|service-account-svc-e2e|service-account-svc-audit-writer",
       "allow": "all"
     }
   ],
   "schemas": [
+    {
+      "user": "service-account-svc-audit-writer",
+      "schema": "audit",
+      "owner": true
+    },
+    {
+      "user": ".*",
+      "schema": "audit",
+      "owner": false
+    },
     {
       "user": "data_engineer|service-account-svc-dbt|service-account-svc-dagster|service-account-svc-e2e",
       "owner": true
     }
   ],
   "tables": [
+    {
+      "user": "service-account-svc-audit-writer",
+      "schema": "audit",
+      "table": ".*",
+      "privileges": [
+        "SELECT",
+        "INSERT",
+        "DELETE",
+        "UPDATE",
+        "OWNERSHIP"
+      ]
+    },
+    {
+      "user": "auditor",
+      "schema": "audit",
+      "table": "[^$]+",
+      "privileges": [
+        "SELECT"
+      ]
+    },
+    {
+      "user": ".*",
+      "schema": "audit",
+      "table": ".*",
+      "privileges": []
+    },
     {
       "user": "data_engineer|service-account-svc-dbt|service-account-svc-dagster|service-account-svc-e2e",
       "schema": ".*",
@@ -181,14 +217,6 @@
     {
       "user": "data_scientist|service-account-svc-notebooks",
       "schema": "gold",
-      "table": ".*",
-      "privileges": [
-        "SELECT"
-      ]
-    },
-    {
-      "user": "auditor",
-      "schema": "audit",
       "table": ".*",
       "privileges": [
         "SELECT"

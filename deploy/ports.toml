@@ -66,6 +66,7 @@ keycloak = 8080
 oauth2-proxy = 4180
 openmetadata = 8585
 openmetadata-admin = 8586
+audit-writer = 8700 # ADR-0006 s7: Trino event listener receiver, internal only (no host port)
 
 # Ports of the images that cannot be changed (or that no other service chooses): they stay literal in the Compose files
 # and configs, are not generated into `.env`, and tests/unit/test_compose_ports.py allows exactly these literals.

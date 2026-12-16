@@ -2,6 +2,10 @@
   "realm": "${KEYCLOAK_REALM}",
   "enabled": true,
   "registrationAllowed": false,
+  "eventsEnabled": true,
+  "eventsExpiration": 2592000,
+  "enabledEventTypes": ["LOGIN", "LOGIN_ERROR", "LOGOUT", "CLIENT_LOGIN", "CLIENT_LOGIN_ERROR"],
+  "eventsListeners": ["jboss-logging"],
   "clients": [
     {
       "clientId": "trino",
@@ -198,6 +202,33 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "svc-audit-writer",
+      "name": "Audit writer: reads Keycloak login events, writes the Trino audit schema (client credentials, ADR-0006 s7)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_SVC_AUDIT_WRITER_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "attributes": {
+        "access.token.lifespan": "300"
+      },
+      "defaultClientScopes": ["basic", "roles", "profile", "email", "kc-admin-api"],
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -300,6 +331,14 @@
       "username": "service-account-svc-notebooks",
       "enabled": true,
       "serviceAccountClientId": "svc-notebooks"
+    },
+    {
+      "username": "service-account-svc-audit-writer",
+      "enabled": true,
+      "serviceAccountClientId": "svc-audit-writer",
+      "clientRoles": {
+        "realm-management": ["view-events"]
+      }
     }
   ]
 }

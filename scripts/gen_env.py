@@ -52,6 +52,9 @@ LATE_SECRETS = (
     "KEYCLOAK_SVC_DAGSTER_SECRET",
     "KEYCLOAK_SVC_E2E_SECRET",
     "KEYCLOAK_SVC_NOTEBOOKS_SECRET",
+    # audit log (G3): the writer's Keycloak client, and the bearer secret the Trino event listener sends it
+    "KEYCLOAK_SVC_AUDIT_WRITER_SECRET",
+    "AUDIT_INGEST_TOKEN",
 )
 TLS_DIR = ROOT / "deploy" / "compose" / "trino" / "tls"
 TLS_SANS = "DNS:localhost,DNS:trino,IP:127.0.0.1"  # ADR-0006 s3: host clients and the Compose service name
