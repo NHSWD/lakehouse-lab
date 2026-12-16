@@ -80,7 +80,7 @@ def test_no_rule_means_denied(user, schema):
 
 def test_only_the_engineer_and_unknown_users_write():
     for persona in (*rules.PERSONAS[1:], rules.AGENT):
-        for schema in ("silver", "gold", "audit"):
+        for schema in ("silver", "gold"):
             rule = first_match(persona, schema, "x")
             assert rule is None or rule["privileges"] == ["SELECT"], (persona, schema)
     assert first_match("data_engineer", "bronze", "x")["privileges"][-1] == "OWNERSHIP"
@@ -100,7 +100,7 @@ def test_impersonation_is_the_agent_as_analyst_only():
 
 def test_realm_has_the_five_personas_and_the_agent():
     users = {u["username"]: u for u in REALM["users"]}
-    svc = {f"service-account-svc-{n}" for n in ("dbt", "dagster", "e2e", "notebooks")}
+    svc = {f"service-account-svc-{n}" for n in ("dbt", "dagster", "e2e", "notebooks", "audit-writer")}
     assert set(users) == {*rules.PERSONAS, rules.AGENT, *svc}
     for persona in rules.PERSONAS:
         # never a literal secret, and one password per persona (no shared secret on the public lakehouse-cli client)

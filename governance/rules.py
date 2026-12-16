@@ -10,12 +10,13 @@ Persona -> access (the same query returns a different result for each):
   analyst           silver and gold, PII masked
   regional_analyst  silver and gold, PII masked, customer rows limited to one region
   data_scientist    gold only, PII hashed (sha256, so it still joins)
-  auditor           the `audit` schema only (G3 fills it)
+  auditor           the `audit` schema only (read; written by the audit writer, issue #149)
   ai-agent          no grants; may only run queries as `analyst` (impersonation, M5 groundwork)
 The service accounts (`service-account-svc-*`, Keycloak client credentials) get only what their job needs:
   svc-dbt, svc-dagster  build bronze, silver and gold (dbt, Dagster smoke)
   svc-e2e               full access for the demo, verify and smoke scripts
   svc-notebooks         read gold (the star-schema notebook)
+  svc-audit-writer      writes the `audit` schema only; no other user, the engineer included, may touch it
 Any other user matches no rule: denied. (Without `governance`, Trino runs with allow-all and no authentication.)
 """
 
@@ -38,7 +39,10 @@ ENGINEER, ANALYST, REGIONAL, SCIENTIST, AUDITOR, AGENT = (
     "ai-agent",
 )
 SVC = "service-account-"
-SVC_DBT, SVC_DAGSTER, SVC_E2E, SVC_NOTEBOOKS = (SVC + n for n in ("svc-dbt", "svc-dagster", "svc-e2e", "svc-notebooks"))
+SVC_DBT, SVC_DAGSTER, SVC_E2E, SVC_NOTEBOOKS, SVC_AUDIT = (
+    SVC + n for n in ("svc-dbt", "svc-dagster", "svc-e2e", "svc-notebooks", "svc-audit-writer")
+)
+AUDIT_SCHEMA = "audit"
 WRITERS = (SVC_DBT, SVC_DAGSTER, SVC_E2E)
 PERSONAS = (ENGINEER, ANALYST, REGIONAL, SCIENTIST, AUDITOR)
 # schema.table -> where the dbt PII list lives (`meta: {pii: true}` on the columns, see transform/)
@@ -102,7 +106,14 @@ def build() -> dict:
         return rule
 
     all_privileges = ("SELECT", "INSERT", "DELETE", "UPDATE", "OWNERSHIP")
-    tables = [table(_users(ENGINEER, writers), ".*", privileges=all_privileges)]
+    # The audit log first (first match wins): only the writer writes it, only the auditor reads it (not its `$` metadata
+    # tables), and everyone else, the engineer included, is denied before the broad engineer rule below.
+    tables = [
+        table(SVC_AUDIT, AUDIT_SCHEMA, privileges=all_privileges),
+        table(AUDITOR, AUDIT_SCHEMA, r"[^$]+"),
+        table(".*", AUDIT_SCHEMA, privileges=()),
+        table(_users(ENGINEER, writers), ".*", privileges=all_privileges),
+    ]
     # Iceberg metadata tables (customers$files, $snapshots, ...) expose raw column bounds and bypass masks and filters:
     # only the engineer and the writers above (first match wins) may read them; everyone else is denied.
     tables.append(table(".*", ".*", r".*\$.*", privileges=()))
@@ -116,7 +127,6 @@ def build() -> dict:
     tables += [
         table(_users(ANALYST, REGIONAL), "silver|gold"),
         table(SCIENTIST + "|" + SVC_NOTEBOOKS, "gold"),
-        table(AUDITOR, "audit"),
         # every persona may read the catalog metadata of what it can see (SHOW TABLES, DESCRIBE)
         table(users_all + "|" + SVC_NOTEBOOKS, "information_schema"),
     ]
@@ -124,9 +134,12 @@ def build() -> dict:
         "catalogs": [
             {"user": ENGINEER, "allow": "all"},
             {"user": _users(ANALYST, REGIONAL, SCIENTIST, AUDITOR, SVC_NOTEBOOKS), "allow": "read-only"},
-            {"user": writers, "allow": "all"},
+            {"user": _users(writers, SVC_AUDIT), "allow": "all"},
         ],
         "schemas": [
+            # the audit schema has one owner; the broad rule below would make the engineer and the writers owners of it
+            {"user": SVC_AUDIT, "schema": AUDIT_SCHEMA, "owner": True},
+            {"user": ".*", "schema": AUDIT_SCHEMA, "owner": False},
             {"user": _users(ENGINEER, writers), "owner": True},
         ],
         "tables": tables,
