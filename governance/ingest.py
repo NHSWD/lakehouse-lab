@@ -54,7 +54,10 @@ def request(method: str, url: str, body: dict | None = None, headers: dict | Non
             raw = r.read()
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"{method} {url}: HTTP {e.code} {e.read()[:300].decode(errors='replace')}") from None
-    return json.loads(raw) if raw else {}
+    try:
+        return json.loads(raw) if raw else {}
+    except ValueError:  # e.g. changePassword answers with an empty or plain-text body
+        return {}
 
 
 def wait_for(url: str, seconds: int = 300) -> None:
@@ -258,7 +261,7 @@ def verify(env=os.environ) -> int:
         return 1
     print(f"ok: pii classification on silver.customers: {sorted(tagged)}")
     fct = f"{base}.gold.fct_order_items"
-    lin = request("GET", f"{api}/v1/lineage/table/name/{q(fct, safe='')}?upstreamDepth=6&downstreamDepth=0", headers=h)
+    lin = request("GET", f"{api}/v1/lineage/table/name/{q(fct, safe='')}?upstreamDepth=3&downstreamDepth=0", headers=h)
     missing = check_lineage(upstream_names(lin), catalog)
     if missing:
         print(f"FAIL: no lineage into gold.fct_order_items from {missing}", file=sys.stderr)

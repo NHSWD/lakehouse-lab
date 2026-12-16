@@ -136,3 +136,26 @@ def test_om_token_rotates_the_initial_password_once(monkeypatch):
     env = {"OPENMETADATA_ADMIN_EMAIL": "admin@open-metadata.org", "OPENMETADATA_ADMIN_PASSWORD": "gen"}
     assert ingest.om_token("http://om/api", env) == "T1"
     assert ("PUT", "changePassword", None) in calls
+
+
+def test_request_tolerates_empty_and_non_json_bodies(monkeypatch):
+    class Resp:
+        def __init__(self, raw):
+            self.raw = raw
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return self.raw
+
+    for raw, want in ((b"", {}), (b"Password updated", {}), (b'{"a": 1}', {"a": 1})):
+        monkeypatch.setattr(ingest.urllib.request, "urlopen", lambda *a, _r=raw, **k: Resp(_r))
+        assert ingest.request("PUT", "http://x/y", {"k": 1}) == want
+
+
+def test_verify_asks_for_upstream_depth_3():
+    assert "upstreamDepth=3" in Path(ingest.__file__).read_text()
