@@ -29,14 +29,15 @@ Also Conventional Commits subjects (they become the squash-merge commit).
 ### Enforcement
 | Where | What |
 |---|---|
-| `scripts/conventions.py` | the single implementation (stdlib Python, unit-tested) |
+| `scripts/conventions.py` | the single implementation (Python, unit-tested) |
 | CI job `conventions` | branch name, PR title, every non-merge commit on the PR; `Agent:` trailer required when the PR carries an `agent:*` label |
 | `make pr-ready` | same checks, with the `Agent:` trailer **always** required |
 | `make conventions` | local check before pushing |
 
 ### Tooling
-Python 3.12, uv (locked, `uv sync --frozen`), ruff (lint + format), pytest; GNU Make as the command surface; dev scripts use the
-stdlib only. Docker images will be pinned and multi-arch (arm64 first) when the stack arrives (ADR-0002).
+Python 3.12, uv (locked, `uv sync --frozen`), ruff (lint + format), pytest; GNU Make as the command surface; dev scripts prefer the
+stdlib; third-party packages are allowed when they clearly simplify the code (executive decision 2026-12-14, amended
+into this ADR 2026-12-16). Docker images will be pinned and multi-arch (arm64 first) when the stack arrives (ADR-0002).
 
 ### Merge safety model
 Agents push through a bot account using a **classic PAT with `repo` and `workflow` scopes** (the repo is not owned by the bot, so a
