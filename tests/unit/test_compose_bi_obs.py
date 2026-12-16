@@ -59,7 +59,7 @@ def test_prometheus_targets_use_container_port_variables():
     assert not re.search(r":\d{4}\b", text)
     for var in used:  # passed to the container and substituted by the entrypoint
         assert f"{var}: ${{{var}:?" in SERVICES["prometheus"]
-        assert f"${{{var}}}" in SERVICES["prometheus"]
+        assert f"[$$]{{{var}}}" in SERVICES["prometheus"]
     assert "CPORT_PROMETHEUS" in SERVICES["grafana"]
 
 
