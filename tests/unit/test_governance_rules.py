@@ -84,7 +84,6 @@ def test_only_the_engineer_and_unknown_users_write():
             rule = first_match(persona, schema, "x")
             assert rule is None or rule["privileges"] == ["SELECT"], (persona, schema)
     assert first_match("data_engineer", "bronze", "x")["privileges"][-1] == "OWNERSHIP"
-    assert first_match("service-account-svc-dbt", "silver", "x")  # legacy path until D11 narrows the service accounts
     assert first_match("auditor", "audit", "events")["privileges"] == ["SELECT"]
 
 
@@ -121,13 +120,35 @@ def test_realm_placeholders_are_all_passed_to_keycloak():
 
 
 def test_trino_wiring():
-    config = (ROOT / "deploy" / "compose" / "trino" / "config.properties").read_text()
-    assert "authentication.type=oauth2" in config  # held back (#OAUTH2) until the clients move, see the PR
+    trino_dir = ROOT / "deploy" / "compose" / "trino"
+    config = (trino_dir / "config.oauth2.properties").read_text()
+    assert "http-server.authentication.type=oauth2" in config
     assert "principal-field=preferred_username" in config and "access-control.config-files=" in config
+    assert "internal-communication.https.required=true" in config
+    assert "authentication" not in (trino_dir / "config.none.properties").read_text()  # core works without governance
+    assert "security.config-file=/etc/trino/rules.json" in (trino_dir / "access-control.oauth2.properties").read_text()
+    assert "allow-all" in (trino_dir / "access-control.none.properties").read_text()
     trino = COMPOSE.split("\n  trino:\n", 1)[1].split("\n  spark:", 1)[0]
     assert "./trino/rules.json:/etc/trino/rules.json:ro" in trino
+    assert "config.${TRINO_AUTH:-none}.properties" in trino and "access-control.${TRINO_AUTH:-none}.properties" in trino
     for name in re.findall(r"\$\{ENV:(\w+)\}", config):
         assert f"      {name}: " in trino, name  # every variable the config reads reaches the container
+    assert (
+        "TRINO_AUTH=oauth2" in (ROOT / "Makefile").read_text()
+    )  # `make up` switches it on with the governance profile
+
+
+def test_service_accounts_exist_and_have_only_their_grants():
+    clients = {c["clientId"]: c for c in REALM["clients"]}
+    for svc in ("svc-dbt", "svc-dagster", "svc-e2e", "svc-notebooks"):
+        c = clients[svc]
+        assert c["serviceAccountsEnabled"] and c["secret"] == f"${{KEYCLOAK_{svc.upper().replace('-', '_')}_SECRET}}"
+    assert first_match("service-account-svc-dbt", "bronze", "x")["privileges"][-1] == "OWNERSHIP"
+    notebooks = "service-account-svc-notebooks"
+    assert first_match(notebooks, "gold", "fct_order_items")["privileges"] == ["SELECT"]
+    assert first_match(notebooks, "silver", "customers") is None and first_match(notebooks, "bronze", "x") is None
+    assert first_match("somebody-else", "gold", "x") is None  # no legacy full-access rule
+    assert first_match("dbt", "silver", "x") is None
 
 
 def test_polaris_roles_exist_for_the_denial_demo():

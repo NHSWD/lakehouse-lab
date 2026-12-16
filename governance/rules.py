@@ -12,8 +12,11 @@ Persona -> access (the same query returns a different result for each):
   data_scientist    gold only, PII hashed (sha256, so it still joins)
   auditor           the `audit` schema only (G3 fills it)
   ai-agent          no grants; may only run queries as `analyst` (impersonation, M5 groundwork)
-Every other user (the unauthenticated plain-HTTP clients of M1/M2) keeps today's full access until D11 moves them to
-service accounts and drops the legacy rules. Exclusion is by regex so a persona never falls through to the legacy rule.
+The service accounts (`service-account-svc-*`, Keycloak client credentials) get only what their job needs:
+  svc-dbt, svc-dagster  build bronze, silver and gold (dbt, Dagster smoke)
+  svc-e2e               full access for the demo, verify and smoke scripts
+  svc-notebooks         read gold (the star-schema notebook)
+Any other user matches no rule: denied. (Without `governance`, Trino runs with allow-all and no authentication.)
 """
 
 from __future__ import annotations
@@ -34,6 +37,9 @@ ENGINEER, ANALYST, REGIONAL, SCIENTIST, AUDITOR, AGENT = (
     "auditor",
     "ai-agent",
 )
+SVC = "service-account-"
+SVC_DBT, SVC_DAGSTER, SVC_E2E, SVC_NOTEBOOKS = (SVC + n for n in ("svc-dbt", "svc-dagster", "svc-e2e", "svc-notebooks"))
+WRITERS = (SVC_DBT, SVC_DAGSTER, SVC_E2E)
 PERSONAS = (ENGINEER, ANALYST, REGIONAL, SCIENTIST, AUDITOR)
 # schema.table -> where the dbt PII list lives (`meta: {pii: true}` on the columns, see transform/)
 PII_SOURCES = {
@@ -85,7 +91,7 @@ def _users(*names: str) -> str:
 def build() -> dict:
     pii = pii_tables()
     users_all = _users(*PERSONAS, AGENT)
-    legacy = f"(?!(?:{users_all})$).*"  # anything that is not a persona or the agent
+    writers = _users(*WRITERS)
 
     def table(user, schema, name=".*", privileges=("SELECT",), columns=None, filter_=None):
         rule = {"user": user, "schema": schema, "table": name, "privileges": list(privileges)}
@@ -95,7 +101,8 @@ def build() -> dict:
             rule["filter"] = filter_
         return rule
 
-    tables = [table(ENGINEER, ".*", privileges=("SELECT", "INSERT", "DELETE", "UPDATE", "OWNERSHIP"))]
+    all_privileges = ("SELECT", "INSERT", "DELETE", "UPDATE", "OWNERSHIP")
+    tables = [table(_users(ENGINEER, writers), ".*", privileges=all_privileges)]
     for qualified, cols in pii.items():
         schema, name = qualified.split(".", 1)
         masked = {c: MASKS[c] for c in cols}
@@ -105,20 +112,19 @@ def build() -> dict:
             tables.append(table(SCIENTIST, schema, name, columns={c: hashed(c) for c in cols}))
     tables += [
         table(_users(ANALYST, REGIONAL), "silver|gold"),
-        table(SCIENTIST, "gold"),
+        table(SCIENTIST + "|" + SVC_NOTEBOOKS, "gold"),
         table(AUDITOR, "audit"),
         # every persona may read the catalog metadata of what it can see (SHOW TABLES, DESCRIBE)
-        table(users_all, "information_schema"),
-        table(legacy, ".*", privileges=("SELECT", "INSERT", "DELETE", "UPDATE", "OWNERSHIP")),
+        table(users_all + "|" + SVC_NOTEBOOKS, "information_schema"),
     ]
     return {
         "catalogs": [
             {"user": ENGINEER, "allow": "all"},
-            {"user": _users(ANALYST, REGIONAL, SCIENTIST, AUDITOR), "allow": "read-only"},
-            {"user": legacy, "allow": "all"},
+            {"user": _users(ANALYST, REGIONAL, SCIENTIST, AUDITOR, SVC_NOTEBOOKS), "allow": "read-only"},
+            {"user": writers, "allow": "all"},
         ],
         "schemas": [
-            {"user": _users(ENGINEER) + "|" + legacy, "owner": True},
+            {"user": _users(ENGINEER, writers), "owner": True},
         ],
         "tables": tables,
         "impersonation": [{"original_user": AGENT, "new_user": ANALYST}],

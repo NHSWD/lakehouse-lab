@@ -126,5 +126,5 @@ def test_governance_container_ports_come_from_ports_toml():
     code = "\n".join(line for line in lines if not line.lstrip().startswith("#"))
     for literal in ("keycloak:8080", "dagster-webserver:3000", "jupyterlab:8888", "4180"):
         assert literal not in code, literal
-    cfg = (ROOT / "deploy" / "compose" / "trino" / "config.properties").read_text()
+    cfg = "".join(f.read_text() for f in (ROOT / "deploy" / "compose" / "trino").glob("config.*.properties"))
     assert not re.search(r"(port=|:)\d{4}", cfg)

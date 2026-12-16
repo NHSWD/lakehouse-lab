@@ -58,6 +58,62 @@
       "publicClient": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": true
+    },
+    {
+      "clientId": "svc-dbt",
+      "name": "Service account of dbt (client credentials, ADR-0006 s3)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_SVC_DBT_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "attributes": {
+        "access.token.lifespan": "3600"
+      }
+    },
+    {
+      "clientId": "svc-dagster",
+      "name": "Service account of dagster (client credentials, ADR-0006 s3)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_SVC_DAGSTER_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "attributes": {
+        "access.token.lifespan": "3600"
+      }
+    },
+    {
+      "clientId": "svc-e2e",
+      "name": "Service account of e2e (client credentials, ADR-0006 s3)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_SVC_E2E_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "attributes": {
+        "access.token.lifespan": "3600"
+      }
+    },
+    {
+      "clientId": "svc-notebooks",
+      "name": "Service account of notebooks (client credentials, ADR-0006 s3)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_SVC_NOTEBOOKS_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "attributes": {
+        "access.token.lifespan": "3600"
+      }
     }
   ],
   "users": [
@@ -140,6 +196,26 @@
       "username": "ai-agent",
       "enabled": true,
       "serviceAccountClientId": "ai-agent"
+    },
+    {
+      "username": "service-account-svc-dbt",
+      "enabled": true,
+      "serviceAccountClientId": "svc-dbt"
+    },
+    {
+      "username": "service-account-svc-dagster",
+      "enabled": true,
+      "serviceAccountClientId": "svc-dagster"
+    },
+    {
+      "username": "service-account-svc-e2e",
+      "enabled": true,
+      "serviceAccountClientId": "svc-e2e"
+    },
+    {
+      "username": "service-account-svc-notebooks",
+      "enabled": true,
+      "serviceAccountClientId": "svc-notebooks"
     }
   ]
 }

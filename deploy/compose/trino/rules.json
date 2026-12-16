@@ -5,23 +5,23 @@
       "allow": "all"
     },
     {
-      "user": "analyst|regional_analyst|data_scientist|auditor",
+      "user": "analyst|regional_analyst|data_scientist|auditor|service-account-svc-notebooks",
       "allow": "read-only"
     },
     {
-      "user": "(?!(?:data_engineer|analyst|regional_analyst|data_scientist|auditor|ai-agent)$).*",
+      "user": "service-account-svc-dbt|service-account-svc-dagster|service-account-svc-e2e",
       "allow": "all"
     }
   ],
   "schemas": [
     {
-      "user": "data_engineer|(?!(?:data_engineer|analyst|regional_analyst|data_scientist|auditor|ai-agent)$).*",
+      "user": "data_engineer|service-account-svc-dbt|service-account-svc-dagster|service-account-svc-e2e",
       "owner": true
     }
   ],
   "tables": [
     {
-      "user": "data_engineer",
+      "user": "data_engineer|service-account-svc-dbt|service-account-svc-dagster|service-account-svc-e2e",
       "schema": ".*",
       "table": ".*",
       "privileges": [
@@ -173,7 +173,7 @@
       ]
     },
     {
-      "user": "data_scientist",
+      "user": "data_scientist|service-account-svc-notebooks",
       "schema": "gold",
       "table": ".*",
       "privileges": [
@@ -189,23 +189,11 @@
       ]
     },
     {
-      "user": "data_engineer|analyst|regional_analyst|data_scientist|auditor|ai-agent",
+      "user": "data_engineer|analyst|regional_analyst|data_scientist|auditor|ai-agent|service-account-svc-notebooks",
       "schema": "information_schema",
       "table": ".*",
       "privileges": [
         "SELECT"
-      ]
-    },
-    {
-      "user": "(?!(?:data_engineer|analyst|regional_analyst|data_scientist|auditor|ai-agent)$).*",
-      "schema": ".*",
-      "table": ".*",
-      "privileges": [
-        "SELECT",
-        "INSERT",
-        "DELETE",
-        "UPDATE",
-        "OWNERSHIP"
       ]
     }
   ],

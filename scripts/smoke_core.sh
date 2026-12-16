@@ -31,7 +31,7 @@ for b in "$LANDING" "$WAREHOUSE"; do
   echo "ok: bucket $b exists"
 done
 
-trino() { dc exec -T trino trino --execute "$1"; }
+. "$ROOT/scripts/lib_trino.sh"
 sch="smoke_$$"
 trino "CREATE SCHEMA $C.$sch" >/dev/null || fail "CREATE SCHEMA"
 trino "CREATE TABLE $C.$sch.t AS SELECT * FROM (VALUES (1, 2.5e0), (2, 3.5e0)) v(id, x)" >/dev/null || fail "CTAS"

@@ -141,9 +141,10 @@ def s3_client(env):
 
 
 def trino_cursor(env):
-    import trino
+    sys.path.insert(0, "/opt/dagster/code")  # this script is piped into the code-location container
+    from orchestration import trino_auth
 
-    return trino.dbapi.connect(host=env["TRINO_HOST"], port=int(env["TRINO_PORT"]), user="demo").cursor()
+    return trino_auth.connect("svc-dagster", "demo", env).cursor()
 
 
 def duckdb_connection(env):

@@ -53,12 +53,25 @@ echo "ok: OpenMetadata API answers: $v"
 pem="$ROOT/deploy/compose/trino/tls/trino.pem"
 info="$(curl -sf --cacert "$pem" "https://localhost:${PORT_TRINO_HTTPS:?}/v1/info")" || fail "Trino HTTPS with the generated certificate"
 case "$info" in *'"starting":false'*) echo "ok: Trino HTTPS (verified certificate for localhost)";; *) fail "Trino HTTPS info: $info";; esac
-curl -sf "http://localhost:${PORT_TRINO:?}/v1/info" >/dev/null || fail "Trino plain HTTP port"
-res="$(dc exec -T trino trino --execute "SELECT count(*) FROM ${POLARIS_CATALOG:?}.information_schema.schemata")" || fail "Trino query"
-echo "ok: existing Trino clients still work (HTTP $PORT_TRINO, in-network $TRINO_HOST:$TRINO_PORT): $res schemas"
+curl -sf "http://localhost:${PORT_TRINO:?}/v1/info" >/dev/null || fail "Trino plain HTTP port (server info)"
+code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'X-Trino-User: anybody' -d 'SELECT 1' "http://localhost:$PORT_TRINO/v1/statement")"
+[ "$code" = 403 ] || fail "Trino accepts an unauthenticated query over plain HTTP (HTTP $code)"
+code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d 'SELECT 1' --cacert "$pem" "https://localhost:$PORT_TRINO_HTTPS/v1/statement")"
+[ "$code" = 401 ] || fail "Trino HTTPS without a token: HTTP $code (want 401)"
+echo "ok: Trino refuses queries without a login (plain HTTP 403, HTTPS 401)"
+. "$ROOT/scripts/lib_trino.sh"
+res="$(trino "SELECT count(*) FROM ${POLARIS_CATALOG:?}.information_schema.schemata")" || fail "Trino query as svc-e2e"
+echo "ok: svc-e2e logs in through Keycloak and queries Trino over HTTPS: $res schemas"
 dc exec -T dagster-daemon python -c "
-import os, trino
-c = trino.dbapi.connect(host=os.environ['TRINO_HOST'], port=int(os.environ['TRINO_PORT']), user='smoke').cursor()
-c.execute('SELECT 1'); assert c.fetchall() == [[1]]" || fail "Dagster-side Trino client"
-echo "ok: Python Trino client from the Dagster container"
+import sys; sys.path.insert(0, '/opt/dagster/code')
+from orchestration import trino_auth
+c = trino_auth.connect('svc-dagster', 'smoke').cursor()
+c.execute('SELECT 1'); assert c.fetchall() == [[1]]" || fail "Dagster-side Trino client (svc-dagster)"
+echo "ok: Python Trino client from the Dagster container logs in as svc-dagster"
+# personas: the same query returns a different result for each (needs the M2 pipeline data; skipped before the first run)
+if [ "$(trino "SELECT count(*) FROM ${POLARIS_CATALOG}.information_schema.tables WHERE table_schema = 'silver' AND table_name = 'customers'")" = '"1"' ]; then
+  python3 "$ROOT/governance/check_personas.py" --env "$COMPOSE_ENV_FILES" || fail "persona checks"
+else
+  echo "skip: persona checks (silver.customers does not exist yet; run make demo-m2 first)"
+fi
 echo "governance smoke passed"

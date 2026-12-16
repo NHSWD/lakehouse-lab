@@ -114,14 +114,26 @@ echo "ok: JupyterLab serves requests with the token on $jupyter"
 
 # the notebook clients, with the extensions installed at build time
 dc exec -T jupyterlab python - <<'EOF' || fail "notebook clients"
+import json
 import os
+import urllib.parse
+import urllib.request
 
 import duckdb
 import trino
 from pyspark.sql import SparkSession
 
+env = os.environ
 duckdb.connect().execute("LOAD httpfs; LOAD iceberg; LOAD avro")
-cur = trino.dbapi.connect(host=os.environ["TRINO_HOST"], port=int(os.environ["TRINO_PORT"]), user="smoke").cursor()
+if env.get("TRINO_AUTH", "none") == "oauth2":  # governance is up: the notebooks service account over HTTPS
+    form = {"grant_type": "client_credentials", "client_id": "svc-notebooks", "client_secret": env["KEYCLOAK_SVC_NOTEBOOKS_SECRET"]}
+    with urllib.request.urlopen(urllib.request.Request(env["KEYCLOAK_TOKEN_URL"], data=urllib.parse.urlencode(form).encode())) as r:
+        jwt = json.load(r)["access_token"]
+    conn = trino.dbapi.connect(host=env["TRINO_HOST"], port=int(env["TRINO_TLS_PORT"]), user="service-account-svc-notebooks",
+        http_scheme="https", auth=trino.auth.JWTAuthentication(jwt), verify=env["TRINO_CA"])
+else:
+    conn = trino.dbapi.connect(host=env["TRINO_HOST"], port=int(env["TRINO_PORT"]), user="smoke")
+cur = conn.cursor()
 cur.execute("SELECT 1")
 assert cur.fetchone()[0] == 1
 assert SparkSession.builder.getOrCreate().sql("SELECT 1").first()[0] == 1
