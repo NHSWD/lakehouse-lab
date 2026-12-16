@@ -77,7 +77,8 @@ sessions are proved in P4.
   cap of ADR-0002 s3. DataHub is rejected on RAM grounds from upstream sizing (seven services plus its own Kafka) [I].
 - A one-shot `openmetadata-migrate` (server image, 1 GiB, exits) runs before the server; a one-shot `openmetadata-ingestion`
   (pinned `openmetadata-ingestion[trino,dbt,dagster]==2.1.1.0`, 1 GiB, peak 944 MiB measured) runs the ingestions on demand through
-  `make` and a Dagster job. Both count in the `make up` guard.
+  `make metadata-ingest`. There is no Dagster-job trigger: a Dagster run cannot start a sibling container, and it would touch the
+  hot file `orchestration/definitions.py` (issue #147). Both count in the `make up` guard.
 - UI on host port 8585. **Sign-in is OpenMetadata's own basic auth in M3**; Keycloak SSO for it is [U] and is a follow-up, not
   an acceptance criterion. This is a documented gap: the metadata UI is not behind the personas.
 - Ingestion sources and what they give: Trino (22 records at 5 s) [V], dbt `manifest.json` (descriptions, tests, table lineage,
