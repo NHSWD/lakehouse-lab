@@ -39,6 +39,7 @@ jobs:
         run: if [ -f build/m2-demo-report.md ]; then cat build/m2-demo-report.md >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Logs on failure
         if: failure()
+        env: {TRINO_AUTH: none} # compose requires it; logs only reads
         run: docker compose -f deploy/compose/docker-compose.yml --profile '*' logs --no-color --tail 200
       - name: Tear down
         if: always()

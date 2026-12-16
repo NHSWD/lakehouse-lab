@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -508,6 +509,7 @@ def demo(orders: int, days: int, events: int) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    os.environ.setdefault("TRINO_AUTH", "none")  # compose has no default; the demo boots etl without governance
     p = argparse.ArgumentParser(description="Run and verify the M2 pipeline.")
     p.add_argument("--orders", type=int, default=gen.DEFAULT_ORDERS)
     p.add_argument("--days", type=int, default=DEFAULT_DAYS, help="simulated days after the history (default 2)")

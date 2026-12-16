@@ -66,19 +66,19 @@ up: ## budget-guarded start: make up PROFILES=etl,bi (core always included; refu
 		norm="$$(python3 -I "$(BUDGET_PY)" normalize --profiles "$$PROFILES")" || exit $$?; \
 		python3 -I $(MAKEFILE_DIR)scripts/gen_env.py --env "$$LAKEHOUSE_ENV_FILE" || exit $$?; \
 		export COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE"; \
-		python3 -I "$(BUDGET_PY)" --compose-file "$$f" check --profiles "$$PROFILES" || exit $$?; \
 		export TRINO_AUTH=none; case ",$$norm," in *,governance,*) export TRINO_AUTH=oauth2;; esac; \
+		python3 -I "$(BUDGET_PY)" --compose-file "$$f" check --profiles "$$PROFILES" || exit $$?; \
 		case ",$$norm," in *,governance,*) \
 			COMPOSE_PROFILES=core docker compose -f "$$f" up -d --wait postgres || exit $$?; \
 			sh $(MAKEFILE_DIR)scripts/governance_db.sh || exit $$?;; esac; \
 		COMPOSE_PROFILES="$$norm" docker compose -f "$$f" up -d --wait --build
 
 down: ## stop the stack and remove containers (named volumes, i.e. data, are kept)
-	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" docker compose -f "$(COMPOSE_FILE_ABS)" --profile '*' down
+	TRINO_AUTH="$${TRINO_AUTH:-none}" COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" docker compose -f "$(COMPOSE_FILE_ABS)" --profile '*' down
 
 reset: ## DESTROY all stack data: remove volumes and .env together (needs CONFIRM=yes), then `make up` starts clean
 	@[ "$$CONFIRM" = yes ] || { echo "refusing: this deletes all data volumes and the generated .env; rerun with CONFIRM=yes"; exit 2; }
-	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" docker compose -f "$(COMPOSE_FILE_ABS)" --profile '*' down -v && rm -f "$$LAKEHOUSE_ENV_FILE"
+	TRINO_AUTH="$${TRINO_AUTH:-none}" COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" docker compose -f "$(COMPOSE_FILE_ABS)" --profile '*' down -v && rm -f "$$LAKEHOUSE_ENV_FILE"
 
 smoke-core: ## core boot smoke: health, buckets, Polaris token, Trino CREATE SCHEMA/CTAS/SELECT/DROP (needs `make up`)
 	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/smoke_core.sh

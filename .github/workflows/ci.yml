@@ -30,6 +30,7 @@ jobs:
       - name: RAM budget of every documented profile combination (ADR-0002)
         env:
           COMPOSE_ENV_FILES: ${{ github.workspace }}/.env
+          TRINO_AUTH: none # compose has no default; the budget is the same in both modes
         run: |
           f=deploy/compose/docker-compose.yml
           python3 -I scripts/gen_env.py  # compose requires the secret variables to render
