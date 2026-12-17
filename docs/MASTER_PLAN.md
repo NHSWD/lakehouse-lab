@@ -87,7 +87,7 @@ Agent definitions live in `.claude/agents/`. Each file has frontmatter (name, de
 - **M6: Kubernetes**: Helm/Kustomize to minikube, parity tests against Compose, and a K8s runbook.
 - **M7: Portfolio polish**: architecture diagrams, README, a recorded demo walkthrough, a hardening pass.
 
-RAM guard-rail: a running profile should stay at or under ~20 GB of the 32 GB. Profiles are `core`, `etl`, `governance`, `bi`, `ai`, `obs`, and the Docker Desktop VM gets about 24 GB. The full stack doesn't need to run at once; each milestone demo states which profiles it uses.
+RAM guard-rail: the running services' `mem_limit` sum stays at or under 24 GiB of the 32 GB (ADR-0002). Profiles are `core`, `etl`, `governance`, `bi`, `ai`, `obs`, and the Docker Desktop VM needs at least 26 GiB. The full stack doesn't need to run at once; each milestone demo states which profiles it uses.
 
 ## Immediate next step after approval (M0 only)
 1. Create the public GitHub repo. You run `gh repo create` on your Mac, or authorize access from this session. Also create the bot GitHub account, add it as a Write collaborator on this repo only and give it a classic PAT (`repo` + `workflow` scopes; never reuse it elsewhere). Then set up branch protection on `main`.

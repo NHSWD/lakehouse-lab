@@ -7,7 +7,7 @@ The path: orders generator -> landing bucket -> Spark `bronze.orders` -> dbt `si
 Trino and DuckDB read the gold tables through Polaris. Profiles `core` + `etl`, a 14 GiB `mem_limit` budget (ADR-0002).
 
 ## Prerequisites
-Docker Desktop with 22-26 GiB of VM memory, `uv`, free host ports. Check with `make doctor DOCTOR_ARGS="--profile etl"`.
+Docker Desktop with at least 26 GiB of VM memory, `uv`, free host ports. Check with `make doctor DOCTOR_ARGS="--profile etl"`.
 
 ## Run
 ```sh
