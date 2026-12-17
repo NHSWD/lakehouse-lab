@@ -346,6 +346,32 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "svc-exporter",
+      "name": "Pipeline exporter: reads only the Iceberg $snapshots and $files metadata tables (ADR-0007 s6)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_SVC_EXPORTER_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "attributes": {
+        "access.token.lifespan": "900"
+      },
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -487,6 +513,11 @@
       "username": "service-account-svc-prom",
       "enabled": true,
       "serviceAccountClientId": "svc-prom"
+    },
+    {
+      "username": "service-account-svc-exporter",
+      "enabled": true,
+      "serviceAccountClientId": "svc-exporter"
     }
   ]
 }

@@ -1,28 +1,50 @@
 """Prometheus exporter for what has no `/metrics` of its own (ADR-0007 s6): Dagster runs and asset checks, and the
 freshness, snapshot and file counts of the Iceberg tables.
 
-Runs in the `dagster-exporter` service of the `obs` profile on a plain Python image, so it is stdlib only.
+Runs in the `dagster-exporter` service of the `obs` profile (image in deploy/compose/dagster-exporter/), with
+`prometheus_client` for the exposition format and server and the `trino` client. GraphQL is one POST, so urllib.
 Dagster is read through its GraphQL API, Iceberg through the `$snapshots` and `$files` metadata tables of
-Trino (HTTPS, as `svc-dagster`: only writers may read metadata tables, see governance/rules.py). Each source
+Trino (HTTPS, as `svc-exporter`, which may read nothing else: see governance/rules.py). Each source
 is collected on its own interval and served from memory, so a scrape never starts a query. A source that is
 down (its profile is not running) reports `lakehouse_exporter_up 0` and no series of its own.
-Trino is read rarely (default every 5 minutes) and with two queries, because every query is written to the audit log.
+Trino is read rarely (default every 5 minutes) and with one query once every table exists, because every query is
+written to the audit log.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import ssl
+import re
 import sys
 import threading
 import time
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import trino
+from prometheus_client import CollectorRegistry, start_http_server
+from prometheus_client.core import GaugeMetricFamily
 
 from orchestration import trino_auth
 
-SCHEMAS = ("bronze", "silver", "gold")
+# Listed here because Trino hides a table from `information_schema` unless the account has a grant on the table itself,
+# and svc-exporter has grants on the metadata tables only. tests/unit/test_dashboards.py compares this with the dbt
+# project.
+TABLES = {
+    "bronze": ("clickstream", "customers", "order_items", "orders", "products"),
+    "silver": ("clickstream", "customers", "order_items", "orders", "products"),
+    "gold": (
+        "daily_revenue",
+        "dim_customer",
+        "dim_date",
+        "dim_product",
+        "fct_order_items",
+        "fct_page_views",
+        "orders_by_status",
+    ),
+}
+# Trino's message for a table that no run has built yet
+MISSING = re.compile(r"""Table '[^.']+\.(\w+)\."?(\w+)\$(?:snapshots|files)"?' does not exist""")
 RUN_LIMIT = 500  # newest runs counted; the demo stack produces a handful a day
 
 RUNS_QUERY = """query($limit: Int!) { runsOrError(limit: $limit) { __typename
@@ -51,24 +73,27 @@ def sample(name: str, value: float, **labels: str) -> tuple:
     return (name, tuple(sorted(labels.items())), float(value))
 
 
-def render(samples: list[tuple]) -> str:
-    """Prometheus text format; every metric is a gauge."""
-    out = []
-    for name in HELP:
-        rows = [s for s in samples if s[0] == name]
-        if not rows:
-            continue
-        out += [f"# HELP {name} {HELP[name]}", f"# TYPE {name} gauge"]
-        for _, labels, value in rows:
-            text = ",".join(f"{k}={json.dumps(str(v))}" for k, v in labels)
-            number = int(value) if value == int(value) else value
-            out.append(f"{name}{{{text}}} {number}" if text else f"{name} {number}")
-    return "\n".join(out) + "\n"
+class Collector:
+    """The current samples of every source as Prometheus gauge families, in the order of HELP."""
+
+    def __init__(self, sources: list[Source]):
+        self.sources = sources
+
+    def collect(self):
+        samples = [s for source in self.sources for s in source.current()]
+        for name, text in HELP.items():
+            rows = [s for s in samples if s[0] == name]
+            if not rows:
+                continue
+            family = GaugeMetricFamily(name, text, labels=[k for k, _ in rows[0][1]])
+            for _, labels, value in rows:
+                family.add_metric([str(v) for _, v in labels], value)
+            yield family
 
 
-def post_json(url: str, body: bytes, headers: dict, context: ssl.SSLContext | None = None) -> dict:
+def post_json(url: str, body: bytes, headers: dict) -> dict:
     req = urllib.request.Request(url, data=body, headers=headers)
-    with urllib.request.urlopen(req, timeout=30, context=context) as r:
+    with urllib.request.urlopen(req, timeout=30) as r:
         return json.load(r)
 
 
@@ -121,29 +146,6 @@ def collect_dagster(env=os.environ) -> list[tuple]:
     return run_samples(runs["results"]) + check_samples(graphql(url, CHECKS_QUERY)["assetNodes"])
 
 
-def trino_query(sql: str, token: str, env=os.environ) -> list[list]:
-    """All rows of a statement, through Trino's REST protocol."""
-    base = f"https://{env['TRINO_HOST']}:{env['TRINO_TLS_PORT']}"
-    context = ssl.create_default_context(cafile=env["TRINO_CA"])
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "X-Trino-User": trino_auth.principal("svc-dagster"),
-        "X-Trino-Catalog": env["POLARIS_CATALOG"],
-        "X-Trino-Source": "dagster-exporter",
-    }
-    reply = post_json(f"{base}/v1/statement", sql.encode(), headers, context)
-    rows: list[list] = []
-    while True:
-        if reply.get("error"):
-            raise RuntimeError(f"Trino: {reply['error'].get('message')}")
-        rows += reply.get("data", [])
-        if not reply.get("nextUri"):
-            return rows
-        req = urllib.request.Request(reply["nextUri"], headers=headers)
-        with urllib.request.urlopen(req, timeout=30, context=context) as r:
-            reply = json.load(r)
-
-
 def table_stats_sql(tables: list[tuple[str, str]]) -> str:
     """One statement over the metadata tables of every table: (schema, table, snapshots, last commit, files, bytes)."""
 
@@ -173,14 +175,24 @@ def table_samples(rows: list[list]) -> list[tuple]:
 
 
 def collect_trino(env=os.environ) -> list[tuple]:
-    token = trino_auth.service_token("svc-dagster", env)
-    wanted = ", ".join(f"'{s}'" for s in SCHEMAS)
-    listing = (
-        "SELECT table_schema, table_name FROM information_schema.tables "
-        f"WHERE table_type = 'BASE TABLE' AND table_schema IN ({wanted}) ORDER BY 1, 2"
-    )
-    tables = [(s, t) for s, t in trino_query(listing, token, env)]
-    return table_samples(trino_query(table_stats_sql(tables), token, env)) if tables else []
+    cursor = trino_auth.connect(
+        "svc-exporter", "dagster-exporter", env, catalog=env["POLARIS_CATALOG"], source="dagster-exporter"
+    ).cursor()
+    return read_tables(cursor, [(s, t) for s, names in TABLES.items() for t in names])
+
+
+def read_tables(cursor, tables: list[tuple[str, str]]) -> list[tuple]:
+    """One statement over all `tables`; a table that does not exist (yet) is dropped and the statement run again."""
+    while tables:
+        try:
+            cursor.execute(table_stats_sql(tables))
+            return table_samples(cursor.fetchall())
+        except trino.exceptions.TrinoUserError as e:
+            missing = MISSING.search(e.message)
+            if not missing or missing.groups() not in tables:
+                raise
+            tables = [t for t in tables if t != missing.groups()]
+    return []
 
 
 class Source:
@@ -213,27 +225,6 @@ class Source:
             time.sleep(self.interval if self.up else min(self.interval, 30))
 
 
-def handler(sources: list[Source]) -> type[BaseHTTPRequestHandler]:
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):  # noqa: N802 (http.server's name)
-            if self.path == "/health":
-                body = "ok\n"
-            elif self.path == "/metrics":
-                body = render([s for source in sources for s in source.current()])
-            else:
-                self.send_error(404)
-                return
-            self.send_response(200)
-            self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(body.encode())
-
-        def log_message(self, *args):  # a line per scrape and health check is noise
-            pass
-
-    return Handler
-
-
 def main(env=os.environ) -> None:
     sources = [
         Source("dagster", collect_dagster, float(env.get("DAGSTER_INTERVAL_SECONDS", 60))),
@@ -241,8 +232,10 @@ def main(env=os.environ) -> None:
     ]
     for source in sources:
         threading.Thread(target=source.run, daemon=True).start()
-    address = ("0.0.0.0", int(env["DAGSTER_EXPORTER_PORT"]))
-    ThreadingHTTPServer(address, handler(sources)).serve_forever()
+    registry = CollectorRegistry()
+    registry.register(Collector(sources))
+    server, thread = start_http_server(int(env["DAGSTER_EXPORTER_PORT"]), registry=registry)
+    thread.join()
 
 
 if __name__ == "__main__":

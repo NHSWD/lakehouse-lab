@@ -22,6 +22,8 @@ The service accounts (`service-account-svc-*`, Keycloak client credentials) get 
                         audit row of such a query has principal `service-account-svc-cube`, user the persona and
                         agent_account svc-cube
   svc-prom              no data; may only read Trino's system information, which `/metrics` needs (ADR-0007 s4)
+  svc-exporter          read-only; only `$snapshots` and `$files` metadata tables of bronze, silver and gold, never
+                        the `$files` columns that carry data values (the pipeline exporter, ADR-0007 s6)
 `business_user` is denied a direct Trino query by the OAuth2 user mapping of Trino (config.oauth2.properties), which
 refuses that principal at login; svc-cube acting as it is a different principal and passes (checked on Trino 484).
 Any other user matches no rule: denied. (Without `governance`, Trino runs with allow-all and no authentication.)
@@ -47,8 +49,18 @@ ENGINEER, ANALYST, REGIONAL, SCIENTIST, AUDITOR, BUSINESS, AGENT = (
     "ai-agent",
 )
 SVC = "service-account-"
-SVC_DBT, SVC_DAGSTER, SVC_E2E, SVC_NOTEBOOKS, SVC_AUDIT, SVC_CUBE, SVC_PROM = (
-    SVC + n for n in ("svc-dbt", "svc-dagster", "svc-e2e", "svc-notebooks", "svc-audit-writer", "svc-cube", "svc-prom")
+SVC_DBT, SVC_DAGSTER, SVC_E2E, SVC_NOTEBOOKS, SVC_AUDIT, SVC_CUBE, SVC_PROM, SVC_EXPORTER = (
+    SVC + n
+    for n in (
+        "svc-dbt",
+        "svc-dagster",
+        "svc-e2e",
+        "svc-notebooks",
+        "svc-audit-writer",
+        "svc-cube",
+        "svc-prom",
+        "svc-exporter",
+    )
 )
 AUDIT_SCHEMA = "audit"
 WRITERS = (SVC_DBT, SVC_DAGSTER, SVC_E2E)
@@ -65,6 +77,8 @@ REGION_CITIES = ("Springfield", "Riverton", "Fairview", "Lakeside")
 # The gold facts carry the same city as the non-PII column `customer_country` (dbt macro customer_versions).
 FACT_REGION_FILTER = "customer_country IN (" + ", ".join(f"'{c}'" for c in REGION_CITIES) + ")"
 FACT_TABLES = ("fct_order_items", "fct_page_views")
+# `$files` columns that carry values of the data (column bounds, partition values, encryption key metadata)
+FILES_VALUE_COLUMNS = ("partition", "lower_bounds", "upper_bounds", "key_metadata", "readable_metrics")
 REGION_FILTER = "regexp_like(address, ', (" + "|".join(REGION_CITIES) + ") [0-9]{5}$')"
 
 MASKS = {
@@ -128,7 +142,11 @@ def build() -> dict:
         table(_users(ENGINEER, writers), ".*", privileges=all_privileges),
     ]
     # Iceberg metadata tables (customers$files, $snapshots, ...) expose raw column bounds and bypass masks and filters:
-    # only the engineer and the writers above (first match wins) may read them; everyone else is denied.
+    # only the engineer and the writers above (first match wins) may read them; everyone else is denied, except that the
+    # exporter reads snapshot and file statistics, never the columns holding data values.
+    exporter_files = table(SVC_EXPORTER, "bronze|silver|gold", r".*\$files")
+    exporter_files["columns"] = [{"name": c, "allow": False} for c in FILES_VALUE_COLUMNS]
+    tables += [exporter_files, table(SVC_EXPORTER, "bronze|silver|gold", r".*\$snapshots")]
     tables.append(table(".*", ".*", r".*\$.*", privileges=()))
     for qualified, cols in pii.items():
         schema, name = qualified.split(".", 1)
@@ -150,7 +168,7 @@ def build() -> dict:
     return {
         "catalogs": [
             {"user": ENGINEER, "allow": "all"},
-            {"user": _users(ANALYST, REGIONAL, SCIENTIST, AUDITOR, BUSINESS, SVC_NOTEBOOKS), "allow": "read-only"},
+            {"user": _users(*PERSONAS[1:], SVC_NOTEBOOKS, SVC_EXPORTER), "allow": "read-only"},
             {"user": _users(writers, SVC_AUDIT), "allow": "all"},
         ],
         "schemas": [

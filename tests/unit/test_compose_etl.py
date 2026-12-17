@@ -75,7 +75,7 @@ def test_only_cadvisor_mounts_the_docker_socket_read_only():
     assert "ports:" not in SERVICES["cadvisor"]
 
 
-@pytest.mark.parametrize("image", ["spark", "dagster", "jupyter"])
+@pytest.mark.parametrize("image", ["spark", "dagster", "jupyter", "dagster-exporter"])
 def test_images_and_downloads_are_pinned(image):
     text = (COMPOSE_DIR / image / "Dockerfile").read_text()
     froms = re.findall(r"^FROM (\S+)", text, re.M)
@@ -84,7 +84,7 @@ def test_images_and_downloads_are_pinned(image):
     assert all(re.search(r"--checksum=sha256:[0-9a-f]{64}", a) for a in adds)
 
 
-@pytest.mark.parametrize("image", ["dagster", "jupyter"])
+@pytest.mark.parametrize("image", ["dagster", "jupyter", "dagster-exporter"])
 def test_python_requirements_are_hash_locked_and_match_the_direct_pins(image):
     lock = (COMPOSE_DIR / image / "requirements.txt").read_text()
     locked = dict(re.findall(r"^([a-z0-9][a-z0-9._-]*)==([^\s;\\]+)", lock, re.M))

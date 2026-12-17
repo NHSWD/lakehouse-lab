@@ -5,7 +5,7 @@
       "allow": "all"
     },
     {
-      "user": "analyst|regional_analyst|data_scientist|auditor|business_user|service-account-svc-notebooks",
+      "user": "analyst|regional_analyst|data_scientist|auditor|business_user|service-account-svc-notebooks|service-account-svc-exporter",
       "allow": "read-only"
     },
     {
@@ -66,6 +66,44 @@
         "DELETE",
         "UPDATE",
         "OWNERSHIP"
+      ]
+    },
+    {
+      "user": "service-account-svc-exporter",
+      "schema": "bronze|silver|gold",
+      "table": ".*\\$files",
+      "privileges": [
+        "SELECT"
+      ],
+      "columns": [
+        {
+          "name": "partition",
+          "allow": false
+        },
+        {
+          "name": "lower_bounds",
+          "allow": false
+        },
+        {
+          "name": "upper_bounds",
+          "allow": false
+        },
+        {
+          "name": "key_metadata",
+          "allow": false
+        },
+        {
+          "name": "readable_metrics",
+          "allow": false
+        }
+      ]
+    },
+    {
+      "user": "service-account-svc-exporter",
+      "schema": "bronze|silver|gold",
+      "table": ".*\\$snapshots",
+      "privileges": [
+        "SELECT"
       ]
     },
     {

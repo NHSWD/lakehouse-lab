@@ -70,6 +70,7 @@ LATE_SECRETS = (
     "KEYCLOAK_CLIENT_GRAFANA_SECRET",
     "KEYCLOAK_SVC_CUBE_SECRET",
     "KEYCLOAK_SVC_PROM_SECRET",  # Prometheus's Trino client (/metrics)
+    "KEYCLOAK_SVC_EXPORTER_SECRET",  # dagster-exporter's Trino client
     "SUPERSET_OM_PASSWORD",
 )
 TLS_DIR = ROOT / "deploy" / "compose" / "trino" / "tls"

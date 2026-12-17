@@ -3,13 +3,12 @@
 import importlib.util
 import json
 import re
-import threading
 import tomllib
-import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+import trino
 import yaml
+from prometheus_client import CollectorRegistry, generate_latest
 
 from orchestration import exporter
 
@@ -64,6 +63,18 @@ def test_superset_import_fills_the_port_and_superset_init_runs_it():
     assert "./superset/assets:/app/assets:ro" in init["volumes"]
 
 
+def render(*sources) -> str:
+    registry = CollectorRegistry()
+    registry.register(exporter.Collector(list(sources)))
+    return generate_latest(registry).decode()
+
+
+def render_samples(samples: list) -> str:
+    source = exporter.Source("test", lambda: samples, 60)
+    source.refresh()
+    return render(source)
+
+
 def test_exporter_turns_dagster_replies_into_samples():
     runs = [  # newest first
         {"jobName": "daily_batch", "status": "STARTED", "startTime": 300.0, "endTime": None},
@@ -81,12 +92,12 @@ def test_exporter_turns_dagster_replies_into_samples():
         {"assetKey": {"path": ["gold", "t"]}, "assetChecksOrError": {"checks": checks}},
         {"assetKey": {"path": ["x"]}, "assetChecksOrError": {"__typename": "AssetCheckNeedsMigrationError"}},
     ]
-    text = exporter.render(exporter.run_samples(runs) + exporter.check_samples(nodes))
-    assert 'lakehouse_dagster_last_run_timestamp_seconds{dagster_job="daily_batch"} 300\n' in text
-    assert 'lakehouse_dagster_last_run_success{dagster_job="daily_batch"} 0\n' in text
-    assert 'lakehouse_dagster_last_run_duration_seconds{dagster_job="daily_batch"} 30\n' in text
-    assert 'lakehouse_dagster_runs{dagster_job="daily_batch",status="SUCCESS"} 1\n' in text
-    assert 'lakehouse_dagster_asset_check_failed{asset="gold/t",check="not_null",severity="WARN"} 1\n' in text
+    text = render_samples(exporter.run_samples(runs) + exporter.check_samples(nodes))
+    assert 'lakehouse_dagster_last_run_timestamp_seconds{dagster_job="daily_batch"} 300.0\n' in text
+    assert 'lakehouse_dagster_last_run_success{dagster_job="daily_batch"} 0.0\n' in text
+    assert 'lakehouse_dagster_last_run_duration_seconds{dagster_job="daily_batch"} 30.0\n' in text
+    assert 'lakehouse_dagster_runs{dagster_job="daily_batch",status="SUCCESS"} 1.0\n' in text
+    assert 'lakehouse_dagster_asset_check_failed{asset="gold/t",check="not_null",severity="WARN"} 1.0\n' in text
     assert "never_ran" not in text
     assert not re.search(r"[{,]job=", text)  # `job` is Prometheus' own label and would be renamed
 
@@ -94,13 +105,43 @@ def test_exporter_turns_dagster_replies_into_samples():
 def test_exporter_reads_all_tables_with_one_statement():
     sql = exporter.table_stats_sql([("gold", "a"), ("silver", 'b"c')])
     assert sql.count(" UNION ALL ") == 1 and '"silver"."b""c$files"' in sql and '"gold"."a$snapshots"' in sql
-    text = exporter.render(exporter.table_samples([["gold", "a", 2, 123.5, 3, 4096], ["gold", "empty", 0, None, 0, 0]]))
-    assert 'lakehouse_iceberg_data_files{schema="gold",table="a"} 3\n' in text
+    text = render_samples(exporter.table_samples([["gold", "a", 2, 123.5, 3, 4096], ["gold", "empty", 0, None, 0, 0]]))
+    assert 'lakehouse_iceberg_data_files{schema="gold",table="a"} 3.0\n' in text
     assert 'lakehouse_table_last_commit_timestamp_seconds{schema="gold",table="a"} 123.5\n' in text
     assert 'last_commit_timestamp_seconds{schema="gold",table="empty"}' not in text
 
 
-def test_exporter_serves_the_other_sources_when_one_fails():
+def test_exporter_lists_every_table_of_the_lakehouse():
+    """svc-exporter cannot list tables, so a new model or bronze table must be added to `exporter.TABLES`."""
+    transform = ROOT / "transform"
+    sources = yaml.safe_load((transform / "models" / "sources.yml").read_text())["sources"]
+    snapshots = yaml.safe_load((transform / "snapshots" / "dim_customer.yml").read_text())["snapshots"]
+    built = {
+        "bronze": {t["name"] for s in sources for t in s["tables"]},
+        "silver": {p.stem for p in (transform / "models" / "silver").glob("*.sql")},
+        "gold": {p.stem for p in (transform / "models" / "gold").glob("*.sql")} | {s["name"] for s in snapshots},
+    }
+    assert {schema: set(names) for schema, names in exporter.TABLES.items()} == built
+
+
+def test_exporter_skips_tables_that_do_not_exist_yet():
+    class Cursor:
+        statements: list = []
+
+        def execute(self, sql):
+            self.statements.append(sql)
+            if '"new$snapshots"' in sql:
+                message = """line 1:22: Table 'lakehouse.gold."new$snapshots"' does not exist"""
+                raise trino.exceptions.TrinoUserError({"message": message})
+
+        def fetchall(self):
+            return [["gold", "a", 1, 5.0, 1, 10]]
+
+    samples = exporter.read_tables(Cursor(), [("gold", "a"), ("gold", "new")])
+    assert len(samples) == 4 and len(Cursor.statements) == 2 and "new" not in Cursor.statements[-1]
+
+
+def test_exporter_keeps_the_other_sources_when_one_fails():
     def broken():
         raise OSError("not running")
 
@@ -108,17 +149,10 @@ def test_exporter_serves_the_other_sources_when_one_fails():
     bad = exporter.Source("trino", broken, 300)
     for source in (good, bad):
         source.refresh()
-    server = ThreadingHTTPServer(("127.0.0.1", 0), exporter.handler([good, bad]))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        url = f"http://127.0.0.1:{server.server_address[1]}"
-        text = urllib.request.urlopen(f"{url}/metrics", timeout=5).read().decode()
-        assert urllib.request.urlopen(f"{url}/health", timeout=5).status == 200
-    finally:
-        server.shutdown()
-        server.server_close()
-    assert 'lakehouse_exporter_up{source="dagster"} 1\n' in text and 'lakehouse_exporter_up{source="trino"} 0\n' in text
-    assert 'lakehouse_iceberg_snapshots{table="t"} 1\n' in text
+    text = render(good, bad)
+    assert 'lakehouse_exporter_up{source="dagster"} 1.0\n' in text
+    assert 'lakehouse_exporter_up{source="trino"} 0.0\n' in text
+    assert 'lakehouse_iceberg_snapshots{table="t"} 1.0\n' in text
 
 
 def dashboards() -> dict[str, dict]:

@@ -8,9 +8,11 @@ dependencies = []
 [dependency-groups]
 dev = [
     "duckdb>=2.0.1",
+    "prometheus-client==0.26.0",
     "pytest>=8",
     "pyyaml>=6.0.5",
     "ruff>=0.8",
+    "trino==0.341.0",
 ]
 ingestion = [
     "boto3>=1.44.23",

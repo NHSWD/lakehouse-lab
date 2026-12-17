@@ -50,4 +50,6 @@ The code is baked into the image, so run `make up PROFILES=etl` again after chan
 
 ## Exporter
 `exporter.py` publishes runs, asset checks and Iceberg table statistics for Prometheus (service `dagster-exporter`, profile
-`obs`, see `deploy/compose/README.md`). It is stdlib only and does not import Dagster.
+`obs`, see `deploy/compose/README.md`). It uses `prometheus_client` and the `trino` client (image in
+`deploy/compose/dagster-exporter/`) and does not import Dagster. A new dbt model or bronze table must be added to `TABLES`
+(a unit test fails otherwise).

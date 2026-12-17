@@ -471,6 +471,7 @@ services:
       KEYCLOAK_CLIENT_GRAFANA_SECRET: ${KEYCLOAK_CLIENT_GRAFANA_SECRET:?run make env}
       KEYCLOAK_SVC_CUBE_SECRET: ${KEYCLOAK_SVC_CUBE_SECRET:?run make env}
       KEYCLOAK_SVC_PROM_SECRET: ${KEYCLOAK_SVC_PROM_SECRET:?run make env}
+      KEYCLOAK_SVC_EXPORTER_SECRET: ${KEYCLOAK_SVC_EXPORTER_SECRET:?run make env}
       PORT_SUPERSET: ${PORT_SUPERSET:?run make env}
       PORT_GRAFANA: ${PORT_GRAFANA:?run make env}
       PORT_TRINO_HTTPS: ${PORT_TRINO_HTTPS:?run make env}
@@ -852,7 +853,7 @@ services:
   grafana:
     image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
     profiles: [obs]
-    mem_limit: 512m
+    mem_limit: 640m
     environment:
       GF_SERVER_HTTP_PORT: ${CPORT_GRAFANA:?run make env}
       CPORT_PROMETHEUS: ${CPORT_PROMETHEUS:?run make env} # the provisioned datasource URL
@@ -891,10 +892,11 @@ services:
       retries: 20
       start_period: 10s
 
-  # Dagster runs, asset checks and Iceberg table stats (orchestration/exporter.py, stdlib only). Dagster (etl) and Trino
+  # Dagster runs, asset checks and Iceberg table stats (orchestration/exporter.py). Dagster (etl) and Trino
   # with login (governance) are optional: a source that is down reports lakehouse_exporter_up 0.
   dagster-exporter:
-    image: python:3.13-alpine@sha256:45931069a444ca8586114b55e61868fea391bef37b12e01c456863a313b55e84
+    image: lakehouse/dagster-exporter:0.1.0
+    build: ./dagster-exporter
     profiles: [obs]
     mem_limit: 128m
     init: true
@@ -908,12 +910,13 @@ services:
       TRINO_TLS_PORT: ${CPORT_TRINO_HTTPS:?run make env}
       TRINO_CA: /etc/trino-tls/trino.pem
       KEYCLOAK_TOKEN_URL: http://keycloak:${CPORT_KEYCLOAK:?run make env}/realms/${KEYCLOAK_REALM:?add to .env, see .env.example}/protocol/openid-connect/token
-      KEYCLOAK_SVC_DAGSTER_SECRET: ${KEYCLOAK_SVC_DAGSTER_SECRET:?run make env} # reads the $snapshots and $files tables
+      TRINO_AUTH: oauth2 # the exporter reads Trino only with a login (governance)
+      KEYCLOAK_SVC_EXPORTER_SECRET: ${KEYCLOAK_SVC_EXPORTER_SECRET:?run make env} # reads $snapshots and $files only
     volumes:
       - ../../orchestration:/app/orchestration:ro
       - ./trino/tls/trino.pem:/etc/trino-tls/trino.pem:ro
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:${CPORT_DAGSTER_EXPORTER}/health', timeout=4)"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:${CPORT_DAGSTER_EXPORTER}/metrics', timeout=4)"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -924,7 +927,7 @@ services:
   cadvisor:
     image: ghcr.io/google/cadvisor:v0.61.1@sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916
     profiles: [obs]
-    mem_limit: 256m
+    mem_limit: 128m
     privileged: true
     cgroup: host
     command:

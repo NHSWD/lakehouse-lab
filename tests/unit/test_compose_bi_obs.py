@@ -25,8 +25,8 @@ def test_profile_members_and_limits_follow_the_adr_table():
     assert {n: mem(b) // 2**20 for n, b in BI.items()} == {"cube": 512, "superset-init": 768, "superset": 1024}
     assert {n: mem(b) // 2**20 for n, b in OBS.items()} == {
         "prometheus": 512,
-        "grafana": 512,
-        "cadvisor": 256,
+        "grafana": 640,
+        "cadvisor": 128,
         "postgres-exporter": 64,
         "dagster-exporter": 128,
     }
