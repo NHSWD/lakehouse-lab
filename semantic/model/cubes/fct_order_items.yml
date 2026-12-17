@@ -1,0 +1,50 @@
+cubes:
+  - name: fct_order_items
+    sql_table: gold.fct_order_items
+    description: One row per order item (gold). Cancelled orders earn no revenue.
+    meta: {owner: data-engineer, source: transform/models/gold/fct_order_items.sql}
+
+    joins:
+      - name: dim_product
+        relationship: many_to_one
+        sql: "{CUBE}.product_key = {dim_product}.product_key"
+      - name: dim_date
+        relationship: many_to_one
+        sql: "{CUBE}.date_key = {dim_date}.date_key"
+
+    dimensions:
+      - {name: order_item_id, sql: order_item_id, type: string, primary_key: true}
+      - {name: order_id, sql: order_id, type: string}
+      - {name: status, sql: status, type: string}
+      - {name: customer_country, sql: customer_country, type: string, description: Non-PII; the regional_analyst row filter is on it.}
+      - {name: order_ts, sql: order_ts, type: time}
+
+    measures:
+      - name: revenue
+        sql: line_amount
+        type: sum
+        filters: [{sql: "{CUBE}.status <> 'cancelled'"}]
+        description: Sum of line amounts of non-cancelled orders. Equals daily_revenue.revenue.
+        meta: {owner: finance-analytics, unit: currency}
+      - name: orders
+        sql: order_id
+        type: count_distinct
+        description: Distinct orders, every status. Equals daily_revenue.order_count.
+        meta: {owner: sales-ops}
+      - name: completed_orders
+        sql: order_id
+        type: count_distinct
+        filters: [{sql: "{CUBE}.status <> 'cancelled'"}]
+        description: Distinct non-cancelled orders; the denominator of aov.
+        meta: {owner: sales-ops}
+      - name: aov
+        sql: "{revenue} / NULLIF({completed_orders}, 0)"
+        type: number
+        description: Average order value, revenue per non-cancelled order.
+        meta: {owner: finance-analytics, unit: currency}
+      - name: units
+        sql: quantity
+        type: sum
+        filters: [{sql: "{CUBE}.status <> 'cancelled'"}]
+        description: Units sold in non-cancelled orders.
+        meta: {owner: sales-ops}
