@@ -30,9 +30,10 @@ while :; do
   i=$((i + 1)); [ "$i" -le 12 ] || fail "$down Prometheus targets are not up"
   sleep 5
 done
+sso="$(dc exec -T prometheus printenv BI_SSO)" || fail "cannot read BI_SSO from the prometheus container"
 jobs="prometheus cadvisor postgres polaris seaweedfs dagster-exporter"
 # the trino job exists only when the stack was started with the governance profile (svc-prom token)
-[ "$(dc exec -T prometheus printenv BI_SSO)" != true ] || jobs="$jobs trino"
+[ "$sso" != true ] || jobs="$jobs trino"
 for job in $jobs; do
   query "up{job=\"$job\"} == 1" | grep -q '"value"' || fail "Prometheus job $job is not up"
 done
@@ -43,14 +44,18 @@ echo "ok: all Prometheus scrape jobs are up"
 #   obs only:        none (Dagster is absent and Trino has no login, so both report 0)
 #   with etl:        dagster (the dagster-webserver container exists, also when it is stopped)
 #   with governance: trino (BI_SSO=true)
+web="$(dc ps -a --format '{{.Service}}' dagster-webserver)" || fail "cannot list the dagster-webserver container"
 sources=""
-[ -z "$(dc ps -a --format '{{.Service}}' dagster-webserver)" ] || sources=dagster
-[ "$(dc exec -T prometheus printenv BI_SSO)" != true ] || sources="$sources trino"
-# a failed source is retried every 30 s (exporter.Source.run); 2 min covers several retries and the scrapes
+[ -z "$web" ] || sources=dagster
+[ "$sso" != true ] || sources="$sources trino"
+# a failed source is retried every 30 s (exporter.Source.run); 2 min covers several retries and the scrapes.
+# The metric holds the last collection (Trino: every 5 min), so also read the source now to catch a later outage.
 for src in $sources; do
   i=0
-  until query "lakehouse_exporter_up{source=\"$src\"} == 1" | grep -q '"value"'; do
-    i=$((i + 1)); [ "$i" -le 24 ] || fail "dagster-exporter cannot read source $src (lakehouse_exporter_up is 0); see its logs"
+  out=""
+  until query "lakehouse_exporter_up{source=\"$src\"} == 1" | grep -q '"value"' &&
+    out="$(dc exec -T dagster-exporter python -c "from orchestration import exporter as e; e.collect_$src()" 2>&1)"; do
+    i=$((i + 1)); [ "$i" -le 24 ] || fail "dagster-exporter cannot read source $src: $(echo "${out:-lakehouse_exporter_up is 0; see its logs}" | tail -n 1)"
     sleep 5
   done
   echo "ok: dagster-exporter reads source $src"
