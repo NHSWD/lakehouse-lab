@@ -30,6 +30,12 @@ def test_model_lint_every_cube_and_measure_is_governed():
 def test_every_governed_metric_is_defined_once():
     owners = {m["name"] for c in CUBES.values() for m in c.get("measures", [])}
     assert set(METRICS) <= owners
+    definitions: dict[str, set] = {}
+    for cube in CUBES.values():
+        for m in cube.get("measures", []):
+            filters = tuple(f["sql"] for f in m.get("filters", []))
+            definitions.setdefault(m["name"], set()).add((m["type"], m.get("sql"), filters))
+    assert not {name for name, found in definitions.items() if len(found) > 1}
 
 
 def test_cube_columns_exist_in_gold_contract():

@@ -4,8 +4,8 @@
 
 Run `make doctor` before starting the stack. It prints one `[PASS]`/`[WARN]`/`[FAIL]` line per check (with a `fix:` hint
 when not passing) for: Docker CLI, daemon (missing CLI, unreachable daemon and permission denied are told apart),
-Compose v2, host and daemon arch (arm64 expected; a Rosetta/x86_64 daemon fails), Docker VM memory (PASS 22-26 GiB,
-WARN 12-22 (core plus one small profile only) or above 26, FAIL below 12; thresholds set by ADR-0002) and host ports.
+Compose v2, host and daemon arch (arm64 expected; a Rosetta/x86_64 daemon fails), Docker VM memory (PASS 25-27 GiB as reported,
+WARN 12-25 (the full M4 set may not fit) or above 27, FAIL below 12; thresholds set by ADR-0002) and host ports.
 
 Ports come from `deploy/ports.toml`, one table per profile (`core` default, `etl`, `governance`, `bi`, `ai`, `obs`; pick with `PROFILE=` or `--profile`). Services whose ADR is pending are added when it lands. Host-native services such as Ollama (11434) sit under `[host_native.*]` and are never probed, so a running Ollama is not a conflict.
 
@@ -25,7 +25,7 @@ lacks and keep the ones it has, so to take a changed default, delete that line f
 
 `make up PROFILES=etl,bi` starts the selected Compose profiles; `core` is always included, and an unknown profile is a
 usage error (exit 2). Before starting anything, `scripts/budget.py` renders the config (`docker compose config --format json`),
-sums `mem_limit` of the selected services and refuses, with a per-profile breakdown, when the sum exceeds 20 GiB or when any
+sums `mem_limit` of the selected services and refuses, with a per-profile breakdown, when the sum exceeds 24 GiB or when any
 service has no `mem_limit` or is not in exactly one profile (ADR-0002). The budget table is `deploy/budgets.toml`; the
 documented combinations in it are checked in CI by `python3 scripts/budget.py smoke`, which also validates every service of every profile (`--profile '*'`) so a misspelled profile is caught. Limits are multiplied by replicas (`scale` / `deploy.replicas`). `PROFILES` accepts only `a-z 0-9 , space -`.
 Like `make pr-ready PR=...`, `make up PROFILES=...` carries an argument, so it is not in the permission allow list and prompts.

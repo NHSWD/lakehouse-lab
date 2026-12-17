@@ -38,4 +38,21 @@ echo "ok: Cube SQL API accepts a persona with the shared password"
 if psql_cube mallory "$CUBE_SQL_PASSWORD" 'SELECT 1' >/dev/null 2>&1; then fail "Cube SQL API accepted an unknown user"; fi
 if psql_cube analyst wrong-password 'SELECT 1' >/dev/null 2>&1; then fail "Cube SQL API accepted a wrong password"; fi
 echo "ok: Cube SQL API rejects unknown users and wrong passwords"
+
+# Cube to Trino through driverFactory (the path REST and SQL queries take); needs Trino with auth, so the governance profile
+if dc exec -T trino cat /etc/trino/config.properties 2>/dev/null | grep -q 'authentication.type=oauth2'; then
+  dc exec -T cube node -e '
+    const config = require("/cube/conf/cube.js");
+    const connect = async (securityContext) => (await config.driverFactory({ securityContext })).testConnection();
+    (async () => {
+      await connect({}); // start-up connection, no persona
+      await connect({ user: "analyst" });
+      const refused = await connect({ user: "mallory" }).then(() => "accepted", (e) => e.message);
+      if (refused !== "unknown persona: mallory") throw new Error(`unknown persona was not refused: ${refused}`);
+    })().catch((e) => { console.error(e.message); process.exit(1); });
+  ' || fail "Cube to Trino connection or persona allow-list"
+  echo "ok: Cube reaches Trino (no persona, analyst) and refuses an unknown persona"
+else
+  echo "skip: Cube to Trino checks (Trino has no auth; add the governance profile)"
+fi
 echo "smoke-bi: all checks passed"

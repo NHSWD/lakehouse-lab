@@ -7,7 +7,7 @@ The path: orders generator -> landing bucket -> Spark `bronze.orders` -> dbt `si
 Trino and DuckDB read the gold tables through Polaris. Profiles `core` + `etl`, a 14 GiB `mem_limit` budget (ADR-0002).
 
 ## Prerequisites
-Docker Desktop with 22-26 GiB of VM memory, `uv`, free host ports. Check with `make doctor DOCTOR_ARGS="--profile etl"`.
+Docker Desktop with at least 26 GiB of VM memory, `uv`, free host ports. Check with `make doctor DOCTOR_ARGS="--profile etl"`.
 
 ## Run
 ```sh
@@ -59,7 +59,7 @@ COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.ym
 | `silver = rows_written - duplicates - invalid` fails after `--day N` | the demo expects the history only (day 0); start from a clean state |
 | `password authentication failed` on start | volumes were created with another `.env`; restore it or start from a clean state |
 | Dagster run ends with `FAILURE` | open the run in the Dagster UI; `docker compose ... logs dagster-daemon spark` |
-| `make up` refuses | over the 20 GiB budget, or a port is taken; see the message and `make doctor` |
+| `make up` refuses | over the 24 GiB budget, or a port is taken; see the message and `make doctor` |
 
 CI runs the same demo at 1000 orders nightly in the non-required `e2e-slice` workflow (amd64); it can also be started by
 hand from the Actions tab.
