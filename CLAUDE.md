@@ -51,4 +51,4 @@ Use the `task-flow` skill (`.claude/skills/task-flow/SKILL.md`). Path-specific r
   anything touching security, secrets or cost (paid APIs, public exposure), and repeated failure (3 attempts, or an unresolved dev-QA dispute).
   The executive answers by closing the issue with a comment. Open ones: `gh issue list --label decision --state open`.
 - Tool or stack swaps are not escalated: write an ADR and flag it in the next brief.
-- Stay within the RAM budget in ADR-0002 (`make up` refuses above 20 GiB).
+- Stay within the RAM budget in ADR-0002 (`make up` refuses above 24 GiB).

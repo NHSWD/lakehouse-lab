@@ -107,7 +107,7 @@ amended.
 |---|---|---|
 | Real Keycloak tokens (audience, lifetime) for `svc-cube` and `svc-prom` in front of Trino; `driverFactory` refreshes before expiry | G4 | static service JWT signed with the Trino key, as in the spike |
 | Keycloak public/internal hostname split for Superset and Grafana | G4 | per-tool `authorize_url` on the public host, metadata on the internal one |
-| OpenMetadata Superset ingestion and lineage (not run) | G4, **first thing** | Postgres connection to the Superset DB, no lineage |
+| OpenMetadata Superset ingestion and lineage (not run) | G4 (ingestion, **first thing**), D12 (lineage) | Postgres connection to the Superset DB, no lineage |
 | Time-grain, filter and `LIMIT` SQL from Superset on the Cube SQL API | AI1 | virtual datasets with explicit SQL |
 | Long-run RAM (Prometheus, Superset, cAdvisor), Superset init peak | Q4 | amend the limits table |
 | `business_user` denied direct Trino query (s4) | G4 | resolved: OAuth2 user mapping |
