@@ -43,10 +43,10 @@ def test_cube_columns_exist_in_gold_contract():
             assert d["sql"] in cols, f"{name}.{d['name']}"
 
 
-def test_cube_config_rejects_unknown_personas_and_impersonates_in_trino():
-    js = (ROOT / "semantic/cube.js").read_text()
-    assert "checkSqlAuth" in js and "unknown persona" in js and "custom_auth" in js
-    assert "user: securityContext.user" in js and "svc-" not in js.replace("svc-cube", "")
+def test_cube_config_is_the_mounted_one_and_rejects_unknown_personas():
+    js = (ROOT / "deploy/compose/cube/cube.js").read_text()
+    assert "checkSqlAuth" in js and "unknown persona" in js and "securityContext: { user }" in js
+    assert not list((ROOT / "semantic").rglob("*.js"))  # semantic/ is Cube's model directory
 
 
 # --- parity on DuckDB fixtures -------------------------------------------------------------------------------
