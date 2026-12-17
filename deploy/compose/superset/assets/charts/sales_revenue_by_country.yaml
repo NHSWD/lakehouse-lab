@@ -1,0 +1,18 @@
+slice_name: Revenue by country
+viz_type: echarts_timeseries_bar
+params:
+  viz_type: echarts_timeseries_bar
+  x_axis: customer_country
+  metrics:
+  - revenue
+  groupby: []
+  row_limit: 50
+  y_axis_format: ',.0f'
+  x_axis_sort: revenue
+  x_axis_sort_asc: false
+  adhoc_filters: []
+  time_range: No filter
+cache_timeout: null
+uuid: 923b1a3d-4be1-5246-a001-7d1105bb4d2f
+dataset_uuid: a03919f3-5522-5555-9cda-80b159ccfb7d
+version: 1.0.0

@@ -25,9 +25,10 @@ def test_profile_members_and_limits_follow_the_adr_table():
     assert {n: mem(b) // 2**20 for n, b in BI.items()} == {"cube": 512, "superset-init": 768, "superset": 1024}
     assert {n: mem(b) // 2**20 for n, b in OBS.items()} == {
         "prometheus": 512,
-        "grafana": 512,
-        "cadvisor": 256,
+        "grafana": 640,
+        "cadvisor": 128,
         "postgres-exporter": 64,
+        "dagster-exporter": 128,
     }
 
 
@@ -52,7 +53,7 @@ def test_only_the_adr_ports_are_published():
 
 def test_prometheus_targets_use_container_port_variables():
     text = (COMPOSE_DIR / "prometheus" / "prometheus.yml.tmpl").read_text()
-    names = ("prometheus", "cadvisor", "postgres-exporter", "polaris-mgmt", "seaweedfs-metrics")
+    names = ("prometheus", "cadvisor", "postgres-exporter", "polaris-mgmt", "seaweedfs-metrics", "dagster-exporter")
     used = set(re.findall(r"\$\{(CPORT_[A-Z_]+)\}", text))
     assert used == {gen_env.port_var(n, "CPORT_") for n in names}
     assert all(n in PORTS["container"] for n in names)

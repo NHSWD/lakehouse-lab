@@ -1,6 +1,6 @@
 # Prometheus scrape config (ADR-0007 s6). The ${CPORT_*} placeholders are filled from the container
 # environment by the service entrypoint in docker-compose.yml (Prometheus has no env expansion of its own). Targets are Compose service names; nothing here is published to the host.
-# Added later: Trino (HTTPS + svc-prom token, G4), the Dagster/Iceberg exporter (D12).
+# trino.yml.tmpl (the Trino job) is appended when `make up` starts governance, so it must stay the last section here.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
@@ -22,3 +22,6 @@ scrape_configs:
   - job_name: seaweedfs
     static_configs:
       - targets: ["seaweedfs:${CPORT_SEAWEEDFS_METRICS}"]
+  - job_name: dagster-exporter
+    static_configs:
+      - targets: ["dagster-exporter:${CPORT_DAGSTER_EXPORTER}"]

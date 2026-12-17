@@ -47,3 +47,9 @@ The code is baked into the image, so run `make up PROFILES=etl` again after chan
 `spark/` or `transform/`. The graph is checked by `make smoke-etl`.
 
 `daily_batch` runs the whole graph except maintenance. Maintenance: launch job `maintenance`; to expire fresh snapshots in a demo set `snapshot_max_age_hours: 0` and `retain_last: 1` under `ops.iceberg_maintenance.config`. Set `orphan_dry_run: false` only after a dry run reported the planted orphan.
+
+## Exporter
+`exporter.py` publishes runs, asset checks and Iceberg table statistics for Prometheus (service `dagster-exporter`, profile
+`obs`, see `deploy/compose/README.md`). It uses `prometheus_client` and the `trino` client (image in
+`deploy/compose/dagster-exporter/`) and does not import Dagster. A new dbt model or bronze table must be added to `TABLES`
+(a unit test fails otherwise).

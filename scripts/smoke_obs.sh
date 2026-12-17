@@ -10,12 +10,12 @@ dc() { docker compose -f "$F" --profile core --profile obs "$@"; }
 fail() { echo "FAIL: $*" >&2; dc ps -a >&2 || true; exit 1; }
 set -a; . "$COMPOSE_ENV_FILES"; set +a
 
-for s in prometheus grafana cadvisor postgres-exporter; do
+for s in prometheus grafana cadvisor postgres-exporter dagster-exporter; do
   st="$(dc ps --format '{{.Health}}' "$s")"
   [ "$st" = healthy ] || fail "$s is not healthy ($st)"
   echo "ok: $s healthy"
 done
-for s in cadvisor postgres-exporter; do
+for s in cadvisor postgres-exporter dagster-exporter; do
   case "$(dc ps --format '{{.Ports}}' "$s")" in *"->"*) fail "$s publishes a host port";; esac
 done
 echo "ok: the exporters publish no host port"
@@ -30,7 +30,10 @@ while :; do
   i=$((i + 1)); [ "$i" -le 12 ] || fail "$down Prometheus targets are not up"
   sleep 5
 done
-for job in prometheus cadvisor postgres polaris seaweedfs; do
+jobs="prometheus cadvisor postgres polaris seaweedfs dagster-exporter"
+# the trino job exists only when the stack was started with the governance profile (svc-prom token)
+[ "$(dc exec -T prometheus printenv BI_SSO)" != true ] || jobs="$jobs trino"
+for job in $jobs; do
   query "up{job=\"$job\"} == 1" | grep -q '"value"' || fail "Prometheus job $job is not up"
 done
 echo "ok: all Prometheus scrape jobs are up"
@@ -48,4 +51,8 @@ auth="admin:${GRAFANA_ADMIN_PASSWORD:?}"
 curl -sf -u "$auth" "$g/api/datasources/uid/prometheus" | grep -q '"type":"prometheus"' || fail "Grafana has no provisioned Prometheus datasource"
 curl -sf -u "$auth" "$g/api/datasources/proxy/uid/prometheus/api/v1/query?query=up" | grep -q '"status":"success"' || fail "Grafana to Prometheus query"
 echo "ok: Grafana answers and queries Prometheus through its datasource"
+for d in containers query-engines dagster-health storage-catalog; do
+  curl -sf -u "$auth" "$g/api/dashboards/uid/$d" >/dev/null || fail "Grafana dashboard $d is not provisioned"
+done
+echo "ok: the four Grafana dashboards are provisioned"
 echo "smoke-obs: all checks passed"

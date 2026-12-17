@@ -1,0 +1,18 @@
+slice_name: Revenue per month
+viz_type: echarts_timeseries_line
+params:
+  viz_type: echarts_timeseries_line
+  x_axis: order_ts
+  time_grain_sqla: P1M
+  metrics:
+  - revenue
+  groupby: []
+  row_limit: 1000
+  y_axis_format: ',.0f'
+  x_axis_sort_asc: true
+  adhoc_filters: []
+  time_range: No filter
+cache_timeout: null
+uuid: e0b1b41b-b4b9-591e-8aa2-83d124adf97d
+dataset_uuid: a03919f3-5522-5555-9cda-80b159ccfb7d
+version: 1.0.0

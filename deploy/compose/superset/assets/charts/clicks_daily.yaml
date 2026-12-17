@@ -1,0 +1,18 @@
+slice_name: Page views per day
+viz_type: echarts_timeseries_line
+params:
+  viz_type: echarts_timeseries_line
+  x_axis: event_ts
+  time_grain_sqla: P1D
+  metrics:
+  - page_views
+  groupby: []
+  row_limit: 1000
+  y_axis_format: ',d'
+  x_axis_sort_asc: true
+  adhoc_filters: []
+  time_range: No filter
+cache_timeout: null
+uuid: 9b9d7e4a-6070-59cc-9586-b3bbc959feaf
+dataset_uuid: 7dea9614-6586-57da-96df-ac4b794e26f6
+version: 1.0.0

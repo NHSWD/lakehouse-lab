@@ -68,6 +68,8 @@ only for that) to the generated one. The UI is on loopback only; its own basic a
 - **Direct Trino access (ADR-0007 s4, decided):** Trino ignores a missing `aud` claim, so a Keycloak client role cannot deny it (tried, then
   dropped). Instead `http-server.authentication.oauth2.user-mapping.pattern=(?!business_user$)(.*)` refuses that *principal*; svc-cube acting as
   business_user is another principal. Checked against Trino 484: direct login 401, via svc-cube allowed.
+- **Pipeline exporter:** `svc-exporter` (client credentials) is read-only and has `SELECT` on `$snapshots` and `$files` of
+  bronze, silver and gold only, without the `$files` columns that carry data values. No base table, no listing, no write.
 - **Audit:** nothing new to store. The existing columns hold both identities: `principal` = `service-account-svc-cube`, `user_name` = the
   persona, `agent_account` = `service-account-svc-cube`. `check_audit.py` and `check_personas.py` prove it when `KEYCLOAK_SVC_CUBE_SECRET` is set.
 - **Residual risk:** svc-cube can act as `data_engineer` (the SQL Lab persona of ADR-0007 s2), so its secret is as sensitive as an engineer login.

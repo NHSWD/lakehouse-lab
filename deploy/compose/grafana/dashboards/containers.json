@@ -1,0 +1,329 @@
+{
+  "uid": "containers",
+  "title": "Containers: RAM and CPU against budgets",
+  "schemaVersion": 41,
+  "editable": false,
+  "refresh": "30s",
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "RAM used, whole stack (limit 24 GiB)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "w": 6,
+        "h": 10,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\"}))",
+          "legendFormat": "used",
+          "instant": true
+        }
+      ],
+      "id": 1
+    },
+    {
+      "type": "bargauge",
+      "title": "RAM used of the profile budget (deploy/budgets.toml)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "w": 18,
+        "h": 10,
+        "x": 6,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.8
+              },
+              {
+                "color": "red",
+                "value": 0.95
+              }
+            ]
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "orientation": "horizontal",
+        "namePlacement": "left",
+        "minVizHeight": 14,
+        "maxVizHeight": 28,
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\",container_label_com_docker_compose_service=~\"seaweedfs|postgres|polaris|trino\"})) / (5.5 * 1073741824)",
+          "legendFormat": "core",
+          "instant": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\",container_label_com_docker_compose_service=~\"spark|dagster-daemon|dagster-webserver|shop-api|redpanda|jupyterlab\"})) / (7 * 1073741824)",
+          "legendFormat": "etl",
+          "instant": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C",
+          "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\",container_label_com_docker_compose_service=~\"keycloak|oauth2-proxy-dagster|oauth2-proxy-jupyter|audit-writer|opensearch|openmetadata-server\"})) / (6 * 1073741824)",
+          "legendFormat": "governance",
+          "instant": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "D",
+          "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\",container_label_com_docker_compose_service=~\"cube|superset\"})) / (3 * 1073741824)",
+          "legendFormat": "bi",
+          "instant": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "E",
+          "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\",container_label_com_docker_compose_service=~\"prometheus|grafana|dagster-exporter|cadvisor|postgres-exporter\"})) / (1.5 * 1073741824)",
+          "legendFormat": "obs",
+          "instant": true
+        }
+      ],
+      "id": 2
+    },
+    {
+      "type": "timeseries",
+      "title": "RAM working set per service",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "w": 24,
+        "h": 10,
+        "x": 0,
+        "y": 10
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\"})",
+          "legendFormat": "{{container_label_com_docker_compose_service}}"
+        }
+      ],
+      "id": 3
+    },
+    {
+      "type": "bargauge",
+      "title": "RAM used of mem_limit",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 20,
+        "x": 0,
+        "y": 20
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.8
+              },
+              {
+                "color": "red",
+                "value": 0.95
+              }
+            ]
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "orientation": "horizontal",
+        "namePlacement": "left",
+        "minVizHeight": 14,
+        "maxVizHeight": 28,
+        "valueMode": "color"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\"}) / (max by (container_label_com_docker_compose_service) (container_spec_memory_limit_bytes{name=~\"lakehouse-.*\"}) > 0)",
+          "legendFormat": "{{container_label_com_docker_compose_service}}",
+          "instant": true
+        }
+      ],
+      "id": 4
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU cores used per service",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 20,
+        "x": 12,
+        "y": 20
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (container_label_com_docker_compose_service) (rate(container_cpu_usage_seconds_total{name=~\"lakehouse-.*\"}[2m]))",
+          "legendFormat": "{{container_label_com_docker_compose_service}}"
+        }
+      ],
+      "id": 5
+    }
+  ]
+}

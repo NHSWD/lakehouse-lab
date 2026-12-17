@@ -1,0 +1,12 @@
+slice_name: Average order value
+viz_type: big_number_total
+params:
+  viz_type: big_number_total
+  metric: aov
+  y_axis_format: ',.2f'
+  adhoc_filters: []
+  time_range: No filter
+cache_timeout: null
+uuid: c6691004-5b02-5e08-9c4b-e7aabc5c1180
+dataset_uuid: a03919f3-5522-5555-9cda-80b159ccfb7d
+version: 1.0.0

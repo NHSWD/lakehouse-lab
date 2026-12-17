@@ -1,0 +1,20 @@
+slice_name: Orders by status
+viz_type: table
+params:
+  viz_type: table
+  query_mode: aggregate
+  groupby:
+  - status
+  metrics:
+  - orders
+  - revenue
+  all_columns: []
+  row_limit: 20
+  timeseries_limit_metric: orders
+  order_desc: true
+  adhoc_filters: []
+  time_range: No filter
+cache_timeout: null
+uuid: 48c57b25-e8dc-5b89-8c77-e161bb1f9f9c
+dataset_uuid: a03919f3-5522-5555-9cda-80b159ccfb7d
+version: 1.0.0

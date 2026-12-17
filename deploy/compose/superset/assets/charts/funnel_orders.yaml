@@ -1,0 +1,12 @@
+slice_name: Converted orders
+viz_type: big_number_total
+params:
+  viz_type: big_number_total
+  metric: conversion_orders
+  y_axis_format: ',d'
+  adhoc_filters: []
+  time_range: No filter
+cache_timeout: null
+uuid: 2461c082-4f3e-57cd-9886-614adc332f8e
+dataset_uuid: c0af4867-9106-56f8-937e-26ebadeb8685
+version: 1.0.0

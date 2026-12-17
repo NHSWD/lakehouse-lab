@@ -1,0 +1,43 @@
+table_name: fct_order_items
+main_dttm_col: order_ts
+schema: null
+sql: null
+columns:
+- column_name: order_ts
+  type: TIMESTAMP
+  is_dttm: true
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: status
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: customer_country
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+metrics:
+- metric_name: revenue
+  verbose_name: Revenue
+  expression: MEASURE(revenue)
+  d3format: ',.2f'
+- metric_name: orders
+  verbose_name: Orders
+  expression: MEASURE(orders)
+  d3format: ',d'
+- metric_name: aov
+  verbose_name: Average order value
+  expression: MEASURE(aov)
+  d3format: ',.2f'
+- metric_name: units
+  verbose_name: Units
+  expression: MEASURE(units)
+  d3format: ',d'
+uuid: a03919f3-5522-5555-9cda-80b159ccfb7d
+database_uuid: 0ee06b40-e51b-51ff-a74a-dbed767c8b5f
+version: 1.0.0

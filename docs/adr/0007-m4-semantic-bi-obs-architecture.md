@@ -50,6 +50,9 @@ Clients of Trino (`svc-cube`, `svc-prom`, the exporter) use the **HTTPS** listen
 repo CA. With authentication on, the plain-HTTP listener **did not enforce tokens or impersonation** in the spike (a bad token and
 no token were accepted) [V]. So the HTTP port stays unpublished to anything but the container health check, and no M4 service
 may be configured against it. `svc-prom` gets `system_information: read` (otherwise `/metrics` returns 403 [V]).
+The exporter logs in as `svc-exporter` (amended in D12): read-only, `SELECT` on the `$snapshots` and `$files` metadata
+tables of bronze, silver and gold, without the `$files` columns holding data values. Trino hides a table from
+`information_schema` without a grant on the table itself, so the exporter names its tables in code.
 `business_user` is an impersonation target with gold `SELECT`. "Denied a direct Trino query" must therefore be enforced at login:
 G4 does this with Trino's OAuth2 user mapping
 (`http-server.authentication.oauth2.user-mapping.pattern` in `config.oauth2.properties`), which refuses a login whose principal is
@@ -72,7 +75,7 @@ G4 does this with Trino's OAuth2 user mapping
 | Polaris | `:8182/q/metrics` (internal) |
 | SeaweedFS | add `-metricsPort=9327` to the server command |
 | Postgres | `postgres_exporter` v0.21.1 |
-| Dagster, gold freshness, Iceberg counts | Python exporter in `orchestration/` (D12); Dagster has no `/metrics` and `/metrics` returns the SPA with 200, so it is never a health check |
+| Dagster, gold freshness, Iceberg counts | Python exporter in `orchestration/` (D12), with `prometheus_client` and the `trino` client; Dagster has no `/metrics` and `/metrics` returns the SPA with 200, so it is never a health check |
 | Cube | none |
 - Grafana 13.4.0 with `generic_oauth` to Keycloak, role from the `roles` claim [V]; Prometheus v3.17.0 with 2 days of retention.
 - **cAdvisor holds the Docker socket and is effectively root on the VM [I].** It publishes no port, and the `docker stats` fallback
@@ -85,14 +88,15 @@ G4 does this with Trino's OAuth2 user mapping
 | `bi` | MiB | `obs` | MiB |
 |---|---|---|---|
 | superset | 1024 | prometheus | 512 |
-| superset-init (one-shot) | 768 | grafana | 512 |
-| cube | 512 | cadvisor | 256 |
+| superset-init (one-shot) | 768 | grafana | 640 |
+| cube | 512 | cadvisor | 128 |
 | | | postgres-exporter | 64 |
 | | | dagster-exporter | 128 |
 | **total** | **2.3 GiB** | **total** | **1.47 GiB** |
 
 **`obs` is tight (1.47 of 1.5 GiB, 0.03 GiB of slack), not "with margin" as the note's summary table says.** Any new `obs` service or
-bigger limit amends this ADR; the first lever is Grafana at 384 MiB (frees 128). `bi` has 0.7 GiB to spare. The Superset limit is a
+bigger limit amends this ADR; Amended in D12: Grafana peaked at 495 MiB with the four
+dashboards, above 85% of 512 (and of 576), so it has 640 MiB, taken from cAdvisor (peak 37 MiB). `bi` has 0.7 GiB to spare. The Superset limit is a
 guess for imported dashboards and several users [U]: if a measured peak exceeds 85% of a limit, the limit goes up and this table is
 amended.
 `core+etl+governance+bi+obs` = 5.5 + 7 + 6 + 3 + 1.5 = **23 GiB of budget** against the new 24 GiB cap (ADR-0002 amendment).

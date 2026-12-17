@@ -1,0 +1,12 @@
+slice_name: Revenue
+viz_type: big_number_total
+params:
+  viz_type: big_number_total
+  metric: revenue
+  y_axis_format: ',.2f'
+  adhoc_filters: []
+  time_range: No filter
+cache_timeout: null
+uuid: 7a5f72ba-a5c1-5c46-91e8-df99f936f10f
+dataset_uuid: a03919f3-5522-5555-9cda-80b159ccfb7d
+version: 1.0.0

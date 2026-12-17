@@ -1,0 +1,145 @@
+dashboard_title: Funnel and clickstream
+slug: funnel
+published: true
+position:
+  DASHBOARD_VERSION_KEY: v2
+  ROOT_ID:
+    id: ROOT_ID
+    type: ROOT
+    children:
+    - GRID_ID
+  GRID_ID:
+    id: GRID_ID
+    type: GRID
+    children:
+    - ROW-funnel-0
+    - ROW-funnel-1
+    - ROW-funnel-2
+    parents:
+    - ROOT_ID
+  HEADER_ID:
+    id: HEADER_ID
+    type: HEADER
+    meta:
+      text: Funnel and clickstream
+  ROW-funnel-0:
+    id: ROW-funnel-0
+    type: ROW
+    children:
+    - CHART-funnel_sessions
+    - CHART-funnel_orders
+    - CHART-funnel_conversion
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+  CHART-funnel_sessions:
+    id: CHART-funnel_sessions
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-funnel-0
+    meta:
+      uuid: 0e8be766-b591-505b-a741-5e8b8d68a2c7
+      chartId: 7
+      sliceName: Sessions
+      width: 4
+      height: 30
+  CHART-funnel_orders:
+    id: CHART-funnel_orders
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-funnel-0
+    meta:
+      uuid: 2461c082-4f3e-57cd-9886-614adc332f8e
+      chartId: 8
+      sliceName: Converted orders
+      width: 4
+      height: 30
+  CHART-funnel_conversion:
+    id: CHART-funnel_conversion
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-funnel-0
+    meta:
+      uuid: c7c8accf-3e68-59dd-91f1-2db2e791a796
+      chartId: 9
+      sliceName: Conversion
+      width: 4
+      height: 30
+  ROW-funnel-1:
+    id: ROW-funnel-1
+    type: ROW
+    children:
+    - CHART-clicks_daily
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+  CHART-clicks_daily:
+    id: CHART-clicks_daily
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-funnel-1
+    meta:
+      uuid: 9b9d7e4a-6070-59cc-9586-b3bbc959feaf
+      chartId: 11
+      sliceName: Page views per day
+      width: 12
+      height: 50
+  ROW-funnel-2:
+    id: ROW-funnel-2
+    type: ROW
+    children:
+    - CHART-funnel_by_country
+    - CHART-clicks_top_pages
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+  CHART-funnel_by_country:
+    id: CHART-funnel_by_country
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-funnel-2
+    meta:
+      uuid: 86715122-8748-52dd-9aba-7e1d1853345c
+      chartId: 10
+      sliceName: Funnel by country
+      width: 6
+      height: 50
+  CHART-clicks_top_pages:
+    id: CHART-clicks_top_pages
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-funnel-2
+    meta:
+      uuid: 0c67c5aa-f9c7-511e-adaf-e3692acddff3
+      chartId: 12
+      sliceName: Top pages
+      width: 6
+      height: 50
+metadata:
+  native_filter_configuration: []
+uuid: 95533359-3922-531b-be34-426b15096637
+version: 1.0.0
