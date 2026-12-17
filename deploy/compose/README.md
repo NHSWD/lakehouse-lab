@@ -149,7 +149,8 @@ Dashboards are code. Edits made in the UIs are lost (Superset) or refused (Grafa
   `deploy/budgets.toml` and the compose file.
 - `dagster-exporter` (`orchestration/exporter.py`) serves Dagster runs and asset checks (every minute) and Iceberg
   freshness, snapshot and file counts (every 5 minutes, through Trino as `svc-exporter`). `lakehouse_exporter_up{source}` is 0
-  when the source is down. `svc-exporter` is read-only and may only read the `$snapshots` and `$files` metadata tables
+  when the source is down, and `make smoke-obs` fails if a source the started profiles provide stays 0 (`dagster` with `etl`,
+  `trino` with `governance`). `svc-exporter` is read-only and may only read the `$snapshots` and `$files` metadata tables
   (without the column bounds); it cannot list tables, so they are named in `exporter.TABLES`. On an existing stack run
   `make up`, then `python3 -m governance.apply_realm` (new client) and restart Trino (new rules).
 - Prometheus scrapes Trino over HTTPS as `svc-prom` (`prometheus/trino.yml.tmpl`, added only when `governance` is selected)

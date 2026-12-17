@@ -38,6 +38,24 @@ for job in $jobs; do
 done
 echo "ok: all Prometheus scrape jobs are up"
 
+# The exporter's /metrics answers even when it cannot read a source, so check lakehouse_exporter_up per source.
+# Required sources by profile, observed on a running stack (#195):
+#   obs only:        none (Dagster is absent and Trino has no login, so both report 0)
+#   with etl:        dagster (the dagster-webserver container exists, also when it is stopped)
+#   with governance: trino (BI_SSO=true)
+sources=""
+[ -z "$(dc ps -a --format '{{.Service}}' dagster-webserver)" ] || sources=dagster
+[ "$(dc exec -T prometheus printenv BI_SSO)" != true ] || sources="$sources trino"
+# a failed source is retried every 30 s (exporter.Source.run); 2 min covers several retries and the scrapes
+for src in $sources; do
+  i=0
+  until query "lakehouse_exporter_up{source=\"$src\"} == 1" | grep -q '"value"'; do
+    i=$((i + 1)); [ "$i" -le 24 ] || fail "dagster-exporter cannot read source $src (lakehouse_exporter_up is 0); see its logs"
+    sleep 5
+  done
+  echo "ok: dagster-exporter reads source $src"
+done
+
 # cAdvisor reports per-container memory with the compose limit (Docker Desktop needs the privileged flag set, research 0005 s4)
 r="$(query 'container_memory_working_set_bytes{name=~".*-postgres-1"}')" || fail "Prometheus query"
 case "$r" in *'"value"'*) echo "ok: cAdvisor reports the working set of the postgres container";; *) fail "no per-container series from cAdvisor";; esac
