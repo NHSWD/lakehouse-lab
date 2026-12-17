@@ -1,7 +1,10 @@
 """Semantic layer (ADR-0007, issue #181): model lint and metric parity on DuckDB fixtures. No Docker needed."""
 
 import json
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import duckdb
@@ -30,6 +33,12 @@ def test_model_lint_every_cube_and_measure_is_governed():
 def test_every_governed_metric_is_defined_once():
     owners = {m["name"] for c in CUBES.values() for m in c.get("measures", [])}
     assert set(METRICS) <= owners
+    definitions: dict[str, set] = {}
+    for cube in CUBES.values():
+        for m in cube.get("measures", []):
+            filters = tuple(f["sql"] for f in m.get("filters", []))
+            definitions.setdefault(m["name"], set()).add((m["type"], m.get("sql"), filters))
+    assert not {name for name, found in definitions.items() if len(found) > 1}
 
 
 def test_cube_columns_exist_in_gold_contract():
@@ -47,6 +56,51 @@ def test_cube_config_is_the_mounted_one_and_rejects_unknown_personas():
     js = (ROOT / "deploy/compose/cube/cube.js").read_text()
     assert "checkSqlAuth" in js and "unknown persona" in js and "securityContext: { user }" in js
     assert not list((ROOT / "semantic").rglob("*.js"))  # semantic/ is Cube's model directory
+
+
+# Runs cube.js under node with the Trino driver and the token endpoint stubbed.
+DRIVER_FACTORY_JS = """
+const Module = require("module");
+const load = Module._load;
+Module._load = (name, ...rest) =>
+  name === "@cubejs-backend/prestodb-driver"
+    ? { PrestoDriver: class { constructor(c) { this.user = c.user; this.select = c.useSelectTestConnection; } } }
+    : load(name, ...rest);
+global.fetch = async () => ({ ok: true, json: async () => ({ access_token: "t", expires_in: 900 }) });
+const config = require(process.argv[1]);
+(async () => {
+  const out = [];
+  for (const context of JSON.parse(process.argv[2])) {
+    try {
+      const driver = await config.driverFactory({ securityContext: context });
+      out.push(driver.select ? driver.user : "tests the connection with /v1/node");
+    } catch (e) {
+      out.push(e.message);
+    }
+  }
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_driver_factory_refuses_unknown_personas_but_allows_no_persona():
+    contexts = [{"user": "analyst"}, {"user": "admin"}, {"user": ""}, {"user": "service-account-svc-cube"}, {}, None]
+    done = subprocess.run(
+        ["node", "-e", DRIVER_FACTORY_JS, str(ROOT / "deploy/compose/cube/cube.js"), json.dumps(contexts)],
+        env={**os.environ, "CUBE_SQL_PERSONAS": "analyst,auditor"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(done.stdout) == [
+        "analyst",
+        "unknown persona: admin",
+        "unknown persona: ",
+        "unknown persona: service-account-svc-cube",
+        "service-account-svc-cube",
+        "service-account-svc-cube",
+    ]
 
 
 # --- parity on DuckDB fixtures -------------------------------------------------------------------------------

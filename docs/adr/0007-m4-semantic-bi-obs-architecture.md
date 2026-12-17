@@ -51,7 +51,9 @@ repo CA. With authentication on, the plain-HTTP listener **did not enforce token
 no token were accepted) [V]. So the HTTP port stays unpublished to anything but the container health check, and no M4 service
 may be configured against it. `svc-prom` gets `system_information: read` (otherwise `/metrics` returns 403 [V]).
 `business_user` is an impersonation target with gold `SELECT`. "Denied a direct Trino query" must therefore be enforced at login:
-G4 decides between a required client role on the Keycloak `trino` client (preferred) and a rule keyed on the principal [U].
+G4 does this with Trino's OAuth2 user mapping
+(`http-server.authentication.oauth2.user-mapping.pattern` in `config.oauth2.properties`), which refuses a login whose principal is
+`business_user`. Impersonation by `svc-cube` is unaffected. No Keycloak client role is used.
 
 ### 5. Superset
 - Custom image `apache/superset:6.1.0` + pinned `psycopg2-binary`, `trino` and `authlib` (not in the base image [V]); metadata DB in
@@ -108,7 +110,7 @@ amended.
 | OpenMetadata Superset ingestion and lineage (not run) | G4, **first thing** | Postgres connection to the Superset DB, no lineage |
 | Time-grain, filter and `LIMIT` SQL from Superset on the Cube SQL API | AI1 | virtual datasets with explicit SQL |
 | Long-run RAM (Prometheus, Superset, cAdvisor), Superset init peak | Q4 | amend the limits table |
-| `business_user` denied direct Trino query (s4) | G4 | rule keyed on the principal |
+| `business_user` denied direct Trino query (s4) | G4 | resolved: OAuth2 user mapping |
 
 ## Alternatives considered
 - **MetricFlow**: no OSS server; rejected (s1).

@@ -48,10 +48,14 @@ module.exports = {
   contextToAppId: ({ securityContext }) => `CUBE_APP_${securityContext?.user ?? "anonymous"}`,
   contextToOrchestratorId: ({ securityContext }) => `CUBE_ORCH_${securityContext?.user ?? "anonymous"}`,
   driverFactory: async ({ securityContext }) => {
+    // REST tokens skip checkSqlAuth, so the allow-list applies here too.
+    const persona = securityContext?.user;
+    if (persona != null && !PERSONAS.includes(persona)) throw new Error(`unknown persona: ${persona}`);
     // no persona (start-up connection test): connect as the service account itself, which has no grants
-    const user = securityContext?.user ?? SERVICE_USER;
+    const user = persona ?? SERVICE_USER;
     return new PrestoDriver({
       engine: "trino",
+      useSelectTestConnection: true, // Trino has no /v1/node, which the default test calls
       user,
       custom_auth: `Bearer ${await serviceToken()}`,
     });

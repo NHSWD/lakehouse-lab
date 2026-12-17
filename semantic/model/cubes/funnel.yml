@@ -20,14 +20,14 @@ cubes:
         type: count_distinct
         description: Distinct sessions with a page view.
         meta: {owner: marketing-analytics}
-      - name: orders
+      - name: conversion_orders
         sql: order_id
         type: count_distinct
         filters: [{sql: "{CUBE}.status <> 'cancelled'"}]
-        description: Distinct non-cancelled orders.
+        description: Distinct non-cancelled orders, the numerator of conversion. fct_order_items.orders counts every status.
         meta: {owner: marketing-analytics}
       - name: conversion
-        sql: "{orders} * 1.0 / NULLIF({sessions}, 0)"
+        sql: "{conversion_orders} * 1.0 / NULLIF({sessions}, 0)"
         type: number
         description: Non-cancelled orders divided by sessions with a page view. Orders carry no session id, so this is a ratio of counts, not a per-session rate.
         meta: {owner: marketing-analytics, unit: ratio}
