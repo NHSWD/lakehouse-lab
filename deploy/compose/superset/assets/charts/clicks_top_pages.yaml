@@ -1,0 +1,20 @@
+slice_name: Top pages
+viz_type: table
+params:
+  viz_type: table
+  query_mode: aggregate
+  groupby:
+  - url
+  metrics:
+  - page_views
+  - sessions
+  all_columns: []
+  row_limit: 20
+  timeseries_limit_metric: page_views
+  order_desc: true
+  adhoc_filters: []
+  time_range: No filter
+cache_timeout: null
+uuid: 0c67c5aa-f9c7-511e-adaf-e3692acddff3
+dataset_uuid: 7dea9614-6586-57da-96df-ac4b794e26f6
+version: 1.0.0

@@ -207,7 +207,7 @@ def test_cube_connects_to_trino_as_svc_cube_with_the_persona_as_user():
 
 def test_realm_has_the_six_personas_and_the_agent():
     users = {u["username"]: u for u in REALM["users"]}
-    svc = {f"service-account-svc-{n}" for n in ("dbt", "dagster", "e2e", "notebooks", "audit-writer", "cube")}
+    svc = {f"service-account-svc-{n}" for n in ("dbt", "dagster", "e2e", "notebooks", "audit-writer", "cube", "prom")}
     assert set(users) == {*rules.PERSONAS, rules.AGENT, *svc}
     for persona in rules.PERSONAS:
         # never a literal secret, and one password per persona (no shared secret on the public lakehouse-cli client)
@@ -223,13 +223,20 @@ def test_realm_has_the_six_personas_and_the_agent():
 
 def test_every_trino_client_gets_the_trino_audience_and_no_account_audience_is_accepted():
     clients = {c["clientId"]: c for c in REALM["clients"]}
-    for cid in ("trino", "lakehouse-cli", "ai-agent", "svc-dbt", "svc-dagster", "svc-e2e", "svc-notebooks", "svc-cube"):
+    services = tuple(f"svc-{n}" for n in ("dbt", "dagster", "e2e", "notebooks", "cube", "prom"))
+    for cid in ("trino", "lakehouse-cli", "ai-agent", *services):
         (mapper,) = clients[cid]["protocolMappers"]
         assert mapper["protocolMapper"] == "oidc-audience-mapper"
         assert mapper["config"]["included.client.audience"] == "trino"
         assert mapper["config"]["access.token.claim"] == "true"
     config = (ROOT / "deploy" / "compose" / "trino" / "config.oauth2.properties").read_text()
     assert "additional-audiences" not in config and "oauth2.client-id=trino" in config
+
+
+def test_only_svc_prom_reads_system_information_and_nothing_else():
+    assert RULES["system_information"] == [{"user": rules.SVC_PROM, "allow": ["read"]}]
+    data_rules = [r for key in ("catalogs", "schemas", "tables") for r in RULES[key]]
+    assert not any(rules.SVC_PROM in str(r.get("user")) for r in data_rules)
 
 
 def test_region_filter_covers_exactly_the_customer_tables():

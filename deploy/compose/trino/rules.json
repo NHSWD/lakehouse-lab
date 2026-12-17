@@ -275,6 +275,14 @@
       ]
     }
   ],
+  "system_information": [
+    {
+      "user": "service-account-svc-prom",
+      "allow": [
+        "read"
+      ]
+    }
+  ],
   "impersonation": [
     {
       "original_user": "ai-agent",

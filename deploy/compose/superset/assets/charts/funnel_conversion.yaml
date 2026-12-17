@@ -1,0 +1,12 @@
+slice_name: Conversion
+viz_type: big_number_total
+params:
+  viz_type: big_number_total
+  metric: conversion
+  y_axis_format: .2%
+  adhoc_filters: []
+  time_range: No filter
+cache_timeout: null
+uuid: c7c8accf-3e68-59dd-91f1-2db2e791a796
+dataset_uuid: c0af4867-9106-56f8-937e-26ebadeb8685
+version: 1.0.0

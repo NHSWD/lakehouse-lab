@@ -4,7 +4,7 @@ Keycloak login (FAB AUTH_OAUTH, issue #180) is on when `make up` starts the gove
 roles arrive as the `groups` claim and AUTH_ROLES_MAPPING turns them into Superset roles. A persona with no mapped role
 gets no account (the auditor is refused). Without governance only the local admin (and `svc-om`, the OpenMetadata
 reader) can log in.
-The `cube_sql` database is added by D12.
+The `cube_sql` database (impersonation of the logged-in user) and the dashboards are imported by import_assets.py.
 """
 
 import os
@@ -39,6 +39,7 @@ if os.environ.get("BI_SSO") == "true":
                 "access_token_url": f"{_internal}/token",
                 "authorize_url": f"{_public}/auth",
                 "request_token_url": None,
+                "jwks_uri": f"{_internal}/certs",  # the `openid` scope returns an ID token, which authlib verifies
                 "client_kwargs": {"scope": "openid email profile"},
             },
         }

@@ -1,0 +1,145 @@
+dashboard_title: Sales
+slug: sales
+published: true
+position:
+  DASHBOARD_VERSION_KEY: v2
+  ROOT_ID:
+    id: ROOT_ID
+    type: ROOT
+    children:
+    - GRID_ID
+  GRID_ID:
+    id: GRID_ID
+    type: GRID
+    children:
+    - ROW-sales-0
+    - ROW-sales-1
+    - ROW-sales-2
+    parents:
+    - ROOT_ID
+  HEADER_ID:
+    id: HEADER_ID
+    type: HEADER
+    meta:
+      text: Sales
+  ROW-sales-0:
+    id: ROW-sales-0
+    type: ROW
+    children:
+    - CHART-sales_revenue
+    - CHART-sales_orders
+    - CHART-sales_aov
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+  CHART-sales_revenue:
+    id: CHART-sales_revenue
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-sales-0
+    meta:
+      uuid: 7a5f72ba-a5c1-5c46-91e8-df99f936f10f
+      chartId: 1
+      sliceName: Revenue
+      width: 4
+      height: 30
+  CHART-sales_orders:
+    id: CHART-sales_orders
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-sales-0
+    meta:
+      uuid: 8dfb4701-be25-5e09-9d34-59e7d073bba2
+      chartId: 2
+      sliceName: Orders
+      width: 4
+      height: 30
+  CHART-sales_aov:
+    id: CHART-sales_aov
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-sales-0
+    meta:
+      uuid: c6691004-5b02-5e08-9c4b-e7aabc5c1180
+      chartId: 3
+      sliceName: Average order value
+      width: 4
+      height: 30
+  ROW-sales-1:
+    id: ROW-sales-1
+    type: ROW
+    children:
+    - CHART-sales_revenue_monthly
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+  CHART-sales_revenue_monthly:
+    id: CHART-sales_revenue_monthly
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-sales-1
+    meta:
+      uuid: e0b1b41b-b4b9-591e-8aa2-83d124adf97d
+      chartId: 4
+      sliceName: Revenue per month
+      width: 12
+      height: 50
+  ROW-sales-2:
+    id: ROW-sales-2
+    type: ROW
+    children:
+    - CHART-sales_revenue_by_country
+    - CHART-sales_by_status
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+  CHART-sales_revenue_by_country:
+    id: CHART-sales_revenue_by_country
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-sales-2
+    meta:
+      uuid: 923b1a3d-4be1-5246-a001-7d1105bb4d2f
+      chartId: 5
+      sliceName: Revenue by country
+      width: 6
+      height: 50
+  CHART-sales_by_status:
+    id: CHART-sales_by_status
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-sales-2
+    meta:
+      uuid: 48c57b25-e8dc-5b89-8c77-e161bb1f9f9c
+      chartId: 6
+      sliceName: Orders by status
+      width: 6
+      height: 50
+metadata:
+  native_filter_configuration: []
+uuid: 6db0cbf9-80d8-5bcf-92c0-09c8da189bc6
+version: 1.0.0

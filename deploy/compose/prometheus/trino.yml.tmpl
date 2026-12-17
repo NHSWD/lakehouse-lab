@@ -1,0 +1,16 @@
+  # Trino /metrics over HTTPS with a svc-prom token (ADR-0007 s4, s6). Appended to scrape_configs of prometheus.yml.tmpl.
+  - job_name: trino
+    scheme: https
+    tls_config:
+      ca_file: /etc/trino-tls/trino.pem
+    oauth2:
+      client_id: svc-prom
+      client_secret_file: /tmp/svc-prom.secret
+      token_url: http://keycloak:${CPORT_KEYCLOAK}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/token
+    static_configs:
+      - targets: ["trino:${CPORT_TRINO_HTTPS}"]
+    # about 6,000 series otherwise; the Grafana "query engines" dashboard uses only these
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: trino_execution_name_QueryManager_(RunningQueries|QueuedQueries|SubmittedQueries|CompletedQueries|FailedQueries|UserErrorFailures|InternalFailures|ConsumedInputBytes|ExecutionTime_FiveMinutes)|trino_memory_type_ClusterMemoryPool_name_general_(TotalDistributedBytes|ReservedDistributedBytes)
+        action: keep

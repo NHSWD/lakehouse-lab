@@ -470,6 +470,7 @@ services:
       KEYCLOAK_CLIENT_SUPERSET_SECRET: ${KEYCLOAK_CLIENT_SUPERSET_SECRET:?run make env}
       KEYCLOAK_CLIENT_GRAFANA_SECRET: ${KEYCLOAK_CLIENT_GRAFANA_SECRET:?run make env}
       KEYCLOAK_SVC_CUBE_SECRET: ${KEYCLOAK_SVC_CUBE_SECRET:?run make env}
+      KEYCLOAK_SVC_PROM_SECRET: ${KEYCLOAK_SVC_PROM_SECRET:?run make env}
       PORT_SUPERSET: ${PORT_SUPERSET:?run make env}
       PORT_GRAFANA: ${PORT_GRAFANA:?run make env}
       PORT_TRINO_HTTPS: ${PORT_TRINO_HTTPS:?run make env}
@@ -759,6 +760,8 @@ services:
       KEYCLOAK_PUBLIC_URL: http://localhost:${PORT_KEYCLOAK:?run make env}
       KEYCLOAK_INTERNAL_URL: http://keycloak:${CPORT_KEYCLOAK:?run make env}
       KEYCLOAK_CLIENT_SUPERSET_SECRET: ${KEYCLOAK_CLIENT_SUPERSET_SECRET:?run make env}
+      CUBE_SQL_PASSWORD: ${CUBE_SQL_PASSWORD:?run make env} # the `cube_sql` connection (impersonation, ADR-0007 s2)
+      CPORT_CUBE_SQL: ${CPORT_CUBE_SQL:?run make env}
     command:
       - sh
       - -c
@@ -768,7 +771,11 @@ services:
         --password "$$SUPERSET_ADMIN_PASSWORD" || superset fab reset-password --username admin --password "$$SUPERSET_ADMIN_PASSWORD") &&
         superset init &&
         (superset fab create-user --role Alpha --username svc-om --firstname Open --lastname Metadata --email svc-om@superset.local
-        --password "$$SUPERSET_OM_PASSWORD" || superset fab reset-password --username svc-om --password "$$SUPERSET_OM_PASSWORD")
+        --password "$$SUPERSET_OM_PASSWORD" || superset fab reset-password --username svc-om --password "$$SUPERSET_OM_PASSWORD") &&
+        python /app/import_assets.py
+    volumes: # dashboards as code (D12): re-imported on every start, so the repo wins over edits in the UI
+      - ./superset/assets:/app/assets:ro
+      - ./superset/import_assets.py:/app/import_assets.py:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -795,7 +802,7 @@ services:
       retries: 30
       start_period: 30s
 
-  # `obs` profile (ADR-0007 s6, s7). Limits sum to 1.47 of 1.5 GiB. The Dagster/Iceberg exporter (128 MiB) is D12's.
+  # `obs` profile (ADR-0007 s6, s7). Limits sum to 1.47 of 1.5 GiB.
   prometheus:
     image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     profiles: [obs]
@@ -806,18 +813,32 @@ services:
       CPORT_POSTGRES_EXPORTER: ${CPORT_POSTGRES_EXPORTER:?run make env}
       CPORT_POLARIS_MGMT: ${CPORT_POLARIS_MGMT:?run make env}
       CPORT_SEAWEEDFS_METRICS: ${CPORT_SEAWEEDFS_METRICS:?run make env}
+      CPORT_DAGSTER_EXPORTER: ${CPORT_DAGSTER_EXPORTER:?run make env}
+      # the Trino scrape job (HTTPS, a svc-prom token) exists only when `make up` starts governance (BI_SSO)
+      BI_SSO: ${BI_SSO:-false}
+      CPORT_TRINO_HTTPS: ${CPORT_TRINO_HTTPS:?run make env}
+      CPORT_KEYCLOAK: ${CPORT_KEYCLOAK:?run make env}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:?add to .env, see .env.example}
+      KEYCLOAK_SVC_PROM_SECRET: ${KEYCLOAK_SVC_PROM_SECRET:?run make env}
     entrypoint:
       - /bin/sh
       - -c
       - >-
+        umask 077 && printf %s "$$KEYCLOAK_SVC_PROM_SECRET" > /tmp/svc-prom.secret &&
         sed -e 's/[$$]{CPORT_PROMETHEUS}/'"$$CPORT_PROMETHEUS"'/g' -e 's/[$$]{CPORT_CADVISOR}/'"$$CPORT_CADVISOR"'/g'
         -e 's/[$$]{CPORT_POSTGRES_EXPORTER}/'"$$CPORT_POSTGRES_EXPORTER"'/g' -e 's/[$$]{CPORT_POLARIS_MGMT}/'"$$CPORT_POLARIS_MGMT"'/g'
         -e 's/[$$]{CPORT_SEAWEEDFS_METRICS}/'"$$CPORT_SEAWEEDFS_METRICS"'/g'
+        -e 's/[$$]{CPORT_DAGSTER_EXPORTER}/'"$$CPORT_DAGSTER_EXPORTER"'/g'
         /etc/prometheus/prometheus.yml.tmpl > /tmp/prometheus.yml &&
+        if [ "$$BI_SSO" = true ]; then
+        sed -e 's/[$$]{CPORT_TRINO_HTTPS}/'"$$CPORT_TRINO_HTTPS"'/g' -e 's/[$$]{CPORT_KEYCLOAK}/'"$$CPORT_KEYCLOAK"'/g'
+        -e 's/[$$]{KEYCLOAK_REALM}/'"$$KEYCLOAK_REALM"'/g' /etc/prometheus/trino.yml.tmpl >> /tmp/prometheus.yml; fi &&
         exec /bin/prometheus --config.file=/tmp/prometheus.yml --web.listen-address=:$$CPORT_PROMETHEUS
         --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=2d
     volumes:
       - ./prometheus/prometheus.yml.tmpl:/etc/prometheus/prometheus.yml.tmpl:ro
+      - ./prometheus/trino.yml.tmpl:/etc/prometheus/trino.yml.tmpl:ro
+      - ./trino/tls/trino.pem:/etc/trino-tls/trino.pem:ro
       - prometheus-data:/prometheus
     ports:
       - "127.0.0.1:${PORT_PROMETHEUS:?run make env}:${CPORT_PROMETHEUS:?run make env}"
@@ -857,6 +878,7 @@ services:
       GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro # the four dashboards (D12), read by provisioning/dashboards
     ports:
       - "127.0.0.1:${PORT_GRAFANA:?run make env}:${CPORT_GRAFANA:?run make env}"
     depends_on:
@@ -868,6 +890,34 @@ services:
       timeout: 5s
       retries: 20
       start_period: 10s
+
+  # Dagster runs, asset checks and Iceberg table stats (orchestration/exporter.py, stdlib only). Dagster (etl) and Trino
+  # with login (governance) are optional: a source that is down reports lakehouse_exporter_up 0.
+  dagster-exporter:
+    image: python:3.13-alpine@sha256:45931069a444ca8586114b55e61868fea391bef37b12e01c456863a313b55e84
+    profiles: [obs]
+    mem_limit: 128m
+    init: true
+    command: ["python", "-u", "-m", "orchestration.exporter"]
+    working_dir: /app
+    environment:
+      DAGSTER_EXPORTER_PORT: ${CPORT_DAGSTER_EXPORTER:?run make env}
+      DAGSTER_URL: http://dagster-webserver:${CPORT_DAGSTER:?run make env}
+      POLARIS_CATALOG: ${POLARIS_CATALOG:?add to .env, see .env.example}
+      TRINO_HOST: ${TRINO_HOST:?add to .env, see .env.example}
+      TRINO_TLS_PORT: ${CPORT_TRINO_HTTPS:?run make env}
+      TRINO_CA: /etc/trino-tls/trino.pem
+      KEYCLOAK_TOKEN_URL: http://keycloak:${CPORT_KEYCLOAK:?run make env}/realms/${KEYCLOAK_REALM:?add to .env, see .env.example}/protocol/openid-connect/token
+      KEYCLOAK_SVC_DAGSTER_SECRET: ${KEYCLOAK_SVC_DAGSTER_SECRET:?run make env} # reads the $snapshots and $files tables
+    volumes:
+      - ../../orchestration:/app/orchestration:ro
+      - ./trino/tls/trino.pem:/etc/trino-tls/trino.pem:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:${CPORT_DAGSTER_EXPORTER}/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
 
   # cAdvisor holds the Docker socket (read-only) and runs privileged, so it is effectively root on the VM (ADR-0007 s6):
   # no published port, and the only service in this file that mounts the socket. Flags are research 0005 s4.

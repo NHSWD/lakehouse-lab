@@ -1,0 +1,21 @@
+slice_name: Funnel by country
+viz_type: table
+params:
+  viz_type: table
+  query_mode: aggregate
+  groupby:
+  - customer_country
+  metrics:
+  - sessions
+  - conversion_orders
+  - conversion
+  all_columns: []
+  row_limit: 20
+  timeseries_limit_metric: sessions
+  order_desc: true
+  adhoc_filters: []
+  time_range: No filter
+cache_timeout: null
+uuid: 86715122-8748-52dd-9aba-7e1d1853345c
+dataset_uuid: c0af4867-9106-56f8-937e-26ebadeb8685
+version: 1.0.0

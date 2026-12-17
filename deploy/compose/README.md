@@ -136,9 +136,23 @@ refuses to start without `none` or `oauth2` (`make up` sets it; export it yourse
 ## `bi` and `obs` (ADR-0007, issue #179)
 `make up PROFILES=bi,obs` (core is implied; the full M4 set is `etl,governance,bi,obs`, 23 GiB of budget under the 24 GiB cap).
 `make up` creates the `superset` database and the `exporter` role in the core Postgres (`scripts/bi_obs_db.sh`, idempotent).
-`make smoke-bi` and `make smoke-obs` check them. Login through Keycloak, the Trino scrape, the `cube_sql` database, dashboards and
-the Dagster exporter come with G4, AI1 and D12; until then Superset has only the local `admin` (password `SUPERSET_ADMIN_PASSWORD`)
-and Grafana only `admin` (`GRAFANA_ADMIN_PASSWORD`).
+`make smoke-bi` and `make smoke-obs` check them. With `governance` in the profiles, users log in through Keycloak; the local
+`admin` accounts are `SUPERSET_ADMIN_PASSWORD` and `GRAFANA_ADMIN_PASSWORD`.
+
+Dashboards are code. Edits made in the UIs are lost (Superset) or refused (Grafana).
+
+- Superset: `superset/assets/` (an unpacked assets export: database `cube_sql`, datasets, charts, the `sales` and `funnel`
+  dashboards), imported by `superset-init` through `superset/import_assets.py`. The import overwrites by UUID. Queries run on
+  the Cube SQL API as the logged-in persona, so Trino scopes the data. `auditor` gets no dashboard.
+- Grafana: `grafana/dashboards/*.json` (containers against the RAM budgets, query engines, pipeline health, storage and
+  catalog). The budgets and service lists are written into `containers.json`; a unit test compares them with
+  `deploy/budgets.toml` and the compose file.
+- `dagster-exporter` (`orchestration/exporter.py`) serves Dagster runs and asset checks (every minute) and Iceberg
+  freshness, snapshot and file counts (every 5 minutes, through Trino as `svc-dagster`). `lakehouse_exporter_up{source}` is 0
+  when the source is down.
+- Prometheus scrapes Trino over HTTPS as `svc-prom` (`prometheus/trino.yml.tmpl`, added only when `governance` is selected)
+  and keeps only the series the dashboard uses.
+- OpenMetadata shows the Superset dashboards after `make metadata-ingest`; its `--verify` checks the lineage to gold.
 
 | Service | Image | `mem_limit` | Host port (127.0.0.1) | Health check |
 |---|---|---|---|---|
@@ -149,8 +163,10 @@ and Grafana only `admin` (`GRAFANA_ADMIN_PASSWORD`).
 | grafana | grafana/grafana 13.4.0 | 512 MiB | 3030 | `/api/health` |
 | cadvisor | ghcr.io/google/cadvisor v0.61.1 | 256 MiB | none | `/healthz` |
 | postgres-exporter | prometheuscommunity/postgres-exporter v0.21.1 | 64 MiB | none | `/metrics` |
+| dagster-exporter | python:3.13-alpine | 128 MiB | none | `/health` |
 
-`bi` limits sum to 2.3 GiB of 3, `obs` to 1.32 GiB of 1.5 (the 128 MiB Dagster exporter of D12 completes the 1.47). cAdvisor is
+`bi` limits sum to 2.3 GiB of 3, `obs` to 1.47 GiB of 1.5. cAdvisor is
 privileged and mounts the Docker socket read-only, so it is effectively root on the VM: it publishes no port and nothing else
 mounts the socket. The Cube models mount from `semantic/` (AI1). Measured after both smokes: cube 137, superset 200, grafana
-352, prometheus 59, cadvisor 24, postgres-exporter 12 MiB.
+352, prometheus 59, cadvisor 24, postgres-exporter 12 MiB. After opening all four dashboards (D12): grafana 438 of 512,
+dagster-exporter 17 MiB.

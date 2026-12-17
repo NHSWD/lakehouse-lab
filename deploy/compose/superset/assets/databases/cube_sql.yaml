@@ -1,0 +1,13 @@
+database_name: cube_sql
+sqlalchemy_uri: postgresql+psycopg2://data_engineer:XXXXXXXXXX@cube:${CPORT_CUBE_SQL}/cube
+cache_timeout: null
+expose_in_sqllab: true
+allow_run_async: false
+allow_ctas: false
+allow_cvas: false
+allow_dml: false
+allow_file_upload: false
+impersonate_user: true
+extra: {}
+uuid: 0ee06b40-e51b-51ff-a74a-dbed767c8b5f
+version: 1.0.0

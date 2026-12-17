@@ -1,0 +1,12 @@
+slice_name: Sessions
+viz_type: big_number_total
+params:
+  viz_type: big_number_total
+  metric: sessions
+  y_axis_format: ',d'
+  adhoc_filters: []
+  time_range: No filter
+cache_timeout: null
+uuid: 0e8be766-b591-505b-a741-5e8b8d68a2c7
+dataset_uuid: c0af4867-9106-56f8-937e-26ebadeb8685
+version: 1.0.0

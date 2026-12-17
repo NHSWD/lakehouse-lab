@@ -21,6 +21,7 @@ The service accounts (`service-account-svc-*`, Keycloak client credentials) get 
   svc-cube              no grants of its own; may only run queries as a BI persona (impersonation, ADR-0007 s2). The
                         audit row of such a query has principal `service-account-svc-cube`, user the persona and
                         agent_account svc-cube
+  svc-prom              no data; may only read Trino's system information, which `/metrics` needs (ADR-0007 s4)
 `business_user` is denied a direct Trino query by the OAuth2 user mapping of Trino (config.oauth2.properties), which
 refuses that principal at login; svc-cube acting as it is a different principal and passes (checked on Trino 484).
 Any other user matches no rule: denied. (Without `governance`, Trino runs with allow-all and no authentication.)
@@ -46,8 +47,8 @@ ENGINEER, ANALYST, REGIONAL, SCIENTIST, AUDITOR, BUSINESS, AGENT = (
     "ai-agent",
 )
 SVC = "service-account-"
-SVC_DBT, SVC_DAGSTER, SVC_E2E, SVC_NOTEBOOKS, SVC_AUDIT, SVC_CUBE = (
-    SVC + n for n in ("svc-dbt", "svc-dagster", "svc-e2e", "svc-notebooks", "svc-audit-writer", "svc-cube")
+SVC_DBT, SVC_DAGSTER, SVC_E2E, SVC_NOTEBOOKS, SVC_AUDIT, SVC_CUBE, SVC_PROM = (
+    SVC + n for n in ("svc-dbt", "svc-dagster", "svc-e2e", "svc-notebooks", "svc-audit-writer", "svc-cube", "svc-prom")
 )
 AUDIT_SCHEMA = "audit"
 WRITERS = (SVC_DBT, SVC_DAGSTER, SVC_E2E)
@@ -159,6 +160,7 @@ def build() -> dict:
             {"user": _users(ENGINEER, writers), "owner": True},
         ],
         "tables": tables,
+        "system_information": [{"user": SVC_PROM, "allow": ["read"]}],
         "impersonation": [
             {"original_user": AGENT, "new_user": ANALYST},
             {"original_user": SVC_CUBE, "new_user": _users(*BI_PERSONAS)},

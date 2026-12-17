@@ -1,0 +1,33 @@
+table_name: funnel
+main_dttm_col: null
+schema: null
+sql: null
+columns:
+- column_name: date_key
+  type: BIGINT
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: customer_country
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+metrics:
+- metric_name: sessions
+  verbose_name: Sessions
+  expression: MEASURE(sessions)
+  d3format: ',d'
+- metric_name: conversion_orders
+  verbose_name: Converted orders
+  expression: MEASURE(conversion_orders)
+  d3format: ',d'
+- metric_name: conversion
+  verbose_name: Conversion
+  expression: MEASURE(conversion)
+  d3format: .2%
+uuid: c0af4867-9106-56f8-937e-26ebadeb8685
+database_uuid: 0ee06b40-e51b-51ff-a74a-dbed767c8b5f
+version: 1.0.0

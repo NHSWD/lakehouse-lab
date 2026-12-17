@@ -1,0 +1,12 @@
+slice_name: Orders
+viz_type: big_number_total
+params:
+  viz_type: big_number_total
+  metric: orders
+  y_axis_format: ',d'
+  adhoc_filters: []
+  time_range: No filter
+cache_timeout: null
+uuid: 8dfb4701-be25-5e09-9d34-59e7d073bba2
+dataset_uuid: a03919f3-5522-5555-9cda-80b159ccfb7d
+version: 1.0.0

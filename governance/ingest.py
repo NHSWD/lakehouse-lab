@@ -189,7 +189,7 @@ def superset_source(env) -> dict:
     """Dashboards, charts and datasets of Superset through its API as the local `svc-om` user (provider db works
     under OAuth). `lineageInformation.dbServicePrefixes` makes OpenMetadata link a dataset to the Trino table of the
     same name: Cube names its cubes after the gold tables (ADR-0007 s1), so the edge lands on gold. The config is
-    validated against the OpenMetadata models; it is unverified against a live Superset with dashboards (D12)."""
+    validated against the OpenMetadata models and was verified against the live dashboards (D12, `--verify`)."""
     return {
         "type": "superset",
         "serviceName": SUPERSET_SERVICE,

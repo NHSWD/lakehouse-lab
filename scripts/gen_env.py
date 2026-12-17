@@ -69,6 +69,7 @@ LATE_SECRETS = (
     "KEYCLOAK_CLIENT_SUPERSET_SECRET",
     "KEYCLOAK_CLIENT_GRAFANA_SECRET",
     "KEYCLOAK_SVC_CUBE_SECRET",
+    "KEYCLOAK_SVC_PROM_SECRET",  # Prometheus's Trino client (/metrics)
     "SUPERSET_OM_PASSWORD",
 )
 TLS_DIR = ROOT / "deploy" / "compose" / "trino" / "tls"
