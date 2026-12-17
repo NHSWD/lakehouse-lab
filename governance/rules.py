@@ -11,12 +11,18 @@ Persona -> access (the same query returns a different result for each):
   regional_analyst  silver and gold, PII masked, customer rows limited to one region
   data_scientist    gold only, PII hashed (sha256, so it still joins)
   auditor           the `audit` schema only (read; written by the audit writer, issue #149)
+  business_user     gold only, PII masked like `analyst`; reaches Trino only through Cube (see below), never directly
   ai-agent          no grants; may only run queries as `analyst` (impersonation, M5 groundwork)
 The service accounts (`service-account-svc-*`, Keycloak client credentials) get only what their job needs:
   svc-dbt, svc-dagster  build bronze, silver and gold (dbt, Dagster smoke)
   svc-e2e               full access for the demo, verify and smoke scripts
   svc-notebooks         read gold (the star-schema notebook)
   svc-audit-writer      writes the `audit` schema only; no other user, the engineer included, may touch it
+  svc-cube              no grants of its own; may only run queries as a BI persona (impersonation, ADR-0007 s2). The
+                        audit row of such a query has principal `service-account-svc-cube`, user the persona and
+                        agent_account svc-cube
+`business_user` is denied a direct Trino query by the OAuth2 user mapping of Trino (config.oauth2.properties), which
+refuses that principal at login; svc-cube acting as it is a different principal and passes (checked on Trino 484).
 Any other user matches no rule: denied. (Without `governance`, Trino runs with allow-all and no authentication.)
 """
 
@@ -30,21 +36,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RULES_PATH = ROOT / "deploy" / "compose" / "trino" / "rules.json"
 
-ENGINEER, ANALYST, REGIONAL, SCIENTIST, AUDITOR, AGENT = (
+ENGINEER, ANALYST, REGIONAL, SCIENTIST, AUDITOR, BUSINESS, AGENT = (
     "data_engineer",
     "analyst",
     "regional_analyst",
     "data_scientist",
     "auditor",
+    "business_user",
     "ai-agent",
 )
 SVC = "service-account-"
-SVC_DBT, SVC_DAGSTER, SVC_E2E, SVC_NOTEBOOKS, SVC_AUDIT = (
-    SVC + n for n in ("svc-dbt", "svc-dagster", "svc-e2e", "svc-notebooks", "svc-audit-writer")
+SVC_DBT, SVC_DAGSTER, SVC_E2E, SVC_NOTEBOOKS, SVC_AUDIT, SVC_CUBE = (
+    SVC + n for n in ("svc-dbt", "svc-dagster", "svc-e2e", "svc-notebooks", "svc-audit-writer", "svc-cube")
 )
 AUDIT_SCHEMA = "audit"
 WRITERS = (SVC_DBT, SVC_DAGSTER, SVC_E2E)
-PERSONAS = (ENGINEER, ANALYST, REGIONAL, SCIENTIST, AUDITOR)
+PERSONAS = (ENGINEER, ANALYST, REGIONAL, SCIENTIST, AUDITOR, BUSINESS)
+# The personas Cube may run a query as (`CUBE_SQL_PERSONAS` in .env.example, kept equal by a test). Not the auditor.
+BI_PERSONAS = (ENGINEER, ANALYST, REGIONAL, BUSINESS, SCIENTIST)
 # schema.table -> where the dbt PII list lives (`meta: {pii: true}` on the columns, see transform/)
 PII_SOURCES = {
     "silver.customers": ROOT / "transform" / "models" / "silver" / "schema.yml",
@@ -127,19 +136,20 @@ def build() -> dict:
         tables.append(table(ANALYST, schema, name, columns=masked))
         if schema == "gold":
             tables.append(table(SCIENTIST, schema, name, columns={c: hashed(c) for c in cols}))
+            tables.append(table(BUSINESS, schema, name, columns=masked))
     # A dim_customer row filter does not limit the facts (ADR-0007 s3): filter them by their own column.
     for fact in FACT_TABLES:
         tables.append(table(REGIONAL, "gold", fact, filter_=FACT_REGION_FILTER))
     tables += [
         table(_users(ANALYST, REGIONAL), "silver|gold"),
-        table(SCIENTIST + "|" + SVC_NOTEBOOKS, "gold"),
+        table(_users(SCIENTIST, BUSINESS, SVC_NOTEBOOKS), "gold"),
         # every persona may read the catalog metadata of what it can see (SHOW TABLES, DESCRIBE)
         table(users_all + "|" + SVC_NOTEBOOKS, "information_schema"),
     ]
     return {
         "catalogs": [
             {"user": ENGINEER, "allow": "all"},
-            {"user": _users(ANALYST, REGIONAL, SCIENTIST, AUDITOR, SVC_NOTEBOOKS), "allow": "read-only"},
+            {"user": _users(ANALYST, REGIONAL, SCIENTIST, AUDITOR, BUSINESS, SVC_NOTEBOOKS), "allow": "read-only"},
             {"user": _users(writers, SVC_AUDIT), "allow": "all"},
         ],
         "schemas": [
@@ -149,7 +159,10 @@ def build() -> dict:
             {"user": _users(ENGINEER, writers), "owner": True},
         ],
         "tables": tables,
-        "impersonation": [{"original_user": AGENT, "new_user": ANALYST}],
+        "impersonation": [
+            {"original_user": AGENT, "new_user": ANALYST},
+            {"original_user": SVC_CUBE, "new_user": _users(*BI_PERSONAS)},
+        ],
     }
 
 

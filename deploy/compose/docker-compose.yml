@@ -466,6 +466,12 @@ services:
       KEYCLOAK_SVC_E2E_SECRET: ${KEYCLOAK_SVC_E2E_SECRET:?run make env}
       KEYCLOAK_SVC_NOTEBOOKS_SECRET: ${KEYCLOAK_SVC_NOTEBOOKS_SECRET:?run make env}
       KEYCLOAK_SVC_AUDIT_WRITER_SECRET: ${KEYCLOAK_SVC_AUDIT_WRITER_SECRET:?run make env}
+      KEYCLOAK_PERSONA_PASSWORD_BUSINESS_USER: ${KEYCLOAK_PERSONA_PASSWORD_BUSINESS_USER:?run make env}
+      KEYCLOAK_CLIENT_SUPERSET_SECRET: ${KEYCLOAK_CLIENT_SUPERSET_SECRET:?run make env}
+      KEYCLOAK_CLIENT_GRAFANA_SECRET: ${KEYCLOAK_CLIENT_GRAFANA_SECRET:?run make env}
+      KEYCLOAK_SVC_CUBE_SECRET: ${KEYCLOAK_SVC_CUBE_SECRET:?run make env}
+      PORT_SUPERSET: ${PORT_SUPERSET:?run make env}
+      PORT_GRAFANA: ${PORT_GRAFANA:?run make env}
       PORT_TRINO_HTTPS: ${PORT_TRINO_HTTPS:?run make env}
       PORT_OAUTH2_PROXY_DAGSTER: ${PORT_OAUTH2_PROXY_DAGSTER:?run make env}
       PORT_OAUTH2_PROXY_JUPYTER: ${PORT_OAUTH2_PROXY_JUPYTER:?run make env}
@@ -676,6 +682,8 @@ services:
       KEYCLOAK_SVC_E2E_SECRET: ${KEYCLOAK_SVC_E2E_SECRET:?run make env}
       OPENMETADATA_ADMIN_EMAIL: ${OPENMETADATA_ADMIN_EMAIL:?add to .env, see .env.example}
       OPENMETADATA_ADMIN_PASSWORD: ${OPENMETADATA_ADMIN_PASSWORD:?run make env}
+      SUPERSET_URL: http://superset:${CPORT_SUPERSET:?run make env} # only used when the bi profile is up
+      SUPERSET_OM_PASSWORD: ${SUPERSET_OM_PASSWORD:?run make env}
     volumes:
       - ../../governance:/app/governance:ro
       - ../../build/metadata:/data:ro
@@ -707,6 +715,9 @@ services:
       CUBEJS_DB_SSL_CA: /etc/trino-tls/trino.pem
       CUBEJS_DB_PRESTO_CATALOG: ${POLARIS_CATALOG:?add to .env, see .env.example}
       CUBEJS_DB_NAME: gold
+      # driverFactory (cube.js): a client-credentials token of svc-cube, refreshed before it expires, and user = the persona
+      KEYCLOAK_TOKEN_URL: http://keycloak:${CPORT_KEYCLOAK:?run make env}/realms/${KEYCLOAK_REALM:?add to .env, see .env.example}/protocol/openid-connect/token
+      KEYCLOAK_SVC_CUBE_SECRET: ${KEYCLOAK_SVC_CUBE_SECRET:?run make env}
     volumes:
       - ./cube/cube.js:/cube/conf/cube.js:ro
       - ../../semantic:/cube/conf/model:ro # models, metrics and tests (AI1)
@@ -740,6 +751,14 @@ services:
       SUPERSET_DB_HOST: postgres
       SUPERSET_DB_PORT: ${CPORT_POSTGRES:?run make env}
       SUPERSET_DB_NAME: superset
+      SUPERSET_OM_PASSWORD: ${SUPERSET_OM_PASSWORD:?run make env} # local user OpenMetadata ingests dashboards with (provider db)
+      # Keycloak login (FAB AUTH_OAUTH) when `make up` starts governance; otherwise the local admin only. The browser goes to
+      # the public address, the server-side calls to the keycloak service (the same split as Trino, ADR-0006 s1).
+      BI_SSO: ${BI_SSO:-false}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:?add to .env, see .env.example}
+      KEYCLOAK_PUBLIC_URL: http://localhost:${PORT_KEYCLOAK:?run make env}
+      KEYCLOAK_INTERNAL_URL: http://keycloak:${CPORT_KEYCLOAK:?run make env}
+      KEYCLOAK_CLIENT_SUPERSET_SECRET: ${KEYCLOAK_CLIENT_SUPERSET_SECRET:?run make env}
     command:
       - sh
       - -c
@@ -747,7 +766,9 @@ services:
         superset db upgrade &&
         (superset fab create-admin --username admin --firstname Admin --lastname Admin --email admin@superset.local
         --password "$$SUPERSET_ADMIN_PASSWORD" || superset fab reset-password --username admin --password "$$SUPERSET_ADMIN_PASSWORD") &&
-        superset init
+        superset init &&
+        (superset fab create-user --role Alpha --username svc-om --firstname Open --lastname Metadata --email svc-om@superset.local
+        --password "$$SUPERSET_OM_PASSWORD" || superset fab reset-password --username svc-om --password "$$SUPERSET_OM_PASSWORD")
     depends_on:
       postgres:
         condition: service_healthy
@@ -818,6 +839,22 @@ services:
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      # Keycloak login when `make up` starts governance (BI_SSO); the `roles` claim picks the Grafana role. A user without a
+      # mapped role is refused (strict), as in Superset. Browser URLs use the public address, token and userinfo the service.
+      GF_SERVER_ROOT_URL: http://localhost:${PORT_GRAFANA}
+      GF_AUTH_GENERIC_OAUTH_ENABLED: ${BI_SSO:-false}
+      GF_AUTH_GENERIC_OAUTH_NAME: Keycloak
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: grafana
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: ${KEYCLOAK_CLIENT_GRAFANA_SECRET:?run make env}
+      GF_AUTH_GENERIC_OAUTH_SCOPES: openid profile email
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: http://localhost:${PORT_KEYCLOAK:?run make env}/realms/${KEYCLOAK_REALM:?add to .env, see .env.example}/protocol/openid-connect/auth
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: http://keycloak:${CPORT_KEYCLOAK:?run make env}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/token
+      GF_AUTH_GENERIC_OAUTH_API_URL: http://keycloak:${CPORT_KEYCLOAK}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/userinfo
+      GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH: preferred_username
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "contains(roles[*], 'grafana-admin') && 'GrafanaAdmin' || contains(roles[*], 'grafana-viewer') && 'Viewer'"
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT: "true"
+      GF_AUTH_GENERIC_OAUTH_ALLOW_ASSIGN_GRAFANA_ADMIN: "true"
+      GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
     ports:

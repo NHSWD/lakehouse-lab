@@ -94,13 +94,120 @@ def test_hashed_columns_are_type_stable_and_joinable():
     assert all(c["mask"].startswith("CAST(") and c["mask"].endswith("AS varchar)") for c in sci["columns"])
 
 
-def test_impersonation_is_the_agent_as_analyst_only():
-    assert RULES["impersonation"] == [{"original_user": "ai-agent", "new_user": "analyst"}]
+def test_impersonation_is_the_agent_as_analyst_and_cube_as_a_bi_persona_only():
+    agent, cube = RULES["impersonation"]
+    assert agent == {"original_user": "ai-agent", "new_user": "analyst"}
+    assert cube["original_user"] == "service-account-svc-cube"
+    assert set(cube["new_user"].split("|")) == set(rules.BI_PERSONAS)
+    assert rules.AUDITOR not in rules.BI_PERSONAS  # the auditor reads the audit log, never through Cube
+    assert len(RULES["impersonation"]) == 2
 
 
-def test_realm_has_the_five_personas_and_the_agent():
+def test_cube_personas_in_env_example_are_the_bi_personas():
+    example = (ROOT / ".env.example").read_text()
+    listed = re.search(r"^CUBE_SQL_PERSONAS=(.+)$", example, re.M).group(1).split(",")
+    assert set(listed) == set(rules.BI_PERSONAS)
+
+
+def test_svc_cube_has_no_grants_of_its_own():
+    svc = "service-account-svc-cube"
+    for schema, table in (("gold", "fct_order_items"), ("silver", "customers"), ("bronze", "x"), ("audit", "events")):
+        rule = first_match(svc, schema, table)
+        assert rule is None or rule["privileges"] == [], (schema, table)
+    assert not any(re.fullmatch(c["user"], svc) for c in RULES["catalogs"])
+    assert not any(re.fullmatch(s["user"], svc) for s in RULES["schemas"] if s.get("owner"))
+
+
+def test_business_user_reads_gold_with_masked_pii_and_nothing_else():
+    dim = first_match("business_user", "gold", "dim_customer")
+    assert dim["privileges"] == ["SELECT"] and {c["name"] for c in dim["columns"]} == {
+        "name",
+        "email",
+        "phone",
+        "address",
+    }
+    assert dim["columns"] == first_match("analyst", "gold", "dim_customer")["columns"]  # masked like the analyst
+    assert first_match("business_user", "gold", "fct_order_items")["privileges"] == ["SELECT"]
+    for schema, table in (
+        ("silver", "customers"),
+        ("bronze", "x"),
+        ("audit", "events"),
+        ("gold", "dim_customer$files"),
+    ):
+        rule = first_match("business_user", schema, table)
+        assert rule is None or rule["privileges"] == [], (schema, table)
+    assert not any(re.fullmatch(s["user"], "business_user") for s in RULES["schemas"] if s.get("owner"))
+    assert not RULES["impersonation"] or all(r["original_user"] != "business_user" for r in RULES["impersonation"])
+
+
+def test_business_user_cannot_reach_trino_directly_only_through_cube():
+    """ADR-0007 s4, decided in G4: Trino's user mapping refuses the principal; svc-cube acting as it is another."""
+    config = (ROOT / "deploy" / "compose" / "trino" / "config.oauth2.properties").read_text()
+    pattern = re.search(r"^http-server\.authentication\.oauth2\.user-mapping\.pattern=(.+)$", config, re.M).group(1)
+    assert re.fullmatch(pattern, "business_user") is None
+    for allowed in ("analyst", "data_engineer", "service-account-svc-cube", "business_user2", "ai-agent"):
+        assert re.fullmatch(pattern, allowed), allowed
+    assert pattern == f"(?!{rules.BUSINESS}$)(.*)"
+    # the Keycloak side does not stand in for it: every Trino-facing client keeps the hard-coded audience
+    clients = {c["clientId"]: c for c in REALM["clients"]}
+    for cid in ("superset", "grafana"):  # their tokens carry roles only; no Trino audience, no direct grant
+        assert all("audience" not in m["protocolMapper"] for m in clients[cid]["protocolMappers"])
+        assert not clients[cid].get("directAccessGrantsEnabled")
+
+
+def test_bi_clients_and_app_roles():
+    clients = {c["clientId"]: c for c in REALM["clients"]}
+    assert "svc-superset" not in clients  # ADR-0007 s2: path (a) needs no Superset service account
+    for cid, secret, claim in (
+        ("superset", "KEYCLOAK_CLIENT_SUPERSET_SECRET", "groups"),
+        ("grafana", "KEYCLOAK_CLIENT_GRAFANA_SECRET", "roles"),
+    ):
+        c = clients[cid]
+        assert c["secret"] == "${" + secret + "}" and c["standardFlowEnabled"]
+        assert not c.get("serviceAccountsEnabled")
+        (m,) = c["protocolMappers"]
+        assert m["protocolMapper"] == "oidc-usermodel-realm-role-mapper" and m["config"]["claim.name"] == claim
+        assert m["config"]["userinfo.token.claim"] == "true" and m["config"]["multivalued"] == "true"
+    cube = clients["svc-cube"]
+    assert (
+        cube["serviceAccountsEnabled"]
+        and not cube["standardFlowEnabled"]
+        and cube["secret"] == "${KEYCLOAK_SVC_CUBE_SECRET}"
+    )
+    (aud,) = cube["protocolMappers"]
+    assert aud["config"]["included.client.audience"] == "trino"
     users = {u["username"]: u for u in REALM["users"]}
-    svc = {f"service-account-svc-{n}" for n in ("dbt", "dagster", "e2e", "notebooks", "audit-writer")}
+    roles = {u: set(users[u].get("realmRoles", [])) for u in rules.PERSONAS}
+    assert roles["business_user"] == {"superset-gamma"}  # no Grafana, no Trino
+    assert roles["auditor"] == {"grafana-viewer"}  # denied Superset (no mapped role)
+    assert roles["data_engineer"] == {"superset-admin", "grafana-admin"}
+    assert all("superset-alpha" in roles[p] for p in ("analyst", "regional_analyst", "data_scientist"))
+    assert {r["name"] for r in REALM["roles"]["realm"]} == set().union(*roles.values())
+
+
+def test_superset_and_grafana_role_mappings_cover_the_realm_roles():
+    realm_roles = {r["name"] for r in REALM["roles"]["realm"]}
+    superset = (ROOT / "deploy" / "compose" / "superset" / "superset_config.py").read_text()
+    mapped = set(re.findall(r'"(superset-[a-z]+)": \[', superset))
+    assert mapped == {r for r in realm_roles if r.startswith("superset-")}
+    grafana = COMPOSE.split("\n  grafana:\n", 1)[1].split("\n  cadvisor", 1)[0]
+    path = re.search(r"ROLE_ATTRIBUTE_PATH: \"(.+)\"", grafana).group(1)
+    assert set(re.findall(r"'(grafana-[a-z]+)'", path)) == {r for r in realm_roles if r.startswith("grafana-")}
+    assert 'ROLE_ATTRIBUTE_STRICT: "true"' in grafana  # no mapped role, no login
+    assert "BI_SSO=true" in (ROOT / "Makefile").read_text()
+
+
+def test_cube_connects_to_trino_as_svc_cube_with_the_persona_as_user():
+    js = (ROOT / "deploy" / "compose" / "cube" / "cube.js").read_text()
+    assert 'client_id: "svc-cube"' in js and "user," in js and "custom_auth" in js and 'engine: "trino"' in js
+    cube = COMPOSE.split("\n  cube:\n", 1)[1].split("\n  superset-init:", 1)[0]
+    for name in ("KEYCLOAK_TOKEN_URL", "KEYCLOAK_SVC_CUBE_SECRET"):
+        assert f"      {name}: " in cube
+
+
+def test_realm_has_the_six_personas_and_the_agent():
+    users = {u["username"]: u for u in REALM["users"]}
+    svc = {f"service-account-svc-{n}" for n in ("dbt", "dagster", "e2e", "notebooks", "audit-writer", "cube")}
     assert set(users) == {*rules.PERSONAS, rules.AGENT, *svc}
     for persona in rules.PERSONAS:
         # never a literal secret, and one password per persona (no shared secret on the public lakehouse-cli client)
@@ -116,7 +223,7 @@ def test_realm_has_the_five_personas_and_the_agent():
 
 def test_every_trino_client_gets_the_trino_audience_and_no_account_audience_is_accepted():
     clients = {c["clientId"]: c for c in REALM["clients"]}
-    for cid in ("trino", "lakehouse-cli", "ai-agent", "svc-dbt", "svc-dagster", "svc-e2e", "svc-notebooks"):
+    for cid in ("trino", "lakehouse-cli", "ai-agent", "svc-dbt", "svc-dagster", "svc-e2e", "svc-notebooks", "svc-cube"):
         (mapper,) = clients[cid]["protocolMappers"]
         assert mapper["protocolMapper"] == "oidc-audience-mapper"
         assert mapper["config"]["included.client.audience"] == "trino"
