@@ -2,6 +2,8 @@
 # e2e-slice: history + 2 simulated days (batch, REST and stream into bronze, dbt star schema, maintenance, notebooks).
 # e2e-slice-m3: the same pipeline on core+etl+governance, then the persona, SSO, audit, lineage and gate checks. A separate
 # job, so it starts on a clean runner (the demos need empty bronze and topic).
+# e2e-slice-m4: the M4 demo without `obs` (core+etl+governance+bi, the subset meant for a 16 GB runner): pipeline, a
+# Superset login per persona, metric parity, REST tokens, audit and dashboard lineage. Grafana is checked locally only.
 # Not a required check. The pull_request trigger runs it only when the workflow or the e2e code itself changes.
 name: e2e-slice
 
@@ -65,6 +67,33 @@ jobs:
       - name: Report
         if: always()
         run: if [ -f build/m3-demo-report.md ]; then cat build/m3-demo-report.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f deploy/compose/docker-compose.yml --profile '*' logs --no-color --tail 200
+      - name: Tear down
+        if: always()
+        run: make down
+
+  e2e-slice-m4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LAKEHOUSE_ENV_FILE: ${{ github.workspace }}/.env
+      COMPOSE_ENV_FILES: ${{ github.workspace }}/.env
+      TRINO_AUTH: oauth2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Chromium system libraries
+        run: uv run --group e2e playwright install --with-deps chromium
+      - name: M4 demo at scale 1k (etl, governance, bi; pipeline, Superset personas, parity, audit, lineage)
+        run: make demo-m4 ORDERS=1000 PROFILES=etl,governance,bi
+      - name: Report
+        if: always()
+        run: if [ -f build/m4-demo-report.md ]; then cat build/m4-demo-report.md >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Logs on failure
         if: failure()
         run: docker compose -f deploy/compose/docker-compose.yml --profile '*' logs --no-color --tail 200

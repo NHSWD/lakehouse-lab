@@ -198,3 +198,12 @@ def test_demo_m3_starts_etl_and_governance_then_runs_the_demo():
     assert r.stdout.index("PROFILES=etl,governance") < r.stdout.index("tests.e2e.demo_m3")
     assert '--orders "$ORDERS"' in r.stdout
     assert "demo-m3" in make("help").stdout
+
+
+def test_demo_m4_starts_the_four_profiles_then_runs_the_demo():
+    r = make("-n", "demo-m4", "ORDERS=1000")
+    assert r.returncode == 0
+    assert "etl,governance,bi,obs" in r.stdout and "tests.e2e.demo_m4" in r.stdout
+    assert r.stdout.index("etl,governance,bi,obs") < r.stdout.index("tests.e2e.demo_m4")
+    assert "--group e2e" in r.stdout and '--orders "$ORDERS"' in r.stdout
+    assert "demo-m4" in make("help").stdout
