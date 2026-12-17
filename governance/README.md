@@ -52,3 +52,24 @@ Result: landing -> bronze -> silver -> gold in the OpenMetadata UI (port 8585). 
 The ingestion signs in as the OpenMetadata admin with the generated `OPENMETADATA_ADMIN_PASSWORD`. OpenMetadata has no setting
 for the initial password, so on a fresh server the first run rotates the product's initial one (`INITIAL_ADMIN_PASSWORD`, used
 only for that) to the generated one. The UI is on loopback only; its own basic auth is the documented M3 gap.
+
+## BI identities (issue #180, ADR-0007 s2, s4, s5, s6)
+- **Realm** (`deploy/compose/keycloak/realm.json`): clients `superset` and `grafana` (login, standard flow, secrets generated), `svc-cube`
+  (client credentials, 15 min tokens, `aud=trino`), persona `business_user`, and realm app roles `superset-admin|alpha|gamma`,
+  `grafana-admin|viewer`. A "User Realm Role" mapper puts them in the `groups` claim (Superset) and the `roles` claim (Grafana).
+  `svc-superset` is not created (ADR-0007 s2: Superset reaches Trino only through Cube).
+- **Role mapping:** data_engineer -> Superset Admin, Grafana admin; analyst, regional_analyst, data_scientist -> Superset Alpha, Grafana Viewer;
+  business_user -> Superset Gamma only; auditor -> Grafana Viewer, no Superset account. Superset (`superset_config.py`, `AUTH_ROLES_MAPPING`) and
+  Grafana (`GF_AUTH_GENERIC_OAUTH_*`, strict role path) refuse a user with no mapped role. SSO is on when `make up` starts `governance`
+  (`BI_SSO=true`); without it only the local Superset admin and the Grafana admin log in.
+- **Cube -> Trino:** `deploy/compose/cube/cube.js` `driverFactory` opens the connection as `svc-cube` (Bearer, refreshed a minute before
+  expiry) with the Trino user set to the persona. `rules.json` lets `service-account-svc-cube` impersonate only `BI_PERSONAS` (not the auditor,
+  not `ai-agent`) and gives it no grants. `business_user` has gold SELECT with PII masked like `analyst`.
+- **Direct Trino access (ADR-0007 s4, decided):** Trino ignores a missing `aud` claim, so a Keycloak client role cannot deny it (tried, then
+  dropped). Instead `http-server.authentication.oauth2.user-mapping.pattern=(?!business_user$)(.*)` refuses that *principal*; svc-cube acting as
+  business_user is another principal. Checked against Trino 484: direct login 401, via svc-cube allowed.
+- **Audit:** nothing new to store. The existing columns hold both identities: `principal` = `service-account-svc-cube`, `user_name` = the
+  persona, `agent_account` = `service-account-svc-cube`. `check_audit.py` and `check_personas.py` prove it when `KEYCLOAK_SVC_CUBE_SECRET` is set.
+- **Residual risk:** svc-cube can act as `data_engineer` (the SQL Lab persona of ADR-0007 s2), so its secret is as sensitive as an engineer login.
+- **OpenMetadata:** `make metadata-ingest` also ingests Superset (API, local `svc-om` user with role Alpha, `lineageInformation.dbServicePrefixes`
+  = the Trino service) when the `bi` profile is up; `--verify` then requires each dashboard to trace to a gold table (skipped until D12 adds dashboards).

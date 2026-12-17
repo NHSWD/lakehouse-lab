@@ -182,6 +182,40 @@ def main(argv: list[str] | None = None) -> int:
         "query succeeded",
     )
 
+    # BI identities (issue #180): business_user never reaches Trino directly; svc-cube may only act as a BI persona
+    if "KEYCLOAK_SVC_CUBE_SECRET" in env and "KEYCLOAK_PERSONA_PASSWORD_BUSINESS_USER" in env:
+        try:
+            tok("business_user")
+            direct = run("business_user", "SELECT 1")
+        except (urllib.error.HTTPError, QueryError):
+            direct = None
+        expect("business_user is refused a direct Trino login", direct is None, direct)
+        cube = token(
+            keycloak,
+            realm,
+            {
+                "grant_type": "client_credentials",
+                "client_id": "svc-cube",
+                "client_secret": env["KEYCLOAK_SVC_CUBE_SECRET"],
+            },
+        )
+        expect(
+            "svc-cube has no grants of its own", denied("svc-cube", GOLD_COUNT, bearer=cube) is not None, "succeeded"
+        )
+        rows = run("svc-cube", GOLD, user="business_user", bearer=cube)
+        expect(
+            "svc-cube as business_user sees masked PII on gold", bool(rows) and rows[0][1].startswith("****@"), rows[:1]
+        )
+        expect(
+            "business_user (via Cube) is denied silver",
+            denied("svc-cube", COUNT, "business_user", cube) is not None,
+            "ok",
+        )
+        expect(
+            "svc-cube cannot act as the auditor",
+            denied("svc-cube", "SELECT 1", "auditor", cube) is not None,
+            "query succeeded",
+        )
     # Polaris: the data_scientist principal reads gold and is refused silver, whatever Trino would allow
     polaris = f"http://localhost:{env['PORT_POLARIS_API']}"
     form = urllib.parse.urlencode(
