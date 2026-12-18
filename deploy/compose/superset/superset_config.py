@@ -1,9 +1,9 @@
 """Superset settings (ADR-0007 s5). Variable values come from the container environment (Compose fills it from .env).
 
 Keycloak login (FAB AUTH_OAUTH, issue #180) is on when `make up` starts the governance profile (BI_SSO=true); the realm
-roles arrive as the `groups` claim and AUTH_ROLES_MAPPING turns them into Superset roles. A persona with no mapped role
-gets no account (the auditor is refused). Without governance only the local admin (and `svc-om`, the OpenMetadata
-reader) can log in.
+roles arrive as the `groups` claim and AUTH_ROLES_MAPPING turns them into Superset roles. A persona with no mapped
+role still logs in, with the empty `Public` role, and every API call is refused (the auditor). Without governance
+only the local admin (and `svc-om`, the OpenMetadata reader) can log in.
 The `cube_sql` database (impersonation of the logged-in user) and the dashboards are imported by import_assets.py.
 """
 
@@ -44,7 +44,7 @@ if os.environ.get("BI_SSO") == "true":
             },
         }
     ]
-    # realm role (the `groups` claim) -> Superset role; no match, no account. Roles are re-read at every login.
+    # realm role (the `groups` claim) -> Superset role; no match: the empty `Public` role. Re-read at every login.
     AUTH_USER_REGISTRATION = True
     AUTH_ROLES_SYNC_AT_LOGIN = True
     AUTH_ROLES_MAPPING = {

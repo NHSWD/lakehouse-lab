@@ -8,7 +8,8 @@
 4. ingest the metadata: the Superset dashboards trace to gold in OpenMetadata
 5. report: peaks from `docker stats` against ADR-0002, written to stdout and build/m4-demo-report.md
 
-Without the `obs` profile (the CI subset) the Grafana and RAM checks are skipped. `--skip-pipeline` judges the data
+Without `obs` in --profiles (the CI subset) the Grafana and RAM checks are skipped; with it, a Grafana that is not
+running fails the demo. The audit check only counts rows written while Superset ran. `--skip-pipeline` judges the data
 already on the volumes: the pipeline checks need a clean state (docs/runbooks/m4.md).
 Exit 0 = every check passed, 1 = a check or a run failed.
 """
@@ -34,11 +35,18 @@ SUPERSET_TEST = ROOT / "tests" / "e2e" / "test_superset_m4.py"
 REPORT = ROOT / "build" / "m4-demo-report.md"
 
 
-def profiles(services: set[str]) -> list[str]:
-    """The profiles of the running stack that the demo judges; `bi` is required, `obs` optional (the CI subset)."""
-    if missing := [s for s in ("trino", "dagster-daemon", "keycloak", "superset", "cube") if s not in services]:
-        raise DemoError(f"not running: {missing}; start with make up PROFILES=etl,governance,bi,obs")
-    return ["core", "etl", "governance", "bi", *(["obs"] if "grafana" in services else [])]
+DEFAULT_PROFILES = "etl,governance,bi,obs"
+
+
+def profiles(services: set[str], requested: str = DEFAULT_PROFILES) -> list[str]:
+    """The profiles the demo judges; `bi` is required, `obs` only when requested (the CI subset drops it).
+
+    What was asked for decides, not what happens to be running: an exited Grafana must fail the demo."""
+    needed = ["trino", "dagster-daemon", "keycloak", "superset", "cube"]
+    obs = "obs" in requested.split(",")
+    if missing := [s for s in needed + (["grafana", "prometheus"] if obs else []) if s not in services]:
+        raise DemoError(f"not running: {missing}; start with make up PROFILES={requested}")
+    return ["core", "etl", "governance", "bi", *(["obs"] if obs else [])]
 
 
 def pipeline(env: dict, ids: dict, orders: int, days: int, events: int) -> tuple[list[Check], list]:
@@ -99,12 +107,12 @@ def render(checks: list[Check], runs: list, orders: int | None, memory: list[str
     return "\n".join(lines) + "\n"
 
 
-def demo(orders: int, days: int, events: int, skip_pipeline: bool) -> int:
+def demo(orders: int, days: int, events: int, skip_pipeline: bool, requested: str = DEFAULT_PROFILES) -> int:
     env_file = Path(os.environ.get("COMPOSE_ENV_FILES", ROOT / ".env"))
     env = gen_env.read_values(env_file.read_text())
     demo_m2.PROFILES[:] = ["core", "etl", "governance", "bi", "obs"]
     ps = [json.loads(ln) for ln in demo_m2.compose("ps", "--format", "json").splitlines() if ln.strip()]
-    active = profiles({c["Service"] for c in ps})
+    active = profiles({c["Service"] for c in ps}, requested)
     ids = {c["Name"]: c["Service"] for c in ps}
     rendered = budget.check(",".join(active[1:]), budget.load_table(), demo_m2.COMPOSE, budget.subprocess_runner)
     unhealthy = sorted(c["Service"] for c in ps if c.get("Health") not in ("healthy", ""))
@@ -127,12 +135,15 @@ def demo(orders: int, days: int, events: int, skip_pipeline: bool) -> int:
         if not skip_pipeline:
             found, runs = pipeline(env, ids, orders, days, events)
             checks += found
+        superset_from = int(time.time())
         checks.append(superset_check(env_file))
+        superset_to = int(time.time()) + 5  # the audit writer lands rows a moment after the query
         parts = ["parity", "rest", "audit", *(["grafana", "ram"] if "obs" in active else [])]
         minutes = int((time.monotonic() - started) / 60) + 2
         code, out = run(
             [sys.executable, "-m", "tests.e2e.verify_m4", "--env", str(env_file)]
             + ["--only", ",".join(parts), "--since-minutes", str(minutes)]
+            + ["--audit-window", f"{superset_from},{superset_to}"]
         )
         lines = demo_m3.parse_lines(out)
         checks.append(demo_m3.script_checks("verify_m4", code, lines, out))
@@ -162,6 +173,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--orders", type=int, default=gen.DEFAULT_ORDERS)
     p.add_argument("--days", type=int, default=demo_m2.DEFAULT_DAYS, help="simulated days after the history")
     p.add_argument("--skip-pipeline", action="store_true", help="judge the data already there")
+    p.add_argument("--profiles", default=os.environ.get("PROFILES") or DEFAULT_PROFILES, help="what `make up` started")
     a = p.parse_args(argv)
     if not 1 <= a.orders <= gen.MAX_ORDERS:
         p.error(f"--orders must be in 1..{gen.MAX_ORDERS}")
@@ -169,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
         p.error("--days must be in 1..30")
     events = min(clicks.DEFAULT_EVENTS, a.orders * demo_m2.EVENTS_PER_ORDER)
     try:
-        return demo(a.orders, a.days, events, a.skip_pipeline)
+        return demo(a.orders, a.days, events, a.skip_pipeline, a.profiles)
     except (DemoError, budget.UsageError, OSError, subprocess.TimeoutExpired, KeyError) as e:
         print(f"demo-m4 FAILED: {e!r}", file=sys.stderr)
         return 1
