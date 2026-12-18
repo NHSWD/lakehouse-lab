@@ -22,7 +22,7 @@ Milestone 0 is **agent-team bootstrap only**, proven on a tiny task, before any 
 | AI | Text-to-SQL agent over the semantic layer, RAG over metadata/docs; Claude API, with Ollama as local fallback and for embeddings; pgvector |
 | Identity | Keycloak SSO (OIDC) with demo personas mapped to Polaris, Trino, the semantic layer and the catalog |
 | Front-ends | Superset, a chat UI (Streamlit/Chainlit), JupyterLab, Prometheus + Grafana |
-| Deploy model | Docker Compose with profiles first; Helm on minikube in M6 (Kustomize rejected, one tool) |
+| Deploy model | Docker Compose with profiles first; Helm on minikube in M6, with Kustomize overlays where an upstream chart needs patching |
 | Tooling | **Architect decides** in ADR-0001 (expected: Python 3.12 + uv + ruff + pytest, Makefile/Taskfile, pinned multi-arch images) |
 | Quality bar | Strong: lint, unit tests, Compose smoke test in CI, QA review, docs/runbook updates on every PR; a scripted e2e demo for each milestone |
 | Tracking | GitHub Issues + Project board, branch per task, PRs, GitHub Actions; ADRs/specs as markdown |
@@ -84,7 +84,7 @@ Agent definitions live in `.claude/agents/`. Each file has frontmatter (name, de
 - **M3: Governance**: Keycloak personas, Polaris/Trino RBAC, PII masks and row filters, metadata platform (ADR), lineage from dbt, Dagster and Trino, DQ gates and contracts, audit log.
 - **M4: Semantic layer + BI**: semantic-layer ADR and implementation, governed metrics, Superset dashboards, Prometheus + Grafana.
 - **M5: AI layer**: an LLM provider abstraction (Ollama by default; the Claude adapter is built but off, per M5 decision 2), a text-to-SQL agent through the semantic layer that respects personas, RAG over metadata/docs in pgvector, the chat UI, and an eval suite for SQL accuracy.
-- **M6: Kubernetes**: Helm to minikube (upstream charts first, one umbrella chart and one namespace per profile, all six profiles together), parity tests against Compose, and a K8s runbook. Plan: `docs/milestones/M6.md`.
+- **M6: Kubernetes**: Helm/Kustomize to minikube (upstream charts first, Kustomize overlays for patches, one umbrella chart and one namespace per profile, all six profiles together), parity tests against Compose, and a K8s runbook. Plan: `docs/milestones/M6.md`.
 - **M7: Portfolio polish**: architecture diagrams, README, a recorded demo walkthrough, a hardening pass.
 
 RAM guard-rail: the running services' `mem_limit` sum stays at or under 24 GiB of the 32 GB (ADR-0002). Profiles are `core`, `etl`, `governance`, `bi`, `ai`, `obs`, and the Docker Desktop VM needs at least 26 GiB. The full stack doesn't need to run at once; each milestone demo states which profiles it uses.
