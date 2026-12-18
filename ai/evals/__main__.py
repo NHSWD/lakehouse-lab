@@ -1,7 +1,8 @@
 """`python -m ai.evals --replay|--live`: run the eval suite and print the report. Exit 1 below the bar (ADR-0008 s7).
 
 --live (make eval-ai): the agent runs on the Ollama model against the running Cube, and the reference rows come from a
-direct Trino query on gold. It needs `make up PROFILES=ai,bi` (with Trino reachable without a login on the host port).
+direct Trino query on gold. It needs `make up PROFILES=ai,bi` (with Trino reachable without a login on the host port,
+or EVAL_TRINO_AUTH=oauth2 under the governance profile: the reference is read as the svc-e2e service account).
 --replay (CI): FakeProvider-style scripted model and recorded rows, no network, no tracing.
 LangSmith: with LANGSMITH_TRACING=true and a key (opt-in, ADR-0009 s4) each case becomes a redacted trace in the
 `lakehouse-evals` project, tagged with the case id and kind. It is off otherwise and never used in replay.
@@ -39,18 +40,48 @@ def host_env() -> None:
     env.setdefault("CUBE_URL", f"http://127.0.0.1:{env['PORT_CUBE_API']}")
 
 
-def trino_reference(sql: str) -> list[list]:
+def service_token() -> str:
+    """Access token of the `svc-e2e` service account (full read access), for a Trino that requires a login."""
+    import urllib.parse
+    import urllib.request
+
+    env = os.environ
+    url = f"http://127.0.0.1:{env['PORT_KEYCLOAK']}/realms/{env['KEYCLOAK_REALM']}/protocol/openid-connect/token"
+    form = {"grant_type": "client_credentials", "client_id": "svc-e2e", "client_secret": env["KEYCLOAK_SVC_E2E_SECRET"]}
+    with urllib.request.urlopen(
+        urllib.request.Request(url, data=urllib.parse.urlencode(form).encode()), timeout=30
+    ) as r:
+        return json.load(r)["access_token"]
+
+
+def trino_connection():
+    """EVAL_TRINO_AUTH=oauth2 (the governance profile: TLS and a login) reads gold as svc-e2e; otherwise plain HTTP."""
+    from trino.auth import JWTAuthentication
     from trino.dbapi import connect
 
     env = os.environ
-    conn = connect(
+    common = {"catalog": env["POLARIS_CATALOG"], "schema": "gold"}
+    if env.get("EVAL_TRINO_AUTH") == "oauth2":
+        pem = ROOT / "deploy" / "compose" / "trino" / "tls" / "trino.pem"
+        return connect(
+            host="127.0.0.1",
+            port=int(env["PORT_TRINO_HTTPS"]),
+            http_scheme="https",
+            auth=JWTAuthentication(service_token()),
+            verify=str(pem),
+            user="service-account-svc-e2e",  # Trino takes the user from the token
+            **common,
+        )
+    return connect(
         host=env.get("EVAL_TRINO_HOST", "127.0.0.1"),
         port=int(env.get("EVAL_TRINO_PORT") or env["PORT_TRINO"]),
         user="eval",
-        catalog=env["POLARIS_CATALOG"],
-        schema="gold",
+        **common,
     )
-    cur = conn.cursor()
+
+
+def trino_reference(sql: str) -> list[list]:
+    cur = trino_connection().cursor()
     cur.execute(sql)
     return [[harness.norm(v) for v in row] for row in cur.fetchall()]
 

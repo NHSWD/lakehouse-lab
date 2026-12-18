@@ -207,3 +207,12 @@ def test_demo_m4_starts_the_four_profiles_then_runs_the_demo():
     assert r.stdout.index("etl,governance,bi,obs") < r.stdout.index("tests.e2e.demo_m4")
     assert "--group e2e" in r.stdout and '--orders "$ORDERS"' in r.stdout
     assert "demo-m4" in make("help").stdout
+
+
+def test_demo_m5_starts_the_ai_profiles_then_runs_the_demo():
+    r = make("-n", "demo-m5", "ORDERS=1000")
+    assert r.returncode == 0
+    assert "etl,governance,bi,ai" in r.stdout and "tests.e2e.demo_m5" in r.stdout
+    assert r.stdout.index("etl,governance,bi,ai") < r.stdout.index("tests.e2e.demo_m5")
+    assert "--group e2e" in r.stdout and '--orders "$ORDERS"' in r.stdout and "BI_SSO=true" in r.stdout
+    assert "demo-m5" in make("help").stdout
