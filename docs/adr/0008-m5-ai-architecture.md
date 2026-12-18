@@ -1,6 +1,6 @@
 # ADR-0008: M5 AI layer architecture, budgets and ports
 
-- Status: accepted
+- Status: accepted (s1, s2, s5, s7 amended by ADR-0009)
 - Tag: **team** for tool choices inside the approved M5 plan (#204). The on-behalf-of identity (s3) was chosen by the **executive** on
   2026-12-18 and widens decision #203; it touches security, so this ADR records it before any code.
 - Date: 2026-12-18
