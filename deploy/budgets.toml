@@ -10,7 +10,7 @@ core = 6 # ADR-0002 amendments: 5.5 in M3 (2026-12-15), 6 after M4 (2026-12-18: 
 etl = 7 # ADR-0002 amendments: 8 in M2 (2026-12-14), 7 in M3 (2026-12-15, trimmed from M2 measurements)
 governance = 6 # ADR-0006: Keycloak, OpenMetadata + OpenSearch, one-shots, proxies, audit writer (no slack inside)
 bi = 2.5 # ADR-0007 s7: superset 1024 + init 768 + cube 768 = 2.5
-ai = 2
+ai = 2 # ADR-0008 s8: chat 1024 + rag-index 768 = 1.75; Ollama is host-native and not counted
 obs = 1.75 # ADR-0007 s7: limits sum to 1.59
 
 # Documented combinations (ADR-0002 s2), each checked by `scripts/budget.py smoke` in CI.
@@ -31,5 +31,5 @@ name = "M4 full"
 profiles = ["core", "etl", "governance", "bi", "obs"]
 
 [[combination]]
-name = "M5 persona demo"
-profiles = ["core", "governance", "bi", "ai"]
+name = "M5 full"
+profiles = ["core", "etl", "governance", "bi", "ai"] # ADR-0008 s8: 6 + 7 + 6 + 2.5 + 2 = 23.5

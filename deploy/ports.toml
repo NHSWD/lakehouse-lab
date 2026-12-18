@@ -34,7 +34,7 @@ superset = 8088
 cube-api = 8100 # ADR-0007 s1: REST API; the SQL API (15432) stays internal
 
 [profiles.ai]
-# Chat UI left out until chosen (Streamlit 8501 or Chainlit 8000). Ollama is host-native, see [host_native.ai].
+chat = 8501 # ADR-0008 s6: Streamlit chat UI, bound to 127.0.0.1. Ollama is host-native, see [host_native.ai].
 
 [profiles.obs]
 prometheus = 9090
@@ -77,6 +77,7 @@ cadvisor = 8080 # internal only
 postgres-exporter = 9187 # internal only
 seaweedfs-metrics = 9327 # internal only (`weed server -metricsPort`)
 dagster-exporter = 9400 # internal only
+chat = 8501 # ADR-0008 s6
 
 # Ports of the images that cannot be changed (or that no other service chooses): they stay literal in the Compose files
 # and configs, are not generated into `.env`, and tests/unit/test_compose_ports.py allows exactly these literals.

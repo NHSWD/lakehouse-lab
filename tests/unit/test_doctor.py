@@ -491,13 +491,9 @@ def test_load_ports_works_for_every_profile(profile):
 
 def test_host_native_ollama_is_not_probed_for_conflicts():
     assert 11434 in _ports_data()["host_native"]["ai"].values()
+    # The ai profile probes only its own published ports (the chat UI), never host-native Ollama.
     assert 11434 not in d.load_ports(PORTS_FILE, "ai").values()
-
-    def factory(*a, **k):
-        raise AssertionError("ai profile has no container ports to probe")
-
-    res = d.check_ports(d.load_ports(PORTS_FILE, "ai"), "ai", factory, runner_for(), True, False)
-    assert res.status == d.PASS
+    assert list(d.load_ports(PORTS_FILE, "ai")) == ["chat"]
 
 
 @pytest.mark.parametrize(
