@@ -11,7 +11,7 @@ from langchain_core.documents import Document
 from langchain_core.tools import BaseTool, tool
 
 from ai.agent.cube import CubeClient, CubeError, validate_query
-from ai.agent.personas import PERSONAS
+from ai.agent.personas import agent_personas
 from ai.agent.redact import pack
 
 MAX_ROWS_TO_MODEL = 50
@@ -28,7 +28,7 @@ class Session:
     _meta: dict | None = None
 
     def __post_init__(self) -> None:
-        if self.persona not in PERSONAS:  # the chat refuses the auditor before any token exists
+        if self.persona not in agent_personas():  # the chat refuses the auditor before any token exists
             raise PermissionError(f"persona {self.persona!r} has no chat access")
 
     def meta(self) -> dict:

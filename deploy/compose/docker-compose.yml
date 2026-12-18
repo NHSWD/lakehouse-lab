@@ -821,6 +821,7 @@ services:
       CPORT_POSTGRES: ${CPORT_POSTGRES:?run make env}
       RAG_DB_PASSWORD: ${RAG_DB_PASSWORD:?run make env}
       AI_AGENT_JWT_SECRET: ${AI_AGENT_JWT_SECRET:?run make env} # signs the per-query Cube token (ADR-0008 s3); not CUBE_API_SECRET
+      CUBE_SQL_PERSONAS: ${CUBE_SQL_PERSONAS:?add to .env, see .env.example} # the chat's persona allow-list (minus the engineer), as in cube.js
       OLLAMA_URL: ${OLLAMA_URL:?add to .env, see .env.example}
       OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL:?add to .env, see .env.example}
       OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:?add to .env, see .env.example}
@@ -871,7 +872,6 @@ services:
       - ../../ai:/app/ai:ro
       - ../../docs:/repo/docs:ro
       - ../../governance/README.md:/repo/governance/README.md:ro
-      - ../../semantic/model:/repo/semantic/model:ro
       - ../../transform/models:/repo/transform/models:ro
       - ../../transform/snapshots:/repo/transform/snapshots:ro
     command: ["python", "-m", "ai.rag.index"]

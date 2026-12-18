@@ -1,8 +1,9 @@
 """`rag-index` one-shot: chunk repo docs and model metadata and write them to pgvector (ADR-0009 s3).
 
-Indexed (metadata only, never data values): docs/adr, docs/runbooks, the governance README, the Cube models in
-semantic/model and the dbt schema and snapshot files (model and column descriptions: the text manifest.json carries,
-and always present).
+Indexed (metadata only, never data values), each for one kind of question: docs/adr ("why was it built this way"),
+docs/runbooks ("how do I run or fix it"), the governance README ("who may see what"), and the dbt schema and snapshot
+files ("what does this table or column mean": the text manifest.json carries, always present). The Cube models are not
+indexed: the agent reads them live and per persona through the meta tool.
 Usage: python -m ai.rag.index
 """
 
@@ -21,7 +22,6 @@ SOURCES = (
     "docs/adr/*.md",
     "docs/runbooks/*.md",
     "governance/README.md",
-    "semantic/model/cubes/*.yml",
     "transform/models/**/*.yml",
     "transform/snapshots/*.yml",
 )

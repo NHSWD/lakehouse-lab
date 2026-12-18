@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 import jwt
 
-from ai.agent.personas import PERSONAS
+from ai.agent.personas import agent_personas
 
 AGENT = "ai-agent"
 TOKEN_TTL_S = 300
@@ -32,7 +32,7 @@ class CubeError(Exception):
 
 
 def mint_token(persona: str, secret: str, now: float | None = None) -> str:
-    if persona not in PERSONAS:
+    if persona not in agent_personas():
         raise CubeError(f"persona not allowed for the agent: {persona}")
     if not secret:
         raise CubeError("AI_AGENT_JWT_SECRET is not set")

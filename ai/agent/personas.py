@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import os
+from collections.abc import Iterable, Mapping
 
 ROLE_PREFIX = "chat-"
-PERSONAS = ("analyst", "regional_analyst", "data_scientist", "business_user")  # same allow-list as cube.js; no auditor
+NOT_AGENT_PERSONAS = ("data_engineer",)  # same exclusion as cube.js; the auditor is not in the list at all
+
+
+def agent_personas(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    """The personas the chat may act as: CUBE_SQL_PERSONAS (.env, the list cube.js reads) minus the engineer."""
+    env = os.environ if env is None else env
+    listed = [p.strip() for p in env.get("CUBE_SQL_PERSONAS", "").split(",") if p.strip()]
+    return tuple(p for p in listed if p not in NOT_AGENT_PERSONAS and p != "auditor")
 
 
 class PersonaError(Exception):
@@ -21,6 +29,6 @@ def persona_from_roles(roles: Iterable[str] | None) -> str:
     persona = found[0]
     if persona == "auditor":
         raise PersonaError("the auditor has no chat access")
-    if persona not in PERSONAS:
+    if persona not in agent_personas():
         raise PersonaError(f"unknown persona: {persona}")
     return persona

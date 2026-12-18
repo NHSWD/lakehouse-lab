@@ -14,12 +14,22 @@ from langchain_core.messages import AIMessage
 
 from ai.agent import cube, redact, tracing, turnlog
 from ai.agent.graph import ask, new_session
-from ai.agent.personas import PersonaError, persona_from_roles
+from ai.agent.personas import PersonaError, agent_personas, persona_from_roles
 from ai.llm import factory
 from ai.rag import index as rag_index
 from ai.rag import store as rag_store
+from scripts import gen_env
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(autouse=True)
+def _personas_from_env_example(monkeypatch):
+    monkeypatch.setenv(
+        "CUBE_SQL_PERSONAS", gen_env.read_values((ROOT / ".env.example").read_text())["CUBE_SQL_PERSONAS"]
+    )
+
+
 SECRET = "agent-secret-0123456789abcdef0123456789"
 META = {
     "cubes": [
@@ -50,6 +60,11 @@ def tool_call(name, args, id_="c1"):
 
 
 # --- identity ---------------------------------------------------------------------------------------------------
+
+
+def test_agent_personas_come_from_the_one_env_list_without_engineer_or_auditor():
+    assert agent_personas() == ("analyst", "regional_analyst", "business_user", "data_scientist")
+    assert agent_personas({"CUBE_SQL_PERSONAS": "data_engineer,auditor,analyst"}) == ("analyst",)
 
 
 def test_persona_from_roles_maps_one_chat_role_and_refuses_the_rest():
@@ -273,19 +288,23 @@ def test_tracing_is_off_unless_the_flag_and_the_key_are_both_set():
 
 
 def test_factory_defaults_to_ollama_and_anthropic_is_off_without_a_key():
-    m = factory.get_chat_model({})
-    assert type(m).__name__ == "ChatOllama" and m.model == "qwen2.5:7b" and m.temperature == 0
+    env = gen_env.read_values(
+        (ROOT / ".env.example").read_text()
+    )  # the values come from .env.example, not from the code
+    m = factory.get_chat_model(env)
+    assert type(m).__name__ == "ChatOllama" and m.model == env["OLLAMA_CHAT_MODEL"] and m.temperature == 0
     with pytest.raises(RuntimeError):
-        factory.get_chat_model({"AI_LLM_PROVIDER": "anthropic"})
+        factory.get_chat_model({**env, "AI_LLM_PROVIDER": "anthropic"})
     with pytest.raises(ValueError):
         factory.get_chat_model({"AI_LLM_PROVIDER": "gpt"})
     assert type(factory.get_chat_model({"AI_LLM_PROVIDER": "fake"})).__name__ == "ScriptedChatModel"
-    assert factory.get_embeddings({}).model == "nomic-embed-text"
+    assert factory.get_embeddings(env).model == env["OLLAMA_EMBED_MODEL"]
 
 
 def test_anthropic_adapter_is_built_but_never_called():
     with mock.patch("langchain_anthropic.ChatAnthropic") as chat:
-        model = factory.get_chat_model({"AI_LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "k"})
+        env = {"AI_LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "k", "ANTHROPIC_MODEL": "m"}
+        model = factory.get_chat_model(env)
     chat.assert_called_once()
     assert model is chat.return_value and not chat.return_value.invoke.called
 
@@ -296,10 +315,10 @@ def test_chunking_and_collect_are_deterministic_and_bounded(tmp_path):
     assert all(len(p) <= rag_index.CHUNK_CHARS for p in parts) and len(parts) >= 4
     (tmp_path / "docs/adr").mkdir(parents=True)
     (tmp_path / "docs/adr/0001.md").write_text("# ADR\n\nBody.")
-    (tmp_path / "semantic/model/cubes").mkdir(parents=True)
-    (tmp_path / "semantic/model/cubes/a.yml").write_text("cubes: []")
+    (tmp_path / "transform/models").mkdir(parents=True)
+    (tmp_path / "transform/models/a.yml").write_text("cubes: []")
     docs = rag_index.collect(tmp_path)
-    assert {d.metadata["source"] for d in docs} == {"docs/adr/0001.md", "semantic/model/cubes/a.yml"}
+    assert {d.metadata["source"] for d in docs} == {"docs/adr/0001.md", "transform/models/a.yml"}
     assert [rag_index.doc_id(d) for d in docs] == [rag_index.doc_id(d) for d in rag_index.collect(tmp_path)]
 
 
