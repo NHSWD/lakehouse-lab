@@ -124,7 +124,7 @@ demo-m4: ## M4 demo: start etl+governance+bi+obs, run the pipeline, Superset per
 		$(MAKE) --no-print-directory -f "$(MAKEFILE_DIR)Makefile" up PROFILES="$${PROFILES:-etl,governance,bi,obs}"
 	$(UV) run --project "$(MAKEFILE_DIR)" --group e2e playwright install chromium
 	TRINO_AUTH=oauth2 COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" --group e2e \
-		python -m tests.e2e.demo_m4 $${ORDERS:+--orders "$$ORDERS"}
+		python -m tests.e2e.demo_m4 --profiles "$${PROFILES:-etl,governance,bi,obs}" $${ORDERS:+--orders "$$ORDERS"}
 
 demo-m1: ## alias of demo-m2 (the M1 slice is its first part; orders_pipeline alone no longer builds, dbt needs every bronze table)
 	@$(MAKE) --no-print-directory -f "$(MAKEFILE_DIR)Makefile" demo-m2

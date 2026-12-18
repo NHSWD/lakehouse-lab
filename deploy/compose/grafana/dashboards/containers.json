@@ -121,7 +121,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\",container_label_com_docker_compose_service=~\"seaweedfs|postgres|polaris|trino\"})) / (5.5 * 1073741824)",
+          "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\",container_label_com_docker_compose_service=~\"seaweedfs|postgres|polaris|trino\"})) / (6 * 1073741824)",
           "legendFormat": "core",
           "instant": true
         },
@@ -151,7 +151,7 @@
             "uid": "prometheus"
           },
           "refId": "D",
-          "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\",container_label_com_docker_compose_service=~\"cube|superset\"})) / (3 * 1073741824)",
+          "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\",container_label_com_docker_compose_service=~\"cube|superset\"})) / (2.5 * 1073741824)",
           "legendFormat": "bi",
           "instant": true
         },
@@ -161,7 +161,7 @@
             "uid": "prometheus"
           },
           "refId": "E",
-          "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\",container_label_com_docker_compose_service=~\"prometheus|grafana|dagster-exporter|cadvisor|postgres-exporter\"})) / (1.5 * 1073741824)",
+          "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\",container_label_com_docker_compose_service=~\"prometheus|grafana|dagster-exporter|cadvisor|postgres-exporter\"})) / (1.75 * 1073741824)",
           "legendFormat": "obs",
           "instant": true
         }

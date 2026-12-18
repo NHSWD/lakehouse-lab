@@ -62,7 +62,9 @@ G4 does this with Trino's OAuth2 user mapping
 - Custom image `apache/superset:6.1.0` + pinned `psycopg2-binary`, `trino` and `authlib` (not in the base image [V]); metadata DB in
   the core Postgres; init one-shot (`db upgrade`, `init`, dashboard import). One worker, sync SQL Lab, no Redis or Celery.
 - Login: FAB `AUTH_OAUTH`, provider `keycloak`, roles from a `groups` claim (Keycloak "User Realm Role" mapper) through
-  `AUTH_ROLES_MAPPING` [V]. A persona with no mapped role gets no user (`auditor` is denied) [V]. The public/back-channel
+  `AUTH_ROLES_MAPPING` [V]. A persona with no mapped role is **not** refused at login: FAB creates the user with the empty
+  `Public` role, so `auditor` logs in and every dashboard call returns 403 (measured by `make demo-m4`; corrected 2026-12-18, #200). Refusing
+  the login itself would need a custom security manager and is not planned. The public/back-channel
   hostname split is done as for Trino (G4, [U]).
 - OpenMetadata reads Superset through the API connection with a local `svc-om` user (`provider: db` works under OAuth) [V].
 - Port: host **8088**.
@@ -93,6 +95,11 @@ G4 does this with Trino's OAuth2 user mapping
 | | | postgres-exporter | 64 |
 | | | dagster-exporter | 128 |
 | **total** | **2.3 GiB** | **total** | **1.47 GiB** |
+
+**Amended 2026-12-18 (#198, from the clean-state `make demo-m4` of 2026-12-17):** `cube` 512 to **640** (peak 461, 90%), `grafana` 640 to
+**768** (peak 640, at its limit), so `bi` limits sum to 2.4 GiB and `obs` to 1.59 GiB. Budgets: `bi` 3 to **2.5**, `obs` 1.5 to **1.75**.
+`trino` (core, ADR-0002) goes 2560 to 3072 (peak 2388, an earlier sample 2553). The five-profile budget is 6 + 7 + 6 + 2.5 + 1.75 =
+**23.25 GiB** of the 24 GiB cap. The new peaks are re-measured by the next full `make demo-m4`; any above 85% amends this table again.
 
 **`obs` is tight (1.47 of 1.5 GiB, 0.03 GiB of slack), not "with margin" as the note's summary table says.** Any new `obs` service or
 bigger limit amends this ADR; Amended in D12: Grafana peaked at 495 MiB with the four
@@ -129,4 +136,4 @@ amended.
 - Research note 0005's summary row says both budgets hold "with margin"; this ADR supersedes that wording for `obs`.
 
 ## Review
-After Q4's `make demo-m4`: replace the limits above with measured peaks and amend if any exceeds 85% of its limit.
+Done for the first run (see the amendment in s7). After Q4's `make demo-m4`: replace the limits above with measured peaks and amend if any exceeds 85% of its limit.

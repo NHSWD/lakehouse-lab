@@ -4,12 +4,14 @@
 parity  every governed metric is the same through Cube's SQL API, its REST API and a direct Trino query on gold,
         per persona (business_user has no direct Trino login, so it is compared with data_engineer)
 rest    a REST call with a persona token returns that persona's scope; unknown personas and missing tokens are refused
-audit   Cube's queries for each persona are logged with principal svc-cube and the persona (run Superset first)
+audit   Cube's queries for each persona are logged with principal svc-cube and the persona; with --audit-window these
+        are only rows written while Superset ran, so the check shows that Superset's own queries are audited
 grafana every panel of the four dashboards returns data (profile obs)
 ram     the Grafana RAM panels are within 10% of `docker stats` (profile obs)
 
 Needs the stack up with `etl`, `governance` and `bi` and the pipeline run. Prints `ok:` / `FAIL:` lines; exit 0 = every
 check held. Usage: python -m tests.e2e.verify_m4 [--env PATH] [--only parity,rest,audit,grafana,ram] [--since-minutes N]
+[--audit-window START,END (epoch seconds)]
 """
 
 from __future__ import annotations
@@ -185,13 +187,23 @@ def rest_scope(env: dict) -> None:
         expect(f"REST: {name} is refused", status in (401, 403) and "data" not in body, (status, str(body)[:200]))
 
 
-def audit(env: dict, since_minutes: int) -> None:
-    sql = (
+def audit_sql(since_minutes: int, window: tuple[int, int] | None = None) -> str:
+    """Cube's finished queries on the sales facts; `window` (epoch seconds) keeps only rows written inside it."""
+    when = (
+        f"event_time BETWEEN from_unixtime({int(window[0])}) AND from_unixtime({int(window[1])})"
+        if window
+        else f"event_time > current_timestamp - INTERVAL '{int(since_minutes)}' MINUTE"
+    )
+    return (
         "SELECT DISTINCT user_name, principal, agent_account FROM lakehouse.audit.events "
         "WHERE event_type = 'query' AND principal = 'service-account-svc-cube' AND state = 'FINISHED' "
-        "AND strpos(query, 'fct_order_items') > 0 "
-        f"AND event_time > current_timestamp - INTERVAL '{int(since_minutes)}' MINUTE"
+        f"AND strpos(query, 'fct_order_items') > 0 AND {when}"
     )
+
+
+def audit(env: dict, since_minutes: int, window: tuple[int, int] | None = None) -> None:
+    sql = audit_sql(since_minutes, window)
+    where = "while Superset ran" if window else "recently"
     rows: list = []
     for _ in range(15):
         rows = trino(env, "auditor", sql)
@@ -201,7 +213,7 @@ def audit(env: dict, since_minutes: int) -> None:
     for persona in PERSONAS:
         found = [r for r in rows if r[0] == persona]
         ok = bool(found) and all(r[1] == r[2] == "service-account-svc-cube" for r in found)
-        expect(f"audit: Cube's query for {persona} names the persona and svc-cube", ok, found or "no row")
+        expect(f"audit: Cube's query for {persona} {where} names the persona and svc-cube", ok, found or "no row")
 
 
 def grafana_get(env: dict, path: str, params: dict) -> dict:
@@ -295,8 +307,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--env", default=os.environ.get("LAKEHOUSE_ENV_FILE", str(ROOT / ".env")))
     ap.add_argument("--only", default=",".join(PARTS), help="comma-separated parts")
     ap.add_argument("--since-minutes", type=int, default=60, help="audit window")
+    ap.add_argument("--audit-window", help="START,END in epoch seconds: audit rows must fall inside (the Superset run)")
     args = ap.parse_args(argv)
     wanted = args.only.split(",")
+    window = tuple(map(int, args.audit_window.split(","))) if args.audit_window else None
+    if window and len(window) != 2:
+        ap.error("--audit-window needs START,END")
     if unknown := set(wanted) - set(PARTS):
         ap.error(f"unknown parts: {sorted(unknown)}")
     env = read_values(Path(args.env).read_text())
@@ -305,7 +321,7 @@ def main(argv: list[str] | None = None) -> int:
     checks = {
         "parity": lambda: parity(env),
         "rest": lambda: rest_scope(env),
-        "audit": lambda: audit(env, args.since_minutes),
+        "audit": lambda: audit(env, args.since_minutes, window),
         "grafana": lambda: grafana(env),
         "ram": lambda: ram(env),
     }

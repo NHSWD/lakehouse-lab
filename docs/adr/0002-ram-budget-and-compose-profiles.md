@@ -122,6 +122,13 @@ below 12 as before. The `bi` (3) and `obs` (1.5) budgets are unchanged; `obs` ha
 against 16.69 GiB of limits, so real use stays far below the cap. The tables above keep their figures, with the rule now "sum of `mem_limit` <= 24 GiB".
 The M4 combination in section 2 is `core+etl+governance+bi+obs` = 23.
 
+**Amendment (2026-12-18, M4 follow-up #198; tag: team, inside the 24 GiB cap; ADR-0007 s7):** the first clean-state `make demo-m4`
+measured peaks above the 85% review line: Trino 2388 of 2560 MiB (93%; 2553 in an earlier sample), Cube 461 of 512, Grafana 640 of 640.
+Limits: `trino` 2560 to **3072** (`-Xmx1700m` unchanged), `cube` 512 to **640**, `grafana` 640 to **768**. Budgets: `core` 5.5 to **6**
+(limits 5.81), `bi` 3 to **2.5** (2.4), `obs` 1.5 to **1.75** (1.59); `etl` 7 and `governance` 6 are unchanged. The M4 combination is
+6 + 7 + 6 + 2.5 + 1.75 = **23.25 GiB** of budget and 21.13 GiB of limits against the 24 GiB cap; the cap does not move. Real use is
+unchanged (peaks 11.5 GiB); only the headroom before an OOM kill grows.
+
 ## Alternatives considered
 - **Sum observed usage instead of limits**: reflects reality, but is not reproducible and cannot run before the stack is up.
 - **One flat profile set (everything or nothing)**: simpler, but exceeds the 20 GiB budget by 6.5 GiB.

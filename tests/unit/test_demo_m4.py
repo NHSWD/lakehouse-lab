@@ -45,11 +45,20 @@ def test_every_governed_measure_of_the_models_is_in_the_parity_check():
     assert checked <= governed
 
 
-def test_obs_is_optional_but_bi_is_not():
-    assert demo_m4.profiles(BASE) == ["core", "etl", "governance", "bi"]
-    assert demo_m4.profiles(BASE | {"grafana"})[-1] == "obs"
+def test_obs_is_judged_only_when_requested_and_then_it_must_run():
+    subset = "etl,governance,bi"
+    assert demo_m4.profiles(BASE, subset) == ["core", "etl", "governance", "bi"]
+    assert demo_m4.profiles(BASE | {"grafana"}, subset)[-1] != "obs"
+    assert demo_m4.profiles(BASE | {"grafana", "prometheus"})[-1] == "obs"
+    with pytest.raises(DemoError, match="grafana"):  # an exited Grafana must not drop its checks
+        demo_m4.profiles(BASE)
     with pytest.raises(DemoError, match="cube"):
-        demo_m4.profiles(BASE - {"cube"})
+        demo_m4.profiles(BASE - {"cube"}, subset)
+
+
+def test_audit_check_can_be_limited_to_the_superset_run():
+    assert "BETWEEN from_unixtime(100) AND from_unixtime(130)" in verify_m4.audit_sql(60, (100, 130))
+    assert "INTERVAL '60' MINUTE" in verify_m4.audit_sql(60)
 
 
 def test_report_keeps_the_ram_table_a_table():
