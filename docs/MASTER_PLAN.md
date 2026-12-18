@@ -83,7 +83,7 @@ Agent definitions live in `.claude/agents/`. Each file has frontmatter (name, de
 - **M2: Full medallion + ingestion**: the full e-commerce model (star schema), REST ingestion via dlt, streaming clickstream (spike + ADR first), Iceberg maintenance jobs, JupyterLab.
 - **M3: Governance**: Keycloak personas, Polaris/Trino RBAC, PII masks and row filters, metadata platform (ADR), lineage from dbt, Dagster and Trino, DQ gates and contracts, audit log.
 - **M4: Semantic layer + BI**: semantic-layer ADR and implementation, governed metrics, Superset dashboards, Prometheus + Grafana.
-- **M5: AI layer**: an LLM provider abstraction (Claude plus Ollama fallback), a text-to-SQL agent through the semantic layer that respects personas, RAG over metadata/docs in pgvector, the chat UI, and an eval suite for SQL accuracy.
+- **M5: AI layer**: an LLM provider abstraction (Ollama by default; the Claude adapter is built but off, per M5 decision 2), a text-to-SQL agent through the semantic layer that respects personas, RAG over metadata/docs in pgvector, the chat UI, and an eval suite for SQL accuracy.
 - **M6: Kubernetes**: Helm/Kustomize to minikube, parity tests against Compose, and a K8s runbook.
 - **M7: Portfolio polish**: architecture diagrams, README, a recorded demo walkthrough, a hardening pass.
 

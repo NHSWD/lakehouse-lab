@@ -51,7 +51,7 @@ without the tag is never reused with it. `governance/audit_writer.py` stores the
 names the persona (`user_name`), `svc-cube` (`principal`) and `ai-agent` (tag). The tag is client-asserted, so Cube is the trust boundary and the tag is
 audit-only, never an authorisation input.
 **PII (#202, option b of #203):** `dim_customer` PII columns are exposed in Cube. A per-persona test generated from `rules.json` asserts masked
-PII for `analyst`, hashed for `data_scientist`, none for `auditor` and `business_user`.
+PII for `analyst`, hashed for `data_scientist`, masked for `regional_analyst` and `business_user`; `auditor` has no chat access.
 
 ### 5. RAG
 pgvector in the core Postgres through a **custom image** `FROM postgres:17.12-alpine` plus pgvector **v0.8.7** built from source (pin the tag, its
