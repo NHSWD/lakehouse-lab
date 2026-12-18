@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import streamlit as st  # noqa: E402
+from langgraph.errors import GraphRecursionError  # noqa: E402
 
 from ai.agent import tracing  # noqa: E402
 from ai.agent.cube import CubeClient, CubeError  # noqa: E402
@@ -54,6 +55,9 @@ def main() -> None:
             turn = ask(question, new_session(persona, retrieve, cube), model)
         except (CubeError, PermissionError) as e:
             st.error(str(e))
+            return
+        except GraphRecursionError:
+            st.error("I could not finish that question: the model kept calling tools. Please rephrase it.")
             return
         st.write(turn.answer)
         st.caption(f"Persona: {turn.persona} - {turn.latency_s}s")
