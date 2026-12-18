@@ -18,6 +18,15 @@ from pathlib import Path
 from langchain_core.documents import Document
 
 CHUNK_CHARS = 1200
+# Each source answers one kind of question the chat gets besides the data questions (which go to Cube):
+#   docs/adr/*.md              why was it built this way (decisions and their reasons)
+#   docs/runbooks/*.md         how do I run, check or fix a piece of the stack
+#   governance/README.md       who may see what (personas, masks, row filters, audit)
+#   transform/models/**/*.yml, transform/snapshots/*.yml
+#                              what a table or column means (the descriptions manifest.json carries; no data values)
+# The Cube models (semantic/model) are NOT indexed on purpose: the agent reads them live and per persona through Cube's
+# /meta (the meta tool), so an index copy would be redundant, can go stale, and could show a persona members it cannot
+# query.
 SOURCES = (
     "docs/adr/*.md",
     "docs/runbooks/*.md",

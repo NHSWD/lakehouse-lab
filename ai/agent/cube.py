@@ -91,6 +91,10 @@ def validate_query(query: Any, meta: dict) -> tuple[dict, list[str]]:
     return {**query, "limit": min(limit, MAX_LIMIT)}, errors
 
 
+# Why not a library: Cube ships no official Python client; the third-party ones (cube-http-client, CubeJsClient,
+# cubejsclientasync) are small single-maintainer projects, and LangChain's CubeSemanticLoader (langchain-community)
+# only reads /meta with one static token. We need a fresh short-lived per-persona token on every call, query validation
+# against /meta, the "Continue wait" polling and no CUBE_API_SECRET: about 100 lines on httpx, which is already a dependency.
 class CubeClient:
     def __init__(self, base_url: str, agent_secret: str, http: httpx.Client | None = None, timeout: float = 120.0):
         self.base_url = base_url.rstrip("/")
