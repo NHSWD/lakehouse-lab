@@ -13,6 +13,25 @@ bi = 2.5 # ADR-0007 s7: superset 1024 + init 768 + cube 768 = 2.5
 ai = 2 # ADR-0008 s8: chat 1024 + rag-index 768 = 1.75; Ollama is host-native and not counted
 obs = 1.75 # ADR-0007 s7: limits sum to 1.59
 
+# Kubernetes (minikube) only. ADR-0002 amendment 2026-12-18 and ADR-0010 s4, s7. Read by scripts/k8s.py (P7); scripts/budget.py ignores it.
+# Quota limits.memory per namespace = [profiles] above (they sum to 25.25); requests.memory = [k8s.requests] below.
+[k8s]
+vm_gib = 22 # Docker Desktop VM (executive, 2026-12-18); MemTotal is about 21.4
+control_plane_gib = 1.0 # measured about 0.9 idle plus metrics-server (R6, docs/research/0007-m6-k8s.md s2)
+margin_gib = 2.0 # kernel, dockerd, page cache; guard: sum(requests) + control_plane_gib <= MemTotal - margin_gib
+request_factor = 1.25 # pod request = measured peak x this, at least request_min_mib
+request_min_mib = 64
+min_free_disk_gb = 20 # images exist up to three times (host Docker, node, registry)
+node_cpus = 8
+
+[k8s.requests] # GiB per namespace: R6 peaks x 1.25 plus chart extras, rounded up to 0.25
+core = 4.5
+etl = 3.75
+governance = 3.5
+bi = 1.25
+ai = 0.5
+obs = 0.75
+
 # Documented combinations (ADR-0002 s2), each checked by `scripts/budget.py smoke` in CI.
 [[combination]]
 name = "core only"

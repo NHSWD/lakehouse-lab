@@ -1,6 +1,6 @@
 # ADR-0002: RAM budget and Compose profile strategy
 
-- Status: accepted, amended 2026-12-14 (M2: `etl` 7 to 8 GiB), 2026-12-15 (M3: limits trimmed, `core` 5.5, `etl` 7) and 2026-12-16 (M4: cap 24 GiB, VM 26 GiB, **executive**)
+- Status: accepted, amended 2026-12-14 (M2: `etl` 7 to 8 GiB), 2026-12-15 (M3: limits trimmed, `core` 5.5, `etl` 7), 2026-12-16 (M4: cap 24 GiB, VM 26 GiB, **executive**) and 2026-12-18 (M6: K8s budget model, VM 22 GiB, **executive**)
 - Tag: **team** (ratifies the master-plan guard-rail; no scope change)
 - Date: 2026-12-11
 - Deciders: Staff Engineer
@@ -128,6 +128,19 @@ Limits: `trino` 2560 to **3072** (`-Xmx1700m` unchanged; 2617 MiB, 85.2%, at the
 (limits 5.81), `bi` 3 to **2.5** (2.5), `obs` 1.5 to **1.75** (1.59); `etl` 7 and `governance` 6 are unchanged. The M4 combination is
 6 + 7 + 6 + 2.5 + 1.75 = **23.25 GiB** of budget and 21.25 GiB of limits against the 24 GiB cap; the cap does not move. Real use is
 unchanged (peaks 11.5 GiB); only the headroom before an OOM kill grows.
+
+**Amendment (2026-12-18, M6 Kubernetes; tag: executive, decision #226 and the VM size chosen in chat; ADR-0010 s4 and s7):** a new
+K8s budget model applies **on minikube only**. The Compose rule (sum of `mem_limit` <= 24 GiB) is unchanged.
+- **VM:** the Docker Desktop VM for K8s is **22 GiB** (`MemTotal` about 21.4 GiB). R6 measured the six profiles at a real peak of about
+  12 GiB and requests of about 14.6 GiB including the control plane. 22 GiB leaves about 10 GiB to macOS and native Ollama with
+  `qwen2.5:7b` loaded; at 25.4 GiB host swap nearly filled. Compose and minikube never run together. Running the Compose combinations
+  above about 21 GiB of limits needs the VM at 26 GiB again, so the 26 GiB rule above still holds for Compose.
+- **Namespaces and quotas:** one namespace per profile; its `ResourceQuota` `limits.memory` is the profile budget above (so the six sum to 25.25),
+  and `requests.memory` is the `[k8s.requests]` figure in `deploy/budgets.toml`.
+- **Pods:** `requests` = measured peak x 1.25 (at least 64 MiB), `limits` = the Compose `mem_limit`. Limits may overcommit up to 25.25 GiB; only requests schedule.
+- **Guard:** `sum(requests) + control plane (1.0 GiB) <= MemTotal - 2.0 GiB margin`, computed by `scripts/k8s.py` from the VM size,
+  because minikube reports the whole VM as allocatable. `make doctor` thresholds for the K8s VM follow in P7 (#232).
+- `deploy/budgets.toml` gets a `[k8s]` section with these numbers. `scripts/budget.py` ignores it.
 
 ## Alternatives considered
 - **Sum observed usage instead of limits**: reflects reality, but is not reproducible and cannot run before the stack is up.
