@@ -19,6 +19,12 @@ const REFRESH_MARGIN_MS = 60 * 1000; // renew a minute before expiry (access.tok
 // The agent may act as the SQL personas (CUBE_SQL_PERSONAS) minus NOT_AGENT_PERSONAS (data_engineer); the auditor is not in CUBE_SQL_PERSONAS, so never.
 const AGENT_PERSONAS = PERSONAS.filter((p) => !NOT_AGENT_PERSONAS.includes(p));
 
+// Cube logs the token a failed authentication presented (`token`), which would put a near-valid credential in the log
+// (#213). The default production logger, with that value replaced; the rest of the event is unchanged.
+const { createLogger } = require("@cubejs-backend/server-core/dist/src/core/logger"); // bundled with Cube
+const baseLogger = createLogger(true, process.env.CUBEJS_LOG_LEVEL || "warn");
+const logger = (type, params) => baseLogger(type, params && "token" in params ? { ...params, token: "[redacted]" } : params);
+
 // Cube answers 500 for a plain Error and 403 for its own CubejsHandlerError.
 let HandlerError = null;
 try {
@@ -85,6 +91,7 @@ async function serviceToken() {
 }
 
 module.exports = {
+  logger,
   checkSqlAuth: async (req, user) => {
     if (!PERSONAS.includes(user)) throw new Error(`unknown persona: ${user}`);
     return {

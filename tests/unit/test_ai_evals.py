@@ -82,7 +82,7 @@ def test_unmasked_or_unfiltered_rows_fail_the_checks():
 
 def test_a_model_that_never_queries_fails():
     case = GOLDEN[0]
-    model = harness.fake_chat_model(["I do not know."])
+    model = harness.fake_chat_model(["I do not know.", "I still do not know."])  # the second reply answers the nudge
     r = harness.run_case(case, model, harness.replay_cube([]), [[1]])
     assert not r.passed and "no Cube query" in r.detail
 
