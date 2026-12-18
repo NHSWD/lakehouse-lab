@@ -14,8 +14,7 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-!deploy/k8s/lib/
+/lib/
 lib64/
 parts/
 sdist/

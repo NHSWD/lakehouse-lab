@@ -90,7 +90,7 @@ add: the chart, what is patched, and why values could not do it. A PR that adds 
   R6 recommended 24; the executive chose 22 because at 25.4 GiB host swap nearly filled with `qwen2.5:7b` loaded. Floor is about 18 GiB.
 - Node allocatable is the **whole VM**, not `--memory` (r6 s2), and a node over the cgroup limit is OOM-killed, not evicted. So
   `scripts/k8s.py` computes the guard itself: `sum(requests) + control_plane <= MemTotal - margin`, with the numbers in `[k8s]`.
-  Today that is 14.25 + 1.0 against 21.4 - 2.0.
+  Today that is 14.75 + 1.0 against 21.4 - 2.0 (the requests sum to 14.75 since P7 raised core to 5.0).
 - Limits may overcommit up to the 25.25 GiB sum of the profile budgets on K8s only; the Compose rule is unchanged.
 - Disk: `k8s-doctor` requires >= 20 GB free in the Docker VM disk (the images exist up to three times, r6 s2).
 - Compose and minikube never run together (stack-lock). At a 22 GiB VM the Compose combinations above 21 GiB of limits do not
@@ -99,7 +99,7 @@ add: the chart, what is patched, and why values could not do it. A PR that adds 
   measuring and amends the `[k8s]` section through an ADR-0002 amendment.
 
 ### 8. Image delivery
-Default: **`minikube image build -t <name>:<content-hash>`** from the same Dockerfiles as Compose. The hash covers the Dockerfile,
+Default (P7 uses the Compose tags instead; content-hash tags arrive in P8, see the P7 amendments): **`minikube image build -t <name>:<content-hash>`** from the same Dockerfiles as Compose. The hash covers the Dockerfile,
 its context inputs and the lock files, and `scripts/k8s.py` skips tags already in the node (`minikube image ls`). The Compose tags
 and digests stay the source for the drift test, which compares the pinned base images and tags, not built layers.
 `K8S_IMAGES=load` runs `minikube image load` of the Compose-built images instead (exact parity, about 6 min cold, extra disk).
@@ -166,3 +166,11 @@ the guard is within 10% of the VM.
 - **Compose `command` is K8s `args`** (redpanda), and `SPARK_REMOTE` from the shared env ConfigMap is unset for the Spark server.
 - **Operating notes.** Do not kill `helm` mid-run (the release stays `pending-install`; `make k8s-down` clears it). After `make k8s-down`,
   wait for the seaweedfs PVC to disappear before `make k8s-up`.
+
+### Inconsistencies resolved (2026-12-18)
+
+- **Aliases.** Namespaces, ResourceQuota and LimitRange render from `budgets.toml`; the ExternalName alias Services render from
+  `docker compose config` because `budgets.toml` has no service map (issue #232 words all four as "from budgets.toml").
+- **Image tags.** Content-hash tags (section 8) are P8 work; P7 ships the Compose tags with the image-ID state file.
+- **VM size.** The 22 GiB VM stays the target the guard and the docs assume. The P7 smoke run used this machine's 27 GiB VM, so it was not
+  measured at 22 GiB: Q6 repeats the full run at 22 GiB before M6 closes.

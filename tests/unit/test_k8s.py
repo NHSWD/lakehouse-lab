@@ -93,7 +93,7 @@ def test_quota_and_limitrange_render_from_budgets(profile):
 
 
 def test_budget_guard_follows_the_formula():
-    k8s.budget_guard(["core", "etl"], BUDGETS, int(21.4 * GIB))  # 4.5 + 3.75 + 1.0 = 9.25 <= 19.4
+    k8s.budget_guard(["core", "etl"], BUDGETS, int(21.4 * GIB))  # 5.0 + 3.75 + 1.0 = 9.75 <= 19.4
     with pytest.raises(k8s.Refused, match="exceed"):
         k8s.budget_guard(["core", "etl"], BUDGETS, 10 * GIB)
 
