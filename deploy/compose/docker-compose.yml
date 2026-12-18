@@ -824,10 +824,22 @@ services:
       OLLAMA_URL: ${OLLAMA_URL:?add to .env, see .env.example}
       OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL:?add to .env, see .env.example}
       OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:?add to .env, see .env.example}
+      # login (apps/chat/launch.py writes Streamlit's [auth] secrets from these) and the Cube REST API; the chat gets only the separate agent secret
+      CPORT_CHAT: ${CPORT_CHAT:?run make env}
+      PORT_CHAT: ${PORT_CHAT:?run make env}
+      CPORT_KEYCLOAK: ${CPORT_KEYCLOAK:?run make env}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:?add to .env, see .env.example}
+      KEYCLOAK_CLIENT_CHAT_SECRET: ${KEYCLOAK_CLIENT_CHAT_SECRET:?run make env}
+      CUBE_URL: http://cube:${CPORT_CUBE_API:?run make env}
+      # LangSmith is opt-in (ADR-0009 s4): empty means off; run_query results are redacted before they reach the tracer
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    # AI2 mounts apps/chat and runs it; until then the stub page answers
-    command: ["streamlit", "run", "/app/chat_stub.py", "--server.address=0.0.0.0", "--server.port=${CPORT_CHAT:?run make env}", "--server.headless=true", "--browser.gatherUsageStats=false"]
+    volumes:
+      - ../../ai:/app/ai:ro
+      - ../../apps/chat:/app/apps/chat:ro
+    command: ["python", "/app/apps/chat/launch.py"]
     ports:
       - "127.0.0.1:${PORT_CHAT:?run make env}:${CPORT_CHAT:?run make env}"
     depends_on:
@@ -855,7 +867,14 @@ services:
       OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:?add to .env, see .env.example}
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    command: ["python", "/app/rag_index_stub.py"]
+    volumes:
+      - ../../ai:/app/ai:ro
+      - ../../docs:/repo/docs:ro
+      - ../../governance/README.md:/repo/governance/README.md:ro
+      - ../../semantic/model:/repo/semantic/model:ro
+      - ../../transform/models:/repo/transform/models:ro
+      - ../../transform/snapshots:/repo/transform/snapshots:ro
+    command: ["python", "-m", "ai.rag.index"]
     depends_on:
       postgres:
         condition: service_healthy

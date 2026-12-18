@@ -1,0 +1,14 @@
+cubes:
+  - name: dim_customer
+    sql_table: gold.dim_customer
+    description: >-
+      Customer versions (SCD2 snapshot, gold). The name, email, phone and address dimensions are PII: Trino masks them for the
+      analyst, regional_analyst and business_user and hashes them for the data_scientist (rules.json); Cube only passes them through.
+    meta: {owner: data-engineer, source: transform/snapshots/dim_customer.yml, pii: "name, email, phone, address"}
+    dimensions:
+      - {name: dbt_scd_id, sql: dbt_scd_id, type: string, primary_key: true}
+      - {name: customer_id, sql: customer_id, type: string}
+      - {name: name, sql: name, type: string, description: "PII. Masked or hashed by Trino per persona.", meta: {pii: true}}
+      - {name: email, sql: email, type: string, description: "PII. Masked or hashed by Trino per persona.", meta: {pii: true}}
+      - {name: phone, sql: phone, type: string, description: "PII. Masked or hashed by Trino per persona.", meta: {pii: true}}
+      - {name: address, sql: address, type: string, description: "PII. Masked or hashed by Trino per persona.", meta: {pii: true}}

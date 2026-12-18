@@ -564,3 +564,10 @@ def test_ollama_is_checked_only_when_asked(tmp_path):
         d.ollama_port(ports, {"PORT_OLLAMA": "x"}, {})
     assert d.ollama_models({}, {}) == d.DEFAULT_OLLAMA_MODELS
     assert d.ollama_models({"OLLAMA_CHAT_MODEL": "m"}, {})[0] == "m"
+
+
+def test_langsmith_warns_only_when_flag_and_key_are_set():
+    assert d.check_langsmith({}, {}).status == d.PASS
+    assert d.check_langsmith({"LANGSMITH_TRACING": "true"}, {}).status == d.PASS
+    assert d.check_langsmith({"LANGSMITH_API_KEY": "k"}, {}).status == d.PASS
+    assert d.check_langsmith({"LANGSMITH_TRACING": "true", "LANGSMITH_API_KEY": "k"}, {}).status == d.WARN

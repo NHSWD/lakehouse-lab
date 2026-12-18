@@ -77,6 +77,7 @@ LATE_SECRETS = (
     "AI_AGENT_JWT_SECRET",
     "KEYCLOAK_CLIENT_CHAT_SECRET",  # the chat login client (G5)
 )
+USER_SUPPLIED = ("LANGSMITH_API_KEY",)  # stays empty: the user brings the key (ADR-0009 s4), never generated
 TLS_DIR = ROOT / "deploy" / "compose" / "trino" / "tls"
 TLS_SANS = "DNS:localhost,DNS:trino,IP:127.0.0.1"  # ADR-0006 s3: host clients and the Compose service name
 
@@ -198,7 +199,7 @@ def generate(example: str, ports: dict[str, int] | None = None) -> str:
     out = []
     for line in example.splitlines():
         m = LINE.match(line)
-        if m and not m.group(2).strip():
+        if m and not m.group(2).strip() and m.group(1) not in USER_SUPPLIED:
             line = f"{m.group(1)}={random_value(m.group(1))}"
         elif m:
             line = f"{m.group(1)}={expand_ports(m.group(2), ports or {})}"
