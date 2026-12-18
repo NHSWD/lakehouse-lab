@@ -19,14 +19,14 @@ workloads:
   spark:
     kind: Deployment
     image: lakehouse/spark:4.1.4-iceberg1.12.0 # built from deploy/compose/spark by scripts/k8s.py
-    command: [/bin/sh, /spark-entrypoint.sh]
+    command: [/bin/sh, -c, "unset SPARK_REMOTE; exec /bin/sh /spark-entrypoint.sh"] # SPARK_REMOTE is for clients; the server rejects it
     ports: {spark-ui: 4040, spark-connect: 15002}
     envFrom: *envFrom
     env:
       - {name: SPARK_CONF_DIR, value: /run/spark-conf}
     resources: {requests: {memory: 2080Mi}, limits: {memory: 3072Mi}}
     podSecurityContext: {fsGroup: 185}
-    waitFor: [{name: wait-catalog-init, http: "http://polaris:8182/q/health/ready"}]
+    waitFor: [{name: wait-catalog-init, http: "http://polaris-mgmt.lakehouse-core.svc.cluster.local:8182/q/health/ready"}]
     volumeMounts:
       - {name: spark-scripts, mountPath: /spark-entrypoint.sh, subPath: entrypoint.sh, readOnly: true}
       - {name: spark-conf, mountPath: /run/spark-conf}
@@ -110,7 +110,7 @@ workloads:
   redpanda: # one Kafka broker (ADR-0005 s4); advertises KAFKA_BROKERS (redpanda:9092), no host port
     kind: StatefulSet
     image: redpandadata/redpanda:v26.3.2@sha256:ba4172f2ca0b196344b96a41e0ce557ddd3fab46523b0724df313ab87886ecdd
-    command: [redpanda, start, --mode=dev-container, --smp=1, --memory=512M, "--kafka-addr=internal://0.0.0.0:9092",
+    args: [start, --mode=dev-container, --smp=1, --memory=512M, "--kafka-addr=internal://0.0.0.0:9092",
       "--advertise-kafka-addr=internal://redpanda:9092", --set, redpanda.enable_metrics_reporter=false]
     ports: {kafka: 9092, admin: 9644}
     envFrom: [{configMapRef: {name: lakehouse-env}}]

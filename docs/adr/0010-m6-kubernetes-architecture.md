@@ -149,3 +149,20 @@ the guard is within 10% of the VM.
 - **Cross-namespace names.** ExternalName Services for every long-running Compose service of another profile (plus `seaweedfs-s3`) are rendered by
   `scripts/k8s.py` from `docker compose config` and applied outside Helm; a unit test checks the map against `depends_on`.
 
+
+### Found by the first minikube run (2026-12-18)
+
+`make k8s-up PROFILES=etl` and `make k8s-smoke PROFILES=etl` pass on minikube (Docker VM 27 GiB, Compose stack stopped).
+
+- **Trino config.** subPath mounts into the upstream chart's read-only `/etc/trino` fail on the node (runc "not a directory"). All six Trino
+  files go into the chart's own ConfigMap through `coordinator.additionalConfigFiles` (`--set-file`); a same-named key overrides the generated
+  one. The chart's `health-check` reads the port from `config.properties`, so `scripts/k8s.py` resolves `${ENV:TRINO_*_PORT}` into
+  `.k8s/trino-config.properties`.
+- **Quota.** `[k8s.requests] core` is 5.0 GiB (was 4.5): Trino 2928Mi plus polaris, postgres, seaweedfs and the 256Mi bootstrap Job did not fit.
+  The upstream polaris and trino charts roll with a surge pod, which cannot fit under the namespace `limits.memory`; `scripts/k8s.py`
+  patches both Deployments to `Recreate` before and after each upgrade.
+- **Polaris.** Its storage credentials also go in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (the SDK default chain, as in Compose); without
+  them every Iceberg commit returns 500. Readiness is on the `polaris-mgmt` Service (8182), not `polaris`.
+- **Compose `command` is K8s `args`** (redpanda), and `SPARK_REMOTE` from the shared env ConfigMap is unset for the Spark server.
+- **Operating notes.** Do not kill `helm` mid-run (the release stays `pending-install`; `make k8s-down` clears it). After `make k8s-down`,
+  wait for the seaweedfs PVC to disappear before `make k8s-up`.

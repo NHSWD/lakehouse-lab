@@ -276,6 +276,15 @@ class Cluster:
             raise Refused(f"kubectl {' '.join(args[:4])}: {err.strip()[-400:] or out.strip()[-400:]}")
         return out
 
+    def pin_recreate(self) -> None:
+        """Upstream polaris and trino charts roll with a surge pod; one more pod exceeds the quota. Use Recreate."""
+        patch = '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+        for name in ("polaris", "trino-coordinator"):
+            try:
+                self.kubectl("-n", ns("core"), "patch", "deployment", name, "--type=merge", "-p", patch)
+            except Refused:
+                pass  # not installed yet
+
     def helm(self, *args: str, timeout: int = 1200) -> str:
         rc, out, err = self.run(["helm", "--kube-context", CONTEXT, *args], None, timeout)
         if rc:
@@ -380,6 +389,16 @@ class Cluster:
             line.strip().endswith(tag.split("@")[0]) or line.strip() == tag for line in out.splitlines()
         )
 
+    def trino_config(self, src: Path, values: dict) -> Path:
+        """Trino config with the ports resolved: the chart health-check script reads them from the file."""
+        text = src.read_text()
+        for var, key in (("TRINO_HTTP_PORT", "CPORT_TRINO"), ("TRINO_HTTPS_PORT", "CPORT_TRINO_HTTPS")):
+            text = text.replace("${ENV:" + var + "}", values[key])
+        out = self.root / ".k8s" / "trino-config.properties"
+        out.parent.mkdir(exist_ok=True)
+        out.write_text(text)
+        return out
+
     def config_objects(self, profiles: Sequence[str]) -> list[dict]:
         values = read_env(Path(self.env_file()))
         plain, secret = split_env(values, profiles)
@@ -469,7 +488,24 @@ class Cluster:
             args = ["upgrade", "--install", f"lh-{p}", str(chart), "-n", ns(p), "--wait", "--timeout", "20m"]
             if p == "core":
                 args += ["--set-file", f"trino.catalogs.{values['POLARIS_CATALOG']}={catalog}"]
+                # subPath mounts into the chart's read-only /etc/trino fail on the node (runc "not a directory"): ship
+                # every file in the chart's own ConfigMap instead (a same-named key overrides the generated one).
+                t = self.root / "deploy/compose/trino"
+                mode = "oauth2" if "governance" in profiles else "none"
+                for key, src in (
+                    ("config\\.properties", self.trino_config(t / f"config.{mode}.properties", values)),
+                    ("jvm\\.config", t / "jvm.config"),
+                    ("node\\.properties", t / "node.properties"),
+                    ("access-control\\.properties", t / f"access-control.{mode}.properties"),
+                    ("rules\\.json", t / "rules.json"),
+                    ("http-event-listener\\.properties", t / "http-event-listener.properties"),
+                ):
+                    args += ["--set-file", f"trino.coordinator.additionalConfigFiles.{key}={src}"]
+            if p == "core":
+                self.pin_recreate()  # before: an upgrade would otherwise surge a second pod past the namespace quota
             self.helm(*args)
+            if p == "core":
+                self.pin_recreate()
             if changed:
                 self.kubectl("-n", ns(p), "rollout", "restart", "deployment", "statefulset")
         self.kubectl(
@@ -710,11 +746,11 @@ class Smoke:
         self.ok("shop API serves customers and products")
         topic = f"smoke_{os.getpid()}"
         rpk2 = 'rpk -X brokers="$KAFKA_BROKERS" '
-        rpk = "exec " + rpk2
         got = self.sh(
             "etl",
             "sts/redpanda",
-            f'{rpk}topic create {topic} -p 3 >/dev/null && printf "ping\\n" | {rpk}topic produce {topic} >/dev/null && '
+            f"{rpk2}topic create {topic} -p 3 >/dev/null && "
+            f'printf "ping\\n" | {rpk2}topic produce {topic} >/dev/null && '
             f"{rpk2}topic consume {topic} -n 1 -o start -f '%v'; {rpk2}topic delete {topic} >/dev/null",
         ).strip()
         if got != "ping":

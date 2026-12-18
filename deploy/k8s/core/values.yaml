@@ -65,7 +65,7 @@ workloads:
     envFrom: *envFrom
     resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
     waitFor:
-      - {name: wait-polaris, http: "http://polaris:8182/q/health/ready"}
+      - {name: wait-polaris, http: "http://polaris-mgmt:8182/q/health/ready"}
       - {name: wait-seaweedfs, http: "http://seaweedfs:9333/cluster/status"}
     volumeMounts:
       - {name: polaris-scripts, mountPath: /catalog-init.sh, subPath: catalog-init.sh, readOnly: true}
@@ -128,6 +128,8 @@ polaris: # apache/polaris 1.9.1 (the chart default tag is 1.9.0)
   extraEnv:
     - {name: JAVA_OPTS_APPEND, value: -Xmx700m}
     - {name: AWS_REGION, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: S3_REGION}}}
+    - {name: AWS_ACCESS_KEY_ID, valueFrom: {secretKeyRef: {name: polaris-storage, key: awsAccessKeyId}}} # the SDK default chain, as in compose
+    - {name: AWS_SECRET_ACCESS_KEY, valueFrom: {secretKeyRef: {name: polaris-storage, key: awsSecretAccessKey}}}
     - {name: POLARIS_REALM_CONTEXT_REALMS, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: POLARIS_REALM}}}
   extraInitContainers:
     - name: wait-bootstrap # the realm must exist before Polaris starts (Compose: polaris-bootstrap completed)
@@ -152,13 +154,6 @@ trino: # trinodb/trino 484, coordinator only; /etc/trino comes from the Compose 
   env:
     - {name: TRINO_HTTP_PORT, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: CPORT_TRINO}}}
     - {name: TRINO_HTTPS_PORT, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: CPORT_TRINO_HTTPS}}}
-  configMounts:
-    - {name: trino-config-config, configMap: trino-config, path: /etc/trino/config.properties, subPath: config.properties}
-    - {name: trino-config-jvm, configMap: trino-config, path: /etc/trino/jvm.config, subPath: jvm.config}
-    - {name: trino-config-node, configMap: trino-config, path: /etc/trino/node.properties, subPath: node.properties}
-    - {name: trino-config-ac, configMap: trino-config, path: /etc/trino/access-control.properties, subPath: access-control.properties}
-    - {name: trino-config-rules, configMap: trino-config, path: /etc/trino/rules.json, subPath: rules.json}
-    - {name: trino-config-listener, configMap: trino-config, path: /etc/trino/http-event-listener.properties, subPath: http-event-listener.properties}
   secretMounts:
     - {name: trino-tls, secretName: trino-tls, path: /etc/trino/tls}
   coordinator:
