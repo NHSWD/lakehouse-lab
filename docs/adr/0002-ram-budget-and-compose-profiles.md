@@ -45,7 +45,7 @@ starts nothing. Budgets are `mem_limit` sums in GiB (estimates).
 
 The full stack is **not** meant to run at once. Allowed combinations are any set of profiles whose budgets sum to <= 20 that
 includes `core`. Examples: `core+etl` = 12.5 (the M1 and M2 demos), `core+etl+governance` = 18.5 (M3), `core+etl+governance+bi+obs` = 23 (M4, amended 2026-12-16),
-`core+governance+bi+ai` = 16.5 (M5 persona demo). Each milestone demo declares its profile set.
+`core+etl+governance+bi+ai` = 23.5 (M5 full, ADR-0008; replaces the 16.5 M5 persona demo). Each milestone demo declares its profile set.
 
 **Plan wording:** the master plan says M1 runs "Compose profile `core`" with Spark, Dagster and dbt. This ADR supersedes that
 wording: those three live in `etl`, so the M1 demo runs `core+etl`. The M1 scope itself is unchanged.
