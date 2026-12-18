@@ -96,16 +96,13 @@ G4 does this with Trino's OAuth2 user mapping
 | | | dagster-exporter | 128 |
 | **total** | **2.3 GiB** | **total** | **1.47 GiB** |
 
-**Amended 2026-12-18 (#198, from the clean-state `make demo-m4` of 2026-12-17):** `cube` 512 to **640** (peak 461, 90%), `grafana` 640 to
-**768** (peak 640, at its limit), so `bi` limits sum to 2.4 GiB and `obs` to 1.59 GiB. Budgets: `bi` 3 to **2.5**, `obs` 1.5 to **1.75**.
-`trino` (core, ADR-0002) goes 2560 to 3072 (peak 2388, an earlier sample 2553). The five-profile budget is 6 + 7 + 6 + 2.5 + 1.75 =
-**23.25 GiB** of the 24 GiB cap. The new peaks are re-measured by the next full `make demo-m4`; any above 85% amends this table again.
+**Amended 2026-12-18 (#198, from clean-state `make demo-m4` runs of 2026-12-17 and 2026-12-18):** `cube` 512 to **768** (peaks 461, then 575
+of 640 with bursts from dashboard loads), `grafana` 640 to **768** (peak 640 at the old limit; 409, 53%, at the new one). So `bi`
+limits sum to 2.5 GiB and `obs` to 1.59 GiB. Budgets: `bi` 3 to **2.5**, `obs` 1.5 to **1.75**. `trino` (core, ADR-0002) goes 2560 to
+3072: peaks 2388 and 2553 at the old limit, 2617 (85.2%) at the new one; it grows toward its limit and is **kept at 3072**, since
+the JVM heap is capped at 1700m and no OOM kill or restart occurred. The five-profile budget is 6 + 7 + 6 + 2.5 + 1.75 =
+**23.25 GiB** of the 24 GiB cap (21.25 GiB of limits). The measured peaks are in `docs/runbooks/m4.md`.
 
-**`obs` is tight (1.47 of 1.5 GiB, 0.03 GiB of slack), not "with margin" as the note's summary table says.** Any new `obs` service or
-bigger limit amends this ADR; Amended in D12: Grafana peaked at 495 MiB with the four
-dashboards, above 85% of 512 (and of 576), so it has 640 MiB, taken from cAdvisor (peak 37 MiB). `bi` has 0.7 GiB to spare. The Superset limit is a
-guess for imported dashboards and several users [U]: if a measured peak exceeds 85% of a limit, the limit goes up and this table is
-amended.
 `core+etl+governance+bi+obs` = 5.5 + 7 + 6 + 3 + 1.5 = **23 GiB of budget** against the new 24 GiB cap (ADR-0002 amendment).
 
 ### 8. Ports (host side; `deploy/ports.toml`)

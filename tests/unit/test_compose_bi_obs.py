@@ -22,7 +22,7 @@ def mem(body: str) -> int:
 
 
 def test_profile_members_and_limits_follow_the_adr_table():
-    assert {n: mem(b) // 2**20 for n, b in BI.items()} == {"cube": 640, "superset-init": 768, "superset": 1024}
+    assert {n: mem(b) // 2**20 for n, b in BI.items()} == {"cube": 768, "superset-init": 768, "superset": 1024}
     assert {n: mem(b) // 2**20 for n, b in OBS.items()} == {
         "prometheus": 512,
         "grafana": 768,

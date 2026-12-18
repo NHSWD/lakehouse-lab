@@ -9,7 +9,7 @@ limit_gib = 24 # ADR-0002 s1 (20) as amended 2026-12-16, executive: sum of mem_l
 core = 6 # ADR-0002 amendments: 5.5 in M3 (2026-12-15), 6 after M4 (2026-12-18: Trino 3072 MiB)
 etl = 7 # ADR-0002 amendments: 8 in M2 (2026-12-14), 7 in M3 (2026-12-15, trimmed from M2 measurements)
 governance = 6 # ADR-0006: Keycloak, OpenMetadata + OpenSearch, one-shots, proxies, audit writer (no slack inside)
-bi = 2.5 # ADR-0007 s7: superset 1024 + init 768 + cube 640 = 2.4
+bi = 2.5 # ADR-0007 s7: superset 1024 + init 768 + cube 768 = 2.5
 ai = 2
 obs = 1.75 # ADR-0007 s7: limits sum to 1.59
 

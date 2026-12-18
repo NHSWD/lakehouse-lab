@@ -701,7 +701,7 @@ services:
   cube:
     image: cubejs/cube:v1.8.42@sha256:aa67717a00e00e5fa68319750846a96431ce28b0bf6ae77a3e1555e6fb0e6b10
     profiles: [bi]
-    mem_limit: 640m
+    mem_limit: 768m
     environment:
       CUBEJS_DEV_MODE: "false"
       CUBEJS_TELEMETRY: "false"
