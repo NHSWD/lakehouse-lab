@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Proves the agent token and its audit trail against the running stack (issue #210, ADR-0008 s3, s4). Stdlib only.
 
-Mints Cube REST tokens like the chat will (HS256 `{user, agent, exp}`, signed with AI_AGENT_JWT_SECRET) and checks:
-a valid persona is accepted; `auditor`, `data_engineer`, forged (API secret), expired and long-lived tokens are refused;
-a plain REST token still works; then a query as an agent persona and one without the agent claim, read back by the
-`auditor` from the audit log: the first row has client_tags `ai-agent`, source `cube-rest`, user_name = the persona and
-principal `service-account-svc-cube`, the second has no tag. Needs `make up PROFILES=governance,bi` (core is implied).
+Sends one Cube REST query with an agent token and one without the agent claim, then reads the audit log as the
+`auditor`: the first row has client_tags `ai-agent`, source `cube-rest`, user_name = the persona and principal
+`service-account-svc-cube`, the second has no tag. The token checks themselves are in smoke_bi.sh (checkAuth).
+Needs `make up PROFILES=governance,bi` (core is implied).
 Usage: check_agent_token.py [--env PATH]   Exit 0 = every expectation held.
 """
 
@@ -72,21 +71,9 @@ def main(argv: list[str] | None = None) -> int:
     def agent(user: str, **claims) -> str:
         return sign({"user": user, "agent": "ai-agent", "iat": now, "exp": now + 300} | claims, agent_secret)
 
-    status, meta = call("/meta", agent(PERSONA))
-    expect(f"an agent token for {PERSONA} is accepted", status == 200, (status, meta))
-    for who in ("business_user", "regional_analyst", "data_scientist"):
-        expect(f"an agent token for {who} is accepted", call("/meta", agent(who))[0] == 200)
-    for who in ("auditor", "data_engineer", "svc-cube", "mallory"):
-        status, body = call("/meta", agent(who))
-        expect(f"an agent token for {who} is refused", status in (401, 403), (status, body))
-    forged = sign({"user": PERSONA, "agent": "ai-agent", "exp": now + 300}, api_secret)
-    expect("an agent claim signed with CUBE_API_SECRET is refused", call("/meta", forged)[0] in (401, 403))
-    expect("an expired agent token is refused", call("/meta", agent(PERSONA, exp=now - 5))[0] in (401, 403))
-    expect("an agent token living an hour is refused", call("/meta", agent(PERSONA, exp=now + 3600))[0] in (401, 403))
-    wrong = sign({"user": PERSONA}, "x")
-    expect("a token signed with the wrong secret is refused", call("/meta", wrong)[0] in (401, 403))
     plain = sign({"user": PERSONA}, api_secret)
-    expect("a plain REST token (CUBE_API_SECRET, no agent claim) still works", call("/meta", plain)[0] == 200)
+    status, meta = call("/meta", plain)
+    expect("a plain REST token reaches Cube", status == 200, (status, meta))
 
     # one query as the agent, one without the claim: the audit log tells them apart
     cubes = meta.get("cubes", []) if isinstance(meta, dict) else []

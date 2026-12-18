@@ -7,11 +7,55 @@
 // G5 (ADR-0008 s3, s4): checkAuth also accepts the chat's agent token (separate secret, persona allow-list without `auditor`); the
 // validated `agent` claim becomes a Trino client tag, so the audit row names the persona, svc-cube and ai-agent.
 const { PrestoDriver } = require("@cubejs-backend/prestodb-driver");
-const { AGENT, checkAuth } = require("./agent_token");
+const jwt = require("jsonwebtoken"); // bundled with Cube; Cube's own `jwt` option takes one key, and the agent token needs a second
 
+const AGENT = "ai-agent";
+const AGENT_MAX_LIFETIME_S = 300; // ADR-0008 s3
+const NOT_AGENT_PERSONAS = ["data_engineer"]; // no chat role; the auditor is not in CUBE_SQL_PERSONAS at all
 const PERSONAS = (process.env.CUBE_SQL_PERSONAS || "").split(",").map((p) => p.trim()).filter(Boolean); // from .env
 const SERVICE_USER = "service-account-svc-cube";
 const REFRESH_MARGIN_MS = 60 * 1000; // renew a minute before expiry (access.token.lifespan of svc-cube is 900 s)
+
+// The agent may act as the SQL personas (CUBE_SQL_PERSONAS, the one list) except the engineer; never the auditor.
+const AGENT_PERSONAS = PERSONAS.filter((p) => !NOT_AGENT_PERSONAS.includes(p));
+
+// Cube answers 500 for a plain Error and 403 for its own CubejsHandlerError.
+let HandlerError = null;
+try {
+  HandlerError = require("@cubejs-backend/api-gateway/dist/src/cubejs-handler-error").CubejsHandlerError;
+} catch (e) {
+  // not inside the Cube image: a plain Error is still a refusal
+}
+const refuse = (message) => (HandlerError ? new HandlerError(403, "Forbidden", message) : new Error(message));
+
+// checkAuth: an agent token (AI_AGENT_JWT_SECRET) or any other REST token (CUBEJS_API_SECRET) that makes no agent claim.
+function checkAuth(req, auth, env = process.env) {
+  const token = String(auth || "").replace(/^Bearer /i, "");
+  const verify = (secret) => jwt.verify(token, secret, { algorithms: ["HS256"] });
+  let agent = null;
+  try {
+    agent = verify(env.AI_AGENT_JWT_SECRET);
+  } catch (e) {
+    if (e.name === "TokenExpiredError") throw refuse("token expired");
+    // not signed with the agent secret: try the API secret below
+  }
+  if (agent) {
+    const now = Date.now() / 1000;
+    if (agent.agent !== AGENT) throw refuse("not an agent token");
+    if (!AGENT_PERSONAS.includes(agent.user)) throw refuse(`persona not allowed for the agent: ${agent.user}`);
+    if (typeof agent.exp !== "number" || agent.exp - (agent.iat ?? now) > AGENT_MAX_LIFETIME_S) throw refuse("agent token without exp or too long-lived");
+    req.securityContext = { user: agent.user, agent: AGENT };
+    return;
+  }
+  let payload;
+  try {
+    payload = verify(env.CUBEJS_API_SECRET);
+  } catch (e) {
+    throw refuse(e.message);
+  }
+  if (payload.agent !== undefined) throw refuse("agent claim without the agent secret"); // a forged tag is refused
+  req.securityContext = payload;
+}
 
 let cached = { token: null, expiresAt: 0, pending: null };
 

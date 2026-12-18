@@ -273,7 +273,7 @@
     },
     {
       "clientId": "chat",
-      "name": "M5 chat login (Streamlit; realm roles arrive as the `groups` claim, `chat-<persona>` maps to the Cube persona, ADR-0008 s3)",
+      "name": "M5 chat login (Streamlit native OIDC, ADR-0008 s6; realm roles arrive as the `roles` claim, `chat-<persona>` maps to the Cube persona, ADR-0008 s3)",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
@@ -281,15 +281,15 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "redirectUris": [
-        "http://localhost:${PORT_CHAT}/*"
+        "http://localhost:${PORT_CHAT}/oauth2callback"
       ],
       "protocolMappers": [
         {
-          "name": "realm-roles-as-groups",
+          "name": "realm-roles-as-roles",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-usermodel-realm-role-mapper",
           "config": {
-            "claim.name": "groups",
+            "claim.name": "roles",
             "jsonType.label": "String",
             "multivalued": "true",
             "id.token.claim": "true",

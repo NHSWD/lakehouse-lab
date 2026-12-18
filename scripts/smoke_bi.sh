@@ -52,7 +52,28 @@ if dc exec -T trino cat /etc/trino/config.properties 2>/dev/null | grep -q 'auth
     })().catch((e) => { console.error(e.message); process.exit(1); });
   ' || fail "Cube to Trino connection or persona allow-list"
   echo "ok: Cube reaches Trino (no persona, analyst) and refuses an unknown persona"
-  # agent token (G5, ADR-0008 s3, s4): separate secret, persona allow-list without the auditor, and the audit row names the agent
+  # agent token (G5, ADR-0008 s3): checkAuth with the two secrets, as the REST API calls it
+  dc exec -T cube node -e '
+    const jwt = require("jsonwebtoken");
+    const { checkAuth } = require("/cube/conf/cube.js");
+    const e = process.env, now = Math.floor(Date.now() / 1000);
+    const agent = (user, claims = {}, secret = e.AI_AGENT_JWT_SECRET) =>
+      jwt.sign({ user, agent: "ai-agent", iat: now, exp: now + 300, ...claims }, secret);
+    const run = (t) => { const req = {}; try { checkAuth(req, t); return req.securityContext; } catch (err) { return err.message; } };
+    const bad = [
+      ["auditor", agent("auditor")], ["data_engineer", agent("data_engineer")], ["unknown persona", agent("mallory")],
+      ["agent claim signed with the API secret", agent("analyst", {}, e.CUBEJS_API_SECRET)],
+      ["expired", agent("analyst", { iat: now - 400, exp: now - 100 })], ["lives an hour", agent("analyst", { exp: now + 3600 })],
+      ["wrong secret", agent("analyst", {}, "x")],
+    ].filter(([, t]) => typeof run(t) !== "string").map(([n]) => n);
+    if (bad.length) throw new Error(`accepted: ${bad}`);
+    for (const p of ["analyst", "regional_analyst", "data_scientist", "business_user"]) {
+      if (run(agent(p)).agent !== "ai-agent") throw new Error(`agent token for ${p} refused`);
+    }
+    if (run(jwt.sign({ user: "analyst" }, e.CUBEJS_API_SECRET)).user !== "analyst") throw new Error("plain REST token refused");
+  ' || fail "Cube agent-token checks"
+  echo "ok: Cube accepts agent tokens of the four personas and refuses auditor, engineer, forged, expired and long-lived ones"
+  # the audit row of an agent query through the REST API (ADR-0008 s4): persona, svc-cube and ai-agent
   python3 "$ROOT/governance/check_agent_token.py" --env "$COMPOSE_ENV_FILES" || fail "agent token checks"
 else
   echo "skip: Cube to Trino checks (Trino has no auth; add the governance profile)"

@@ -728,7 +728,6 @@ services:
       AI_AGENT_JWT_SECRET: ${AI_AGENT_JWT_SECRET:?run make env}
     volumes:
       - ./cube/cube.js:/cube/conf/cube.js:ro
-      - ./cube/agent_token.js:/cube/conf/agent_token.js:ro
       - ../../semantic:/cube/conf/model:ro # models, metrics and tests (AI1)
       - ./trino/tls/trino.pem:/etc/trino-tls/trino.pem:ro
     ports:
