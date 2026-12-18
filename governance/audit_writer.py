@@ -8,10 +8,11 @@ Runs as the `audit-writer` container (stdlib only, this file is bind-mounted int
 - Rows are INSERTed through Trino over HTTPS as `service-account-svc-audit-writer`: the `audit` schema only.
   Its own statements are not audited (they would audit themselves forever).
 
-Columns: `principal` is the authenticated caller (`ai-agent` for the agent), `user_name` the effective persona
-(`analyst` when the agent impersonates it), `agent_account` is set when the two differ. A query row also says whether a
-mask or a row filter applied and keeps the tables and columns it read. A dead receiver never fails a query (the
-listener only logs); rows for a dead Trino are retried, never dropped.
+Columns: `principal` is the authenticated caller (`svc-cube` for Cube), `user_name` the effective persona,
+`agent_account` is set when the two differ. A query the agent asked Cube for also has `client_tags` = `ai-agent` and
+`source` = `cube-rest` (ADR-0008 s4), so one row names the persona, `svc-cube` and `ai-agent`. A query row also says
+whether a mask or a row filter applied and keeps the tables and columns it read. A dead receiver never fails a query
+(the listener only logs); rows for a dead Trino are retried, never dropped.
 """
 
 from __future__ import annotations
@@ -50,7 +51,10 @@ COLUMNS = (
     ("client_address", "varchar"),
     ("client_id", "varchar"),  # Keycloak client of a login
     ("detail", "varchar"),  # JSON: Keycloak event details
+    ("client_tags", "varchar"),  # Trino client tags, comma-joined: `ai-agent` for agent queries (ADR-0008 s4)
+    ("source", "varchar"),  # Trino client source: `cube-rest` for those queries
 )
+ADDED_COLUMNS = COLUMNS[-2:]  # added after the first release: an existing table gets them by ALTER (ddl)
 NAMES = tuple(c for c, _ in COLUMNS)
 LOGIN_TYPES = ("LOGIN", "LOGIN_ERROR", "LOGOUT", "CLIENT_LOGIN", "CLIENT_LOGIN_ERROR")
 QUEUE_MAX = 10000
@@ -84,6 +88,7 @@ def ddl(catalog: str) -> list[str]:
     return [
         f"CREATE SCHEMA IF NOT EXISTS {catalog}.audit",
         f"CREATE TABLE IF NOT EXISTS {catalog}.audit.{TABLE} ({cols})",
+        *(f'ALTER TABLE {catalog}.audit.{TABLE} ADD COLUMN IF NOT EXISTS "{n}" {t}' for n, t in ADDED_COLUMNS),
     ]
 
 
@@ -136,6 +141,8 @@ def query_row(event: dict) -> dict | None:
         "failure": failure.get("failureMessage") or (failure.get("errorCode") or {}).get("name"),
         "elapsed_ms": int(round(elapsed * 1000)) if isinstance(elapsed, (int, float)) else None,
         "client_address": ctx.get("remoteClientAddress"),
+        "client_tags": ",".join(sorted(map(str, ctx.get("clientTags") or []))) or None,
+        "source": ctx.get("source"),
     }
 
 

@@ -52,6 +52,8 @@ if dc exec -T trino cat /etc/trino/config.properties 2>/dev/null | grep -q 'auth
     })().catch((e) => { console.error(e.message); process.exit(1); });
   ' || fail "Cube to Trino connection or persona allow-list"
   echo "ok: Cube reaches Trino (no persona, analyst) and refuses an unknown persona"
+  # agent token (G5, ADR-0008 s3, s4): separate secret, persona allow-list without the auditor, and the audit row names the agent
+  python3 "$ROOT/governance/check_agent_token.py" --env "$COMPOSE_ENV_FILES" || fail "agent token checks"
 else
   echo "skip: Cube to Trino checks (Trino has no auth; add the governance profile)"
 fi

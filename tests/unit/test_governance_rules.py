@@ -177,12 +177,13 @@ def test_bi_clients_and_app_roles():
     (aud,) = cube["protocolMappers"]
     assert aud["config"]["included.client.audience"] == "trino"
     users = {u["username"]: u for u in REALM["users"]}
-    roles = {u: set(users[u].get("realmRoles", [])) for u in rules.PERSONAS}
+    roles = {u: {r for r in users[u].get("realmRoles", []) if not r.startswith("chat-")} for u in rules.PERSONAS}
     assert roles["business_user"] == {"superset-gamma"}  # no Grafana, no Trino
     assert roles["auditor"] == {"grafana-viewer"}  # denied Superset (no mapped role)
     assert roles["data_engineer"] == {"superset-admin", "grafana-admin"}
     assert all("superset-alpha" in roles[p] for p in ("analyst", "regional_analyst", "data_scientist"))
-    assert {r["name"] for r in REALM["roles"]["realm"]} == set().union(*roles.values())
+    app_roles = {r["name"] for r in REALM["roles"]["realm"]} - {f"chat-{p}" for p in rules.PERSONAS}  # test_agent_token
+    assert app_roles == set().union(*roles.values())
 
 
 def test_superset_and_grafana_role_mappings_cover_the_realm_roles():
