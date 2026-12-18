@@ -56,6 +56,8 @@ NAMES = [
     "KEYCLOAK_SVC_PROM_SECRET",
     "KEYCLOAK_SVC_EXPORTER_SECRET",
     "SUPERSET_OM_PASSWORD",
+    "RAG_DB_PASSWORD",
+    "AI_AGENT_JWT_SECRET",
 ]
 
 
@@ -79,6 +81,9 @@ NON_SECRET = {
     "KEYCLOAK_ADMIN_USER": "admin",
     "OPENMETADATA_ADMIN_EMAIL": "admin@open-metadata.org",
     "CUBE_SQL_PERSONAS": "data_engineer,analyst,regional_analyst,business_user,data_scientist",
+    "OLLAMA_URL": "http://host.docker.internal:11434",
+    "OLLAMA_CHAT_MODEL": "qwen2.5:7b",
+    "OLLAMA_EMBED_MODEL": "nomic-embed-text",
 }
 
 
