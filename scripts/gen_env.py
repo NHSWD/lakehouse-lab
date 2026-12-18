@@ -72,6 +72,9 @@ LATE_SECRETS = (
     "KEYCLOAK_SVC_PROM_SECRET",  # Prometheus's Trino client (/metrics)
     "KEYCLOAK_SVC_EXPORTER_SECRET",  # dagster-exporter's Trino client
     "SUPERSET_OM_PASSWORD",
+    # ai profile (ADR-0008): the rag role (created by scripts/ai_db.sh) and the agent's Cube token secret
+    "RAG_DB_PASSWORD",
+    "AI_AGENT_JWT_SECRET",
 )
 TLS_DIR = ROOT / "deploy" / "compose" / "trino" / "tls"
 TLS_SANS = "DNS:localhost,DNS:trino,IP:127.0.0.1"  # ADR-0006 s3: host clients and the Compose service name

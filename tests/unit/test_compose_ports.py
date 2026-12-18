@@ -37,6 +37,7 @@ PUBLISHED = {
     ("superset", 8088): "superset",
     ("prometheus", 9090): "prometheus",
     ("grafana", 3000): "grafana",
+    ("chat", 8501): "chat",
 }
 ENTRY = re.compile(
     r'- "127\.0\.0\.1:\$\{(PORT_[A-Z0-9_]+):\?run make env\}:(\d+|\$\{CPORT_[A-Z0-9_]+:\?run make env\})"'

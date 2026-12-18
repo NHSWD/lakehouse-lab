@@ -518,3 +518,49 @@ def test_apply_overrides_precedence(tmp_path, env_text, environ, expected):
 def test_apply_overrides_invalid_shell_value(tmp_path, raw):
     with pytest.raises(d.UsageError, match="invalid PORT_TRINO in the shell environment"):
         d.apply_overrides({"trino": 8080}, tmp_path / ".env", {"PORT_TRINO": raw})
+
+
+# ---- ollama (ai profile, ADR-0008)
+def tags(*names):
+    return json.dumps({"models": [{"name": n} for n in names]})
+
+
+def test_ollama_passes_with_both_models_pulled():
+    r = d.check_ollama(
+        11434, ("qwen2.5:7b", "nomic-embed-text"), lambda url, t: tags("qwen2.5:7b", "nomic-embed-text:latest")
+    )
+    assert r.status == d.PASS
+
+
+def test_ollama_fails_when_a_model_is_missing_and_names_the_pull():
+    r = d.check_ollama(11434, ("qwen2.5:7b", "nomic-embed-text"), lambda url, t: tags("nomic-embed-text:latest"))
+    assert r.status == d.FAIL and "ollama pull qwen2.5:7b" in r.fix
+
+
+def test_ollama_fails_when_nothing_answers():
+    def refuse(url, t):
+        raise ConnectionRefusedError("refused")
+
+    r = d.check_ollama(11434, ("qwen2.5:7b",), refuse)
+    assert r.status == d.FAIL and "ollama serve" in r.fix
+
+
+def test_ollama_fails_on_a_bad_body():
+    assert d.check_ollama(11434, ("m",), lambda url, t: "<html>").status == d.FAIL
+
+
+def test_ai_vm_ram_warns_above_24_gib_for_the_7b_only():
+    assert d.check_ai_vm_ram(info_ok(mem=26 * GIB), "qwen2.5:7b").status == d.WARN
+    assert d.check_ai_vm_ram(info_ok(mem=24 * GIB), "qwen2.5:7b").status == d.PASS
+    assert d.check_ai_vm_ram(info_ok(mem=26 * GIB), "qwen2.5-coder:3b").status == d.PASS
+
+
+def test_ollama_is_checked_only_when_asked(tmp_path):
+    ports = tmp_path / "p.toml"
+    ports.write_text("[host_native.ai]\nollama = 11434\n")
+    assert d.ollama_port(ports, {}, {}) == 11434
+    assert d.ollama_port(ports, {"PORT_OLLAMA": "21434"}, {}) == 21434
+    with pytest.raises(d.UsageError):
+        d.ollama_port(ports, {"PORT_OLLAMA": "x"}, {})
+    assert d.ollama_models({}, {}) == d.DEFAULT_OLLAMA_MODELS
+    assert d.ollama_models({"OLLAMA_CHAT_MODEL": "m"}, {})[0] == "m"
