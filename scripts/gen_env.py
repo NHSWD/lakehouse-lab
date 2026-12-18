@@ -75,6 +75,7 @@ LATE_SECRETS = (
     # ai profile (ADR-0008): the rag role (created by scripts/ai_db.sh) and the agent's Cube token secret
     "RAG_DB_PASSWORD",
     "AI_AGENT_JWT_SECRET",
+    "KEYCLOAK_CLIENT_CHAT_SECRET",  # the chat login client (G5)
 )
 TLS_DIR = ROOT / "deploy" / "compose" / "trino" / "tls"
 TLS_SANS = "DNS:localhost,DNS:trino,IP:127.0.0.1"  # ADR-0006 s3: host clients and the Compose service name

@@ -475,6 +475,8 @@ services:
       KEYCLOAK_SVC_PROM_SECRET: ${KEYCLOAK_SVC_PROM_SECRET:?run make env}
       KEYCLOAK_SVC_EXPORTER_SECRET: ${KEYCLOAK_SVC_EXPORTER_SECRET:?run make env}
       PORT_SUPERSET: ${PORT_SUPERSET:?run make env}
+      PORT_CHAT: ${PORT_CHAT:?run make env}
+      KEYCLOAK_CLIENT_CHAT_SECRET: ${KEYCLOAK_CLIENT_CHAT_SECRET:?run make env}
       PORT_GRAFANA: ${PORT_GRAFANA:?run make env}
       PORT_TRINO_HTTPS: ${PORT_TRINO_HTTPS:?run make env}
       PORT_OAUTH2_PROXY_DAGSTER: ${PORT_OAUTH2_PROXY_DAGSTER:?run make env}
@@ -722,6 +724,8 @@ services:
       # driverFactory (cube.js): a client-credentials token of svc-cube, refreshed before it expires, and user = the persona
       KEYCLOAK_TOKEN_URL: http://keycloak:${CPORT_KEYCLOAK:?run make env}/realms/${KEYCLOAK_REALM:?add to .env, see .env.example}/protocol/openid-connect/token
       KEYCLOAK_SVC_CUBE_SECRET: ${KEYCLOAK_SVC_CUBE_SECRET:?run make env}
+      # agent tokens (ADR-0008 s3): checkAuth verifies them with this separate secret; CUBE_API_SECRET stays for other REST callers
+      AI_AGENT_JWT_SECRET: ${AI_AGENT_JWT_SECRET:?run make env}
     volumes:
       - ./cube/cube.js:/cube/conf/cube.js:ro
       - ../../semantic:/cube/conf/model:ro # models, metrics and tests (AI1)

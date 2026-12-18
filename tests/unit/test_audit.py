@@ -108,9 +108,28 @@ def test_insert_sql_quotes_every_value():
 
 
 def test_ddl_creates_the_columns_of_the_row():
-    schema, table = aw.ddl("lakehouse")
+    schema, table, *alters = aw.ddl("lakehouse")
     assert "CREATE SCHEMA IF NOT EXISTS lakehouse.audit" in schema
     assert all(f'"{n}" {t}' in table for n, t in aw.COLUMNS)
+    # a table made before client_tags and source existed gets them, and a second run changes nothing
+    assert [a.split("ADD COLUMN IF NOT EXISTS ")[1] for a in alters] == [f'"{n}" {t}' for n, t in aw.ADDED_COLUMNS]
+    assert [n for n, _ in aw.ADDED_COLUMNS] == ["client_tags", "source"]
+
+
+def test_an_agent_query_names_the_persona_svc_cube_and_ai_agent():
+    event = completed("service-account-svc-cube", "analyst")
+    event["context"] |= {"clientTags": ["ai-agent"], "source": "cube-rest"}
+    row = aw.query_row(event)
+    assert (row["user_name"], row["principal"], row["client_tags"], row["source"]) == (
+        "analyst",
+        "service-account-svc-cube",
+        "ai-agent",
+        "cube-rest",
+    )
+    assert row["agent_account"] == "service-account-svc-cube"
+    assert "'ai-agent'" in aw.insert_sql("lakehouse", [row])
+    plain = aw.query_row(completed("service-account-svc-cube", "analyst"))  # a BI query: no tag, no source
+    assert plain["client_tags"] is None and plain["source"] is None
 
 
 class _Writer:

@@ -2,8 +2,9 @@
 """Re-applies deploy/compose/keycloak/realm.json to a running Keycloak (issue #146). Stdlib only.
 
 `start --import-realm` skips a realm that already exists, so a change to the realm file never reaches an existing stack.
-This overwrites the clients and users of the file through the admin API (partial import, same ${VAR} substitution from
-`.env` as the image does) and touches nothing else: no database drop, no volume. A fresh stack does not need it.
+This overwrites the roles, clients and users of the file through the admin API (partial import, same ${VAR}
+substitution from `.env` as the image does) and touches nothing else: no database drop, no volume.
+A fresh stack does not need it.
 Usage: apply_realm.py [--env PATH]
 """
 
