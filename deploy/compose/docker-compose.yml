@@ -47,7 +47,9 @@ services:
       start_period: 5s
 
   postgres:
-    image: postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    image: lakehouse/postgres:17.12-pgvector0.8.7 # postgres:17.12-alpine plus pgvector (ADR-0008 s5); same base, same volume
+    build:
+      context: ./postgres
     profiles: [core]
     mem_limit: 512m
     environment:
@@ -802,6 +804,57 @@ services:
       timeout: 5s
       retries: 30
       start_period: 30s
+
+  # `ai` profile (ADR-0008 s6, s8): chat and the rag-index one-shot, 1024 + 768 MiB. Ollama runs on the host and is not here.
+  # scripts/ai_db.sh (called by `make up`) creates the rag role and database and the vector extension.
+  chat:
+    image: &ai-image lakehouse/ai:1
+    build:
+      context: ./ai
+    profiles: [ai]
+    mem_limit: 1024m
+    environment:
+      CPORT_POSTGRES: ${CPORT_POSTGRES:?run make env}
+      RAG_DB_PASSWORD: ${RAG_DB_PASSWORD:?run make env}
+      AI_AGENT_JWT_SECRET: ${AI_AGENT_JWT_SECRET:?run make env} # signs the per-query Cube token (ADR-0008 s3); not CUBE_API_SECRET
+      OLLAMA_URL: ${OLLAMA_URL:?add to .env, see .env.example}
+      OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL:?add to .env, see .env.example}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:?add to .env, see .env.example}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # AI2 mounts apps/chat and runs it; until then the stub page answers
+    command: ["streamlit", "run", "/app/chat_stub.py", "--server.address=0.0.0.0", "--server.port=${CPORT_CHAT:?run make env}", "--server.headless=true", "--browser.gatherUsageStats=false"]
+    ports:
+      - "127.0.0.1:${PORT_CHAT:?run make env}:${CPORT_CHAT:?run make env}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rag-index:
+        condition: service_completed_successfully # the index is built before the chat starts (and `up --wait` accepts the one-shot)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:${CPORT_CHAT}/_stcore/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  rag-index:
+    image: *ai-image
+    pull_policy: never # built by chat above
+    profiles: [ai]
+    mem_limit: 768m
+    restart: "no"
+    environment:
+      CPORT_POSTGRES: ${CPORT_POSTGRES:?run make env}
+      RAG_DB_PASSWORD: ${RAG_DB_PASSWORD:?run make env}
+      OLLAMA_URL: ${OLLAMA_URL:?add to .env, see .env.example}
+      OLLAMA_EMBED_MODEL: ${OLLAMA_EMBED_MODEL:?add to .env, see .env.example}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: ["python", "/app/rag_index_stub.py"]
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   # `obs` profile (ADR-0007 s6, s7). Limits sum to 1.47 of 1.5 GiB.
   prometheus:

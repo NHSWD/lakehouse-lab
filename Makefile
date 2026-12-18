@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor env up down reset smoke-core smoke-etl smoke-governance smoke-bi smoke-obs metadata-ingest demo-m1 demo-m2 demo-m3 demo-m4 stack-lock stack-unlock
+.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor env up down reset smoke-core smoke-etl smoke-governance smoke-bi smoke-obs smoke-ai metadata-ingest demo-m1 demo-m2 demo-m3 demo-m4 stack-lock stack-unlock
 
 UV ?= uv
 BASE ?= origin/main
@@ -53,7 +53,7 @@ update-pr: ## update a PR branch with its base via GitHub (ADR-0004): make updat
 	@case "$$PR" in ""|*[!0-9]*) echo "usage: make update-pr PR=<n> (digits only)"; exit 2;; esac
 	@python3 scripts/update_pr.py "$$PR"
 
-doctor: ## preflight: Docker, RAM, arch, ports (DOCTOR_ARGS="--strict --json --profile core")
+doctor: ## preflight: Docker, RAM, arch, ports (DOCTOR_ARGS="--strict --json --profile core"; --profile ai adds Ollama)
 	@case "$$DOCTOR_ARGS" in *[!A-Za-z0-9\ ._=-]*) echo "invalid DOCTOR_ARGS (allowed: A-Za-z0-9 space . _ = -)"; exit 2;; esac; \
 		python3 -I scripts/doctor.py $$DOCTOR_ARGS
 
@@ -74,6 +74,9 @@ up: ## budget-guarded start: make up PROFILES=etl,bi (core always included; refu
 		case ",$$norm," in *,bi,*|*,obs,*) \
 			COMPOSE_PROFILES=core docker compose -f "$$f" up -d --wait postgres || exit $$?; \
 			sh $(MAKEFILE_DIR)scripts/bi_obs_db.sh || exit $$?;; esac; \
+		case ",$$norm," in *,ai,*) \
+			COMPOSE_PROFILES=core docker compose -f "$$f" up -d --wait --build postgres || exit $$?; \
+			sh $(MAKEFILE_DIR)scripts/ai_db.sh || exit $$?;; esac; \
 		COMPOSE_PROFILES="$$norm" docker compose -f "$$f" up -d --wait --build
 
 down: ## stop the stack and remove containers (named volumes, i.e. data, are kept)
@@ -97,6 +100,9 @@ smoke-bi: ## bi smoke: Cube and Superset health, admin login, SQL API login rule
 
 smoke-obs: ## obs smoke: Prometheus targets, cAdvisor and Postgres series, Grafana datasource (needs `make up PROFILES=obs`)
 	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/smoke_obs.sh
+
+smoke-ai: ## ai smoke: chat health and port, pgvector in the core Postgres, rag-index exit, Ollama and its models (needs `make up PROFILES=ai`)
+	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/smoke_ai.sh
 
 metadata-ingest: ## ingest Trino, dbt and Dagster metadata into OpenMetadata and add the landing lineage (needs `make up PROFILES=etl,governance` and a dbt run)
 	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/metadata_ingest.sh

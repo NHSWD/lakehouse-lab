@@ -23,6 +23,7 @@ import socket
 import subprocess
 import sys
 import tomllib
+import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -416,6 +417,67 @@ def apply_overrides(ports: dict[str, int], env_file: Path, environ: Mapping[str,
     return out
 
 
+# ---------------------------------------------------------------- ollama (ai profile)
+
+AI_PROFILE = "ai"
+DEFAULT_OLLAMA_MODELS = (
+    "qwen2.5:7b",
+    "nomic-embed-text",
+)  # ADR-0008 s1; overridden by OLLAMA_CHAT_MODEL / OLLAMA_EMBED_MODEL
+AI_VM_MAX_GIB = (
+    24.5  # ADR-0008 s8: the 7B needs about 4.9 GiB of host RAM, so the Docker VM stays at 24 GiB for the ai demos
+)
+# fetch(url, timeout) -> response body; raises OSError (URLError is one) when nothing answers
+Fetch = Callable[[str, int], str]
+
+
+def http_fetch(url: str, timeout: int) -> str:
+    with urllib.request.urlopen(url, timeout=timeout) as r:  # noqa: S310 - the URL is built from a host and a port
+        return r.read().decode()
+
+
+def ollama_models(env_values: Mapping[str, str], environ: Mapping[str, str] = os.environ) -> tuple[str, ...]:
+    def get(name: str, default: str) -> str:
+        return environ.get(name) or env_values.get(name) or default
+
+    return (get("OLLAMA_CHAT_MODEL", DEFAULT_OLLAMA_MODELS[0]), get("OLLAMA_EMBED_MODEL", DEFAULT_OLLAMA_MODELS[1]))
+
+
+def check_ollama(port: int, models: Sequence[str], fetch: Fetch) -> Result:
+    """Ollama is host-native (ADR-0008 s1): it must answer on the host port and have both models pulled."""
+    fix_up = "install Ollama (https://ollama.com) and start it: `ollama serve`"
+    try:
+        body = fetch(f"http://127.0.0.1:{port}/api/tags", 5)
+        tags = {m.get("name", "") for m in json.loads(body).get("models", [])}
+    except (OSError, ValueError, AttributeError) as e:
+        return Result("ollama", FAIL, f"Ollama does not answer on 127.0.0.1:{port} ({e})", fix_up)
+    # `name` is `model:tag`; a model given without a tag means `:latest`
+    missing = [m for m in models if m not in tags and f"{m}:latest" not in tags]
+    if missing:
+        return Result(
+            "ollama",
+            FAIL,
+            f"Ollama is up on port {port} but models are not pulled: {', '.join(missing)}",
+            "; ".join(f"ollama pull {m}" for m in missing),
+        )
+    return Result("ollama", PASS, f"Ollama answers on port {port}, models pulled: {', '.join(models)}")
+
+
+def check_ai_vm_ram(info: DockerInfo, chat_model: str) -> Result:
+    mem = (info.data or {}).get("MemTotal") if info.ok else None
+    if not isinstance(mem, int) or isinstance(mem, bool) or mem <= 0 or "7b" not in chat_model.lower():
+        return Result("ai_vm_ram", PASS, "no host RAM conflict between the Docker VM and the local model")
+    gib = mem / GIB
+    if gib > AI_VM_MAX_GIB:
+        return Result(
+            "ai_vm_ram",
+            WARN,
+            f"Docker VM has {gib:.1f} GiB and {chat_model} needs about 4.9 GiB of host RAM: the host may swap",
+            "for the ai demos set Docker Desktop Memory to 24 GB, or use OLLAMA_CHAT_MODEL=qwen2.5-coder:3b",
+        )
+    return Result("ai_vm_ram", PASS, f"Docker VM has {gib:.1f} GiB, enough host RAM left for {chat_model}")
+
+
 # ---------------------------------------------------------------- output / main
 
 
@@ -460,9 +522,10 @@ def run_checks(
     profile: str,
     which: Callable[[str], str | None] = shutil.which,
     has_ipv6: bool = False,
+    ollama: tuple[int, Sequence[str], Fetch] | None = None,
 ) -> list[Result]:
     info = read_docker_info(runner, which)
-    return [
+    results = [
         check_docker_cli(info),
         check_docker_daemon(info),
         check_compose(runner, info),
@@ -470,6 +533,30 @@ def run_checks(
         check_ram(plat, info),
         check_ports(ports, profile, factory, runner, has_ipv6, stack_running(runner, info)),
     ]
+    if ollama is not None:  # only for the ai profile
+        port, models, fetch = ollama
+        results += [check_ollama(port, models, fetch), check_ai_vm_ram(info, models[0])]
+    return results
+
+
+def read_env_values(env_file: Path) -> dict[str, str]:
+    try:
+        return gen_env.read_values(env_file.read_text())
+    except (OSError, UnicodeDecodeError):
+        return {}
+
+
+def ollama_port(ports_file: Path, env_values: Mapping[str, str], environ: Mapping[str, str] = os.environ) -> int:
+    """Host port of Ollama: `[host_native.ai] ollama` of ports.toml, or PORT_OLLAMA from the shell or the env file."""
+    try:
+        with open(ports_file, "rb") as f:
+            port = tomllib.load(f).get("host_native", {}).get("ai", {}).get("ollama", 11434)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        raise UsageError(f"cannot read ports file {ports_file}: {e}") from e
+    raw = environ.get("PORT_OLLAMA") or env_values.get("PORT_OLLAMA") or str(port)
+    if not raw.isdecimal() or not 1 <= int(raw) <= 65535:
+        raise UsageError(f"invalid PORT_OLLAMA: {raw!r}")
+    return int(raw)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -496,7 +583,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         ports = apply_overrides(load_ports(args.ports_file, args.profile), args.env_file)
         plat = gather_platform(subprocess_runner)
-        results = run_checks(subprocess_runner, socket.socket, plat, ports, args.profile, has_ipv6=socket.has_ipv6)
+        ollama = None
+        if args.profile == AI_PROFILE:
+            env_values = read_env_values(args.env_file)
+            ollama = (
+                ollama_port(args.ports_file, env_values),
+                ollama_models(env_values),
+                http_fetch,
+            )
+        results = run_checks(
+            subprocess_runner, socket.socket, plat, ports, args.profile, has_ipv6=socket.has_ipv6, ollama=ollama
+        )
     except UsageError as e:
         print(f"doctor: error: {e}", file=sys.stderr)
         return 2

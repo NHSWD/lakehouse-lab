@@ -164,6 +164,16 @@
           "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\",container_label_com_docker_compose_service=~\"prometheus|grafana|dagster-exporter|cadvisor|postgres-exporter\"})) / (1.75 * 1073741824)",
           "legendFormat": "obs",
           "instant": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "F",
+          "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\",container_label_com_docker_compose_service=~\"chat\"})) / (2 * 1073741824)",
+          "legendFormat": "ai",
+          "instant": true
         }
       ],
       "id": 2
