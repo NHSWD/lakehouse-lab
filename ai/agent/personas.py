@@ -10,7 +10,7 @@ NOT_AGENT_PERSONAS = ("data_engineer",)  # same exclusion as cube.js; the audito
 
 
 def agent_personas(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
-    """The personas the chat may act as: CUBE_SQL_PERSONAS (.env, the list cube.js reads) minus the engineer."""
+    """The personas the chat may act as: CUBE_SQL_PERSONAS (.env) minus NOT_AGENT_PERSONAS, mirroring cube.js."""
     env = os.environ if env is None else env
     listed = [p.strip() for p in env.get("CUBE_SQL_PERSONAS", "").split(",") if p.strip()]
     return tuple(p for p in listed if p not in NOT_AGENT_PERSONAS and p != "auditor")

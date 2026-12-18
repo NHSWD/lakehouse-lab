@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from ai.agent.personas import agent_personas
 from governance import rules
 from scripts import gen_env
 
@@ -27,6 +28,16 @@ def test_cube_wires_the_check_and_the_tag_only_from_the_validated_claim():
     service = COMPOSE.split("\n  cube:\n", 1)[1].split("\n  superset", 1)[0]
     assert "AI_AGENT_JWT_SECRET: ${AI_AGENT_JWT_SECRET:?run make env}" in service
     assert "agent_token" not in service
+
+
+def test_python_agent_personas_match_cube_js():
+    cube = (CUBE / "cube.js").read_text()
+    not_agent = re.search(r"NOT_AGENT_PERSONAS = \[([^\]]*)\]", cube).group(1)
+    not_agent = {p.strip().strip("\"'") for p in not_agent.split(",") if p.strip()}
+    env = gen_env.read_values(EXAMPLE)
+    cube_side = {p for p in env["CUBE_SQL_PERSONAS"].split(",") if p not in not_agent}
+    assert set(agent_personas(env)) == cube_side
+    assert tuple(agent_personas(env)) and "auditor" not in cube_side
 
 
 def test_the_agent_allow_list_matches_the_bi_personas_without_the_engineer_and_the_auditor():
