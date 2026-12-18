@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor env up down reset smoke-core smoke-etl smoke-governance smoke-bi smoke-obs smoke-ai eval-ai metadata-ingest demo-m1 demo-m2 demo-m3 demo-m4 demo-m5 stack-lock stack-unlock
+.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor env up down reset smoke-core smoke-etl smoke-governance smoke-bi smoke-obs smoke-ai eval-ai metadata-ingest demo-m1 demo-m2 demo-m3 demo-m4 demo-m5 stack-lock stack-unlock k8s-deps k8s-doctor k8s-up k8s-forward k8s-smoke k8s-down k8s-reset
 
 UV ?= uv
 BASE ?= origin/main
@@ -152,3 +152,33 @@ stack-lock: ## take the lock on the running Docker stack and ports (shared by al
 
 stack-unlock: ## release the stack lock (no owner check: anyone may release it)
 	@lock=$(STACK_LOCK); rm -f "$$lock/owner"; rmdir "$$lock" && echo "stack lock released"
+
+# Kubernetes on minikube (ADR-0010). scripts/k8s.py pins every kubectl/helm/minikube call to the context `minikube` and refuses anything else.
+# Hold `make stack-lock` while using them; Compose and minikube share the Docker VM.
+K8S_PY := $(MAKEFILE_DIR)scripts/k8s.py
+
+k8s-doctor: ## K8s preflight: tools, Compose stopped, free disk in the Docker VM
+	python3 -I "$(K8S_PY)" doctor
+
+k8s-deps: ## fetch the pinned upstream chart archives (git-ignored; Chart.lock is committed)
+	python3 -I "$(K8S_PY)" deps
+
+k8s-up: ## start minikube and install the profiles: make k8s-up PROFILES=etl (core always included; budget-guarded)
+	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
+		python3 -I "$(MAKEFILE_DIR)scripts/gen_env.py" --env "$$LAKEHOUSE_ENV_FILE" || exit $$?; \
+		python3 -I "$(K8S_PY)" up --profiles "$$PROFILES"
+
+k8s-forward: ## port-forward the host ports of deploy/ports.toml to the cluster (foreground; Ctrl-C stops): make k8s-forward PROFILES=etl
+	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
+		python3 -I "$(K8S_PY)" forward --profiles "$$PROFILES"
+
+k8s-smoke: ## smoke the cluster (core, plus etl with PROFILES=etl): pods, Jobs, Trino CTAS, Dagster, shop API, Redpanda, JupyterLab
+	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
+		python3 -I "$(K8S_PY)" smoke --profiles "$$PROFILES"
+
+k8s-down: ## uninstall the releases (volumes and the cluster are kept)
+	python3 -I "$(K8S_PY)" down
+
+k8s-reset: ## DESTROY the minikube cluster and its data (needs CONFIRM=yes)
+	@[ "$$CONFIRM" = yes ] || { echo "refusing: this deletes the minikube cluster and all its data; rerun with CONFIRM=yes"; exit 2; }
+	python3 -I "$(K8S_PY)" reset

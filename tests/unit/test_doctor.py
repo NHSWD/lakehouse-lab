@@ -416,10 +416,12 @@ def test_run_checks_all_healthy():
             return 0, json.dumps(info_ok().data), ""
         if argv[:2] == ["docker", "compose"]:
             return 0, "5.8.1\n", ""
+        if argv[0] == "kustomize":
+            return 0, "v5.8.3\n", ""
         return 0, "", ""
 
     res = d.run_checks(run, factory(), ARM, PORTS, "core", which=which_ok, has_ipv6=True)
-    assert [r.id for r in res] == ["docker_cli", "docker_daemon", "docker_compose", "arch", "ram", "ports"]
+    assert [r.id for r in res] == ["docker_cli", "docker_daemon", "docker_compose", "kustomize", "arch", "ram", "ports"]
     assert all(r.status == d.PASS for r in res)
 
 
@@ -571,3 +573,11 @@ def test_langsmith_warns_only_when_flag_and_key_are_set():
     assert d.check_langsmith({"LANGSMITH_TRACING": "true"}, {}).status == d.PASS
     assert d.check_langsmith({"LANGSMITH_API_KEY": "k"}, {}).status == d.PASS
     assert d.check_langsmith({"LANGSMITH_TRACING": "true", "LANGSMITH_API_KEY": "k"}, {}).status == d.WARN
+
+
+def test_kustomize_missing_is_a_warning_not_a_failure():
+    def run(argv, t):
+        raise FileNotFoundError(argv[0])
+
+    r = d.check_kustomize(run)
+    assert r.status == d.WARN and "brew install kustomize" in r.fix

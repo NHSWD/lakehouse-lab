@@ -29,8 +29,8 @@ One-shot work is a Job, not a Helm hook. Chart versions are pinned; the repo URL
 | trino | `trino/trino` 1.45.0 | `fullnameOverride: trino`, `server.workers: 0`, `/etc/trino` through `configMounts`, our digest |
 | polaris | `polaris/polaris` 1.9.1 | set `image.tag` to our `tag@digest` explicitly (chart default is 1.9.0), relational-jdbc persistence; bootstrap and catalog-init are own Jobs |
 | seaweedfs | `seaweedfs/seaweedfs` 4.58.0 | `allInOne.enabled`, other roles off, `global.seaweedfs.createClusterRole=false`; alias Services `seaweedfs`, `seaweedfs-s3` |
-| dagster | `dagster/dagster`, chart pin = our image version (1.13.33) if the repo has it, else 1.13.34 (P7 checks) | our image as user-code deployment, `DefaultRunLauncher`, bundled Postgres, RabbitMQ, Redis, Flower and ingress off, alias `dagster-webserver` |
-| redpanda | `redpanda/redpanda` 26.3.2 | single broker, console, TLS, external and monitoring off; **explicit memory** (container 768Mi, redpanda 512Mi, reserve 100Mi, cores `"1"`); Kafka listener on **9092** as in Compose |
+| dagster | **own templates** (P7, was `dagster/dagster` 1.13.33) | webserver, code server plus daemon, from our image and the Compose `dagster.yaml`/`workspace.yaml`; the upstream chart splits daemon and code server into more pods and needs its own Postgres secret and run launcher setup, none of which the one-container Compose design uses. Fallback of s3 |
+| redpanda | **own StatefulSet** (P7, was `redpanda/redpanda` 26.3.2) | the Compose command line (dev-container, `--smp=1`, `--memory=512M`, Kafka listener 9092) on our digest; the chart renders TLS, sidecars and RBAC that a single dev broker does not need and its resources are set by a Go template that cannot be pinned to 768Mi plainly |
 | keycloak | `codecentric/keycloakx` 7.4.1 | alias `keycloak` (chart Service is `<name>-http`); `KC_HOSTNAME=http://localhost:8180` and `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` (r6 s3) |
 | oauth2-proxy (x2) | `oauth2-proxy/oauth2-proxy` 10.7.4 | two releases, our env-var config, `SKIP_OIDC_DISCOVERY` as in Compose |
 | opensearch | `opensearch-project/opensearch` 3.11.0 chart, **our 3.4.0 image** | `singleNode`, `DISABLE_SECURITY_PLUGIN=true`; chart's unpinned `busybox:latest` persistence init container is replaced by overlay (s3) |
@@ -138,3 +138,14 @@ k8s v1.35.1. Local `make demo-m6` stays the authoritative gate.
 ## Review
 After Q6 measures requests, limits, peaks and node size, amend the `[k8s]` numbers and this ADR if a peak exceeds 85% of its limit or
 the guard is within 10% of the VM.
+
+## P7 amendments (2026-12-18)
+
+- **etl is own templates.** Dagster and Redpanda use the library chart (rows above); the drift test therefore compares them with Compose one to one.
+  Spark, JupyterLab, shop API and the clickstream Job were already own templates. No Kustomize overlay exists yet.
+- **Image tags.** The charts reference the Compose tags (`lakehouse/dagster:1.13.33`, ...) so the drift test can compare images; `scripts/k8s.py`
+  builds them with the host Docker, loads them into the node and records the image ID in the git-ignored `.k8s/images.json`; a changed ID
+  restarts the workloads. Content-hash tags (above) move to P8, when Superset needs a registry-style pull.
+- **Cross-namespace names.** ExternalName Services for every long-running Compose service of another profile (plus `seaweedfs-s3`) are rendered by
+  `scripts/k8s.py` from `docker compose config` and applied outside Helm; a unit test checks the map against `depends_on`.
+

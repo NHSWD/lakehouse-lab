@@ -1,0 +1,227 @@
+import json
+import os
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+import k8s  # noqa: E402
+
+BUDGETS = tomllib.loads((ROOT / "deploy" / "budgets.toml").read_text())
+GIB = 2**30
+
+
+def test_only_the_minikube_context_is_accepted():
+    k8s.require_minikube(["minikube", "prod"], ["minikube"])
+    for contexts, nodes in (
+        (["prod"], []),
+        (["docker-desktop"], ["docker-desktop"]),
+        (["minikube", "prod"], ["gke-node-1"]),
+        (["minikube"], []),
+    ):
+        with pytest.raises(k8s.Refused):
+            k8s.require_minikube(contexts, nodes)
+    with pytest.raises(k8s.Refused, match="expected exactly"):
+        k8s.require_minikube(["minikube"], ["minikube", "other"])
+
+
+def test_every_cluster_call_is_pinned_to_the_minikube_context():
+    calls = []
+
+    def fake(argv, stdin, timeout):
+        calls.append(list(argv))
+        return 0, "{}", ""
+
+    c = k8s.Cluster(runner=fake)
+    c.kubectl("get", "pods")
+    c.helm("list")
+    c.minikube("status")
+    assert calls[0][:3] == ["kubectl", "--context", "minikube"]
+    assert calls[1][:3] == ["helm", "--kube-context", "minikube"]
+    assert calls[2][:3] == ["minikube", "-p", "minikube"]
+
+
+def test_guard_refuses_a_foreign_cluster_before_any_change():
+    seen = []
+
+    def fake(argv, stdin, timeout):
+        seen.append(list(argv))
+        if argv[-2:] == ["-o", "name"]:
+            return 0, "prod\nminikube\n", ""
+        return 0, "node/gke-1\n", ""
+
+    with pytest.raises(k8s.Refused):
+        k8s.Cluster(runner=fake).guard()
+    assert not [a for a in seen if "apply" in a or "install" in a]
+
+
+def test_main_down_refuses_foreign_context(capsys):
+    def fake(argv, stdin, timeout):
+        return (0, "prod\n", "") if argv[-2:] == ["-o", "name"] else (1, "", "")
+
+    assert k8s.main(["down"], cluster=k8s.Cluster(runner=fake)) == 1
+    assert "minikube" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("raw", ["etl", "etl,core", " core , etl ", ""])
+def test_profiles_normalise_with_core_first(raw):
+    assert k8s.normalize_profiles(raw)[0] == "core"
+
+
+@pytest.mark.parametrize("raw", ["governance", "bi", "etl;id", "ETL", "../x"])
+def test_unsupported_or_unsafe_profiles_are_refused(raw):
+    with pytest.raises(k8s.Refused):
+        k8s.normalize_profiles(raw)
+
+
+@pytest.mark.parametrize("profile", ["core", "etl"])
+def test_quota_and_limitrange_render_from_budgets(profile):
+    q = k8s.render_quota(profile, BUDGETS)["spec"]["hard"]
+    assert q["limits.memory"] == f"{int(BUDGETS['profiles'][profile] * 1024)}Mi"
+    assert q["requests.memory"] == f"{int(BUDGETS['k8s']['requests'][profile] * 1024)}Mi"
+    lr = k8s.render_limitrange(profile, BUDGETS)["spec"]["limits"][0]
+    assert (
+        lr["defaultRequest"]["memory"] == f"{BUDGETS['k8s']['request_min_mib']}Mi"
+        and lr["default"]["memory"] == "256Mi"
+    )
+    assert k8s.render_namespace(profile)["metadata"]["name"] == f"lakehouse-{profile}"
+
+
+def test_budget_guard_follows_the_formula():
+    k8s.budget_guard(["core", "etl"], BUDGETS, int(21.4 * GIB))  # 4.5 + 3.75 + 1.0 = 9.25 <= 19.4
+    with pytest.raises(k8s.Refused, match="exceed"):
+        k8s.budget_guard(["core", "etl"], BUDGETS, 10 * GIB)
+
+
+def test_secrets_split_from_plain_values():
+    plain, secret = k8s.split_env(
+        {
+            "S3_SECRET_KEY": "x",
+            "JUPYTER_TOKEN": "t",
+            "S3_ACCESS_KEY": "a",
+            "POLARIS_DB_PASSWORD": "p",
+            "PORT_TRINO": "8090",
+            "CPORT_TRINO": "8080",
+            "CPORT_TRINO_HTTPS": "8443",
+            "CPORT_DAGSTER_GRPC": "4000",
+            "CPORT_SPARK_UI": "4040",
+            "CPORT_SPARK_CONNECT": "15002",
+            "POLARIS_CATALOG": "lakehouse",
+        },
+        ["core"],
+    )
+    assert {"S3_SECRET_KEY", "JUPYTER_TOKEN", "S3_ACCESS_KEY", "POLARIS_DB_PASSWORD"} == set(secret)
+    assert plain["POLARIS_CATALOG"] == "lakehouse" and plain["PORT_TRINO"] == "8090" and plain["TRINO_AUTH"] == "none"
+    assert not any("SECRET" in k or "PASSWORD" in k for k in plain)
+
+
+def test_secret_objects_are_base64_and_never_logged_as_plain():
+    s = k8s.render_secret("x", "ns", {"a": "hunter2"})
+    assert s["data"]["a"] != "hunter2" and "hunter2" not in json.dumps(s)
+
+
+COMPOSE = {
+    "services": {
+        "postgres": {"profiles": ["core"], "healthcheck": {}},
+        "trino": {"profiles": ["core"], "healthcheck": {}},
+        "polaris-bootstrap": {"profiles": ["core"], "restart": "no"},
+        "spark": {"profiles": ["etl"], "healthcheck": {}},
+        "clickstream-producer": {"profiles": ["etl"], "healthcheck": {}, "scale": 0},
+        "keycloak": {"profiles": ["governance"], "healthcheck": {}},
+    }
+}
+
+
+def test_alias_map_covers_other_profiles_only():
+    m = k8s.alias_map(COMPOSE, ["core", "etl"])
+    assert m["etl"] == {"postgres": "core", "seaweedfs-s3": "core", "trino": "core"}
+    assert m["core"] == {"spark": "etl"}
+    a = k8s.render_alias("trino", "core", "etl")
+    assert a["spec"] == {"type": "ExternalName", "externalName": "trino.lakehouse-core.svc.cluster.local"}
+
+
+def test_alias_map_covers_every_cross_profile_reference_in_compose():
+    """Every etl service that depends on a core service resolves that name in lakehouse-etl."""
+    compose = yaml.safe_load((ROOT / "deploy/compose/docker-compose.yml").read_text())["services"]
+    aliases = k8s.alias_map({"services": compose}, ["core", "etl"])["etl"]
+    core = {n for n, s in compose.items() if "core" in s.get("profiles", [])}
+    for name, svc in compose.items():
+        if "etl" not in svc.get("profiles", []):
+            continue
+        deps = svc.get("depends_on", {})
+        deps = list(deps) if isinstance(deps, (dict, list)) else []
+        for dep in deps:
+            if dep in core and "healthcheck" in compose[dep] and compose[dep].get("restart") != "no":
+                assert dep in aliases, f"{name} depends on core service {dep} without an alias"
+    env = (ROOT / ".env.example").read_text()
+    for host in ("postgres", "polaris", "seaweedfs-s3", "trino"):
+        assert host in aliases or host + ":" not in env
+    assert {"postgres", "polaris", "trino"} <= set(aliases)
+
+
+def test_repo_config_lists_https_repositories_only(tmp_path):
+    f = tmp_path / "Chart.yaml"
+    f.write_text("dependencies:\n  - repository: https://example.org/charts\n  - repository: file://../lib\n")
+    out = yaml.safe_load(k8s.repo_config([f]))
+    assert [r["url"] for r in out["repositories"]] == ["https://example.org/charts"]
+
+
+def test_forward_plan_uses_ports_toml_host_and_container_ports():
+    ports = tomllib.loads((ROOT / "deploy/ports.toml").read_text())
+    plan = k8s.forward_plan(ports, ["core", "etl"])
+    assert (
+        "lakehouse-etl",
+        "dagster-webserver",
+        ports["profiles"]["etl"]["dagster"],
+        ports["container"]["dagster"],
+    ) in plan
+    assert all(h != 0 for _, _, h, _ in plan)
+    assert not [p for p in k8s.forward_plan(ports, ["core"]) if p[0] == "lakehouse-etl"]
+
+
+def test_cli_modules_use_no_shell():
+    src = (ROOT / "scripts" / "k8s.py").read_text()
+    assert "shell=True" not in src and "os.system" not in src
+
+
+# ---- Makefile and settings ----
+
+
+def make(*args):
+    return subprocess.run(["make", "-f", str(ROOT / "Makefile"), *args], cwd=ROOT, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("target", ["k8s-up", "k8s-forward", "k8s-smoke"])
+@pytest.mark.parametrize("profiles", ["etl; echo INJECTED", "$$(echo INJECTED)", "`id`", "etl|id", "a>b"])
+def test_k8s_targets_reject_unsafe_profiles(target, profiles):
+    r = make(target, f"PROFILES={profiles}")
+    assert r.returncode == 2 and "invalid PROFILES" in r.stdout
+    assert "INJECTED" not in r.stdout.replace("echo INJECTED", "")
+
+
+def test_k8s_reset_needs_confirm():
+    r = make("k8s-reset")
+    assert r.returncode == 2 and "CONFIRM=yes" in r.stdout
+
+
+def test_k8s_targets_are_documented_and_phony():
+    text = (ROOT / "Makefile").read_text()
+    phony = next(line for line in text.splitlines() if line.startswith(".PHONY"))
+    helptext = make("help").stdout
+    for t in ("k8s-deps", "k8s-doctor", "k8s-up", "k8s-forward", "k8s-smoke", "k8s-down", "k8s-reset"):
+        assert t in phony.split() and f"  {t} " in helptext
+
+
+def test_settings_allow_only_make_k8s_targets_never_raw_kubectl_or_helm():
+    perms = json.loads((ROOT / ".claude/settings.json").read_text())["permissions"]
+    allow = perms["allow"]
+    assert not [a for a in allow if any(t in a for t in ("kubectl", "helm", "minikube", "k8s.py"))]
+    k8s_allows = [a for a in allow if "make k8s-" in a]
+    assert k8s_allows and not [a for a in k8s_allows if "*" in a or ":" in a]
+    assert "Bash(make k8s-reset)" not in allow, "k8s-reset destroys the cluster and stays a prompt"
+    assert os.path.exists(ROOT / "Makefile")
