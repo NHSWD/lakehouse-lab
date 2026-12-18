@@ -1,0 +1,64 @@
+"""Streamlit chat (ADR-0008 s6): Keycloak login, then an answer with the generated Cube query and the persona.
+
+The persona comes from the `roles` claim of the validated ID token (`chat-<persona>`); the auditor is refused here,
+before any Cube token exists, and again by Cube. Needs `[auth]` secrets, written by launch.py.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+import streamlit as st  # noqa: E402
+
+from ai.agent import tracing  # noqa: E402
+from ai.agent.cube import CubeClient, CubeError  # noqa: E402
+from ai.agent.graph import ask, new_session  # noqa: E402
+from ai.agent.personas import PersonaError, persona_from_roles  # noqa: E402
+from ai.llm.factory import get_chat_model, get_embeddings  # noqa: E402
+from ai.rag.store import get_store, make_retriever  # noqa: E402
+
+
+@st.cache_resource
+def runtime():
+    """Built once per process: tracing hooks first (before any model call), then model, retriever and Cube client."""
+    tracing.configure(tracing.CHAT_PROJECT)
+    return get_chat_model(), make_retriever(get_store(get_embeddings())), CubeClient.from_env()
+
+
+def main() -> None:
+    st.set_page_config(page_title="Data chat", layout="centered")
+    st.title("Data chat")
+    if not st.user.is_logged_in:
+        st.write("Sign in with your lakehouse account.")
+        st.button("Log in with Keycloak", on_click=st.login)
+        return
+    try:
+        persona = persona_from_roles(st.user.get("roles"))
+    except PersonaError as e:
+        st.error(str(e))
+        st.button("Log out", on_click=st.logout)
+        return
+    st.caption(f"Signed in as {st.user.get('preferred_username', '?')} - persona: {persona}")
+    st.button("Log out", on_click=st.logout)
+    question = st.chat_input("Ask about revenue, orders, funnel ...")
+    if not question:
+        return
+    st.chat_message("user").write(question)
+    model, retrieve, cube = runtime()
+    with st.chat_message("assistant"), st.spinner("Thinking ..."):
+        try:
+            turn = ask(question, new_session(persona, retrieve, cube), model)
+        except (CubeError, PermissionError) as e:
+            st.error(str(e))
+            return
+        st.write(turn.answer)
+        st.caption(f"Persona: {turn.persona} - {turn.latency_s}s")
+        for q in turn.queries:
+            st.code(json.dumps(q, indent=2), language="json")
+
+
+main()

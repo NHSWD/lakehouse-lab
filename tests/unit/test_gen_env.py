@@ -85,6 +85,9 @@ NON_SECRET = {
     "OLLAMA_URL": "http://host.docker.internal:11434",
     "OLLAMA_CHAT_MODEL": "qwen2.5:7b",
     "OLLAMA_EMBED_MODEL": "nomic-embed-text",
+    "ANTHROPIC_MODEL": "claude-sonnet-5-5",  # provider off by default, no key
+    "LANGSMITH_TRACING": "false",  # ADR-0009 s4: opt-in, off and keyless by default
+    "LANGSMITH_API_KEY": "",
 }
 
 

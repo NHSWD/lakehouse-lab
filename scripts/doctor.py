@@ -463,6 +463,22 @@ def check_ollama(port: int, models: Sequence[str], fetch: Fetch) -> Result:
     return Result("ollama", PASS, f"Ollama answers on port {port}, models pulled: {', '.join(models)}")
 
 
+def check_langsmith(env_values: Mapping[str, str], environ: Mapping[str, str] = os.environ) -> Result:
+    """ADR-0009 s4: LangSmith tracing sends traces off the host, so warn when it is on (flag and key both set)."""
+
+    def get(name: str) -> str:
+        return environ.get(name) or env_values.get(name) or ""
+
+    if get("LANGSMITH_TRACING").lower() == "true" and get("LANGSMITH_API_KEY"):
+        return Result(
+            "langsmith",
+            WARN,
+            "LangSmith tracing is on: questions, prompts, queries and answers leave this host (rows are redacted)",
+            "set LANGSMITH_TRACING=false in .env to keep everything local",
+        )
+    return Result("langsmith", PASS, "LangSmith tracing is off: nothing leaves the host")
+
+
 def check_ai_vm_ram(info: DockerInfo, chat_model: str) -> Result:
     mem = (info.data or {}).get("MemTotal") if info.ok else None
     if not isinstance(mem, int) or isinstance(mem, bool) or mem <= 0 or "7b" not in chat_model.lower():
@@ -594,6 +610,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         results = run_checks(
             subprocess_runner, socket.socket, plat, ports, args.profile, has_ipv6=socket.has_ipv6, ollama=ollama
         )
+        if ollama is not None:
+            results.append(check_langsmith(env_values))
     except UsageError as e:
         print(f"doctor: error: {e}", file=sys.stderr)
         return 2

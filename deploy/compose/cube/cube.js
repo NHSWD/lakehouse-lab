@@ -16,7 +16,7 @@ const PERSONAS = (process.env.CUBE_SQL_PERSONAS || "").split(",").map((p) => p.t
 const SERVICE_USER = "service-account-svc-cube";
 const REFRESH_MARGIN_MS = 60 * 1000; // renew a minute before expiry (access.token.lifespan of svc-cube is 900 s)
 
-// The agent may act as the SQL personas (CUBE_SQL_PERSONAS, the one list) except the engineer; never the auditor.
+// The agent may act as the SQL personas (CUBE_SQL_PERSONAS) minus NOT_AGENT_PERSONAS (data_engineer); the auditor is not in CUBE_SQL_PERSONAS, so never.
 const AGENT_PERSONAS = PERSONAS.filter((p) => !NOT_AGENT_PERSONAS.includes(p));
 
 // Cube answers 500 for a plain Error and 403 for its own CubejsHandlerError.

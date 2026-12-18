@@ -12,6 +12,9 @@ from semantic import compile as sc
 ROOT = Path(__file__).resolve().parents[2]
 CUBES = sc.load_cubes()
 GOLD = {m for m in re.findall(r"(?m)^  - name: (\w+)$", (ROOT / "transform/models/gold/schema.yml").read_text())}
+GOLD |= {
+    m for m in re.findall(r"(?m)^  - name: (\w+)$", (ROOT / "transform/snapshots/dim_customer.yml").read_text())
+}  # snapshot
 METRICS = ["revenue", "orders", "aov", "units", "page_views", "conversion"]
 
 
@@ -39,7 +42,11 @@ def test_every_governed_metric_is_defined_once():
 
 
 def test_cube_columns_exist_in_gold_contract():
-    schema = (ROOT / "transform/models/gold/schema.yml").read_text()
+    schema = (
+        (ROOT / "transform/models/gold/schema.yml").read_text()
+        + "\n"
+        + (ROOT / "transform/snapshots/dim_customer.yml").read_text()
+    )
     for name, cube in CUBES.items():
         if "sql_table" not in cube:
             continue
@@ -133,3 +140,31 @@ def test_regional_analyst_sees_only_their_countries_in_every_metric(con):
     # funnel: anonymous sessions (null country) drop out for the regional persona, like Trino's filter
     (conv,) = run(con, "funnel", ["conversion"], where=flt)[0]
     assert float(conv) == pytest.approx(2 / 2)
+
+
+def test_dim_customer_exposes_exactly_the_pii_columns_tagged_in_the_snapshot_and_rules_agree():
+    """#202: Cube passes PII through; Trino's masks decide what a persona sees (check_pii.py proves it live)."""
+    from governance.rules import pii_columns
+    from semantic import check_pii
+
+    cube = CUBES["dim_customer"]
+    pii_dims = {d["name"] for d in cube["dimensions"] if d.get("meta", {}).get("pii")}
+    snapshot = ROOT / "transform/snapshots/dim_customer.yml"
+    assert pii_dims == set(pii_columns(snapshot, "dim_customer")) == set(check_pii.COLUMNS)
+    assert check_pii.expected() == {
+        "analyst": "masked",
+        "regional_analyst": "masked",
+        "business_user": "masked",
+        "data_scientist": "hashed",
+    }
+
+
+def test_pii_shapes_tell_masked_from_hashed_values():
+    from semantic import check_pii as c
+
+    masked = {"name": "****", "email": "****@example.com", "phone": "***-1234", "address": "****"}
+    hashed = dict.fromkeys(c.COLUMNS, "A1" * 32)  # Trino to_hex is uppercase
+    assert c.wrong("hashed", dict.fromkeys(c.COLUMNS, "a1" * 32)) == []
+    clear = {"name": "Ada Lovelace", "email": "ada@example.com", "phone": "555-1234", "address": "1 Main St"}
+    assert c.wrong("masked", masked) == [] and c.wrong("hashed", hashed) == []
+    assert c.wrong("masked", clear) == list(c.COLUMNS) and c.wrong("hashed", masked) == list(c.COLUMNS)
