@@ -163,7 +163,8 @@ def test_pii_shapes_tell_masked_from_hashed_values():
     from semantic import check_pii as c
 
     masked = {"name": "****", "email": "****@example.com", "phone": "***-1234", "address": "****"}
-    hashed = dict.fromkeys(c.COLUMNS, "a" * 64)
+    hashed = dict.fromkeys(c.COLUMNS, "A1" * 32)  # Trino to_hex is uppercase
+    assert c.wrong("hashed", dict.fromkeys(c.COLUMNS, "a1" * 32)) == []
     clear = {"name": "Ada Lovelace", "email": "ada@example.com", "phone": "555-1234", "address": "1 Main St"}
     assert c.wrong("masked", masked) == [] and c.wrong("hashed", hashed) == []
     assert c.wrong("masked", clear) == list(c.COLUMNS) and c.wrong("hashed", masked) == list(c.COLUMNS)

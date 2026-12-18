@@ -3,15 +3,20 @@
 
 Expectations come from `rules.json` (the masks Trino enforces): `analyst`, `regional_analyst` and `business_user` see
 masked PII, `data_scientist` sees SHA-256 hashes. Cube only passes the values through. Needs
-`make up PROFILES=etl,governance,bi` with the M2 pipeline run.
+`make up PROFILES=etl,governance,bi` with the M2 pipeline run. The SQL half runs `psql` inside the postgres container
+(the Cube SQL API is internal, no host port).
 Usage: uv run python -m semantic.check_pii [--env PATH]   Exit 0 = every expectation held.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
+import os
 import re
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -19,13 +24,14 @@ import urllib.request
 from pathlib import Path
 
 import jwt
-import psycopg
 
 ROOT = Path(__file__).resolve().parent.parent
+COMPOSE = ROOT / "deploy/compose/docker-compose.yml"
 RULES = ROOT / "deploy/compose/trino/rules.json"
+env_file_path = ROOT / ".env"
 COLUMNS = ("name", "email", "phone", "address")
 SHAPES = {  # what a value looks like once Trino has applied the mask of that kind
-    "hashed": {c: re.compile(r"^[0-9a-f]{64}$") for c in COLUMNS},
+    "hashed": {c: re.compile(r"^[0-9a-fA-F]{64}$") for c in COLUMNS},
     "masked": {
         "name": re.compile(r"^\*\*\*\*$"),
         "email": re.compile(r"^\*\*\*\*@.+"),
@@ -69,12 +75,19 @@ def rest_rows(base: str, secret: str, persona: str, agent: bool = False) -> list
     raise TimeoutError("Cube kept answering 'Continue wait'")
 
 
-def sql_rows(host: str, port: int, password: str, persona: str) -> list[dict]:
-    with psycopg.connect(
-        host=host, port=port, user=persona, password=password, dbname="cube", connect_timeout=10
-    ) as con:
-        cur = con.execute(f"SELECT {', '.join(COLUMNS)} FROM dim_customer LIMIT 5")
-        return [dict(zip(COLUMNS, r, strict=True)) for r in cur.fetchall()]
+def sql_rows(env: dict[str, str], persona: str) -> list[dict]:
+    """The Cube SQL API has no host port (ports.toml), so psql runs in the postgres container (compose network)."""
+    cmd = [
+        "docker", "compose", "-f", str(COMPOSE), "--profile", "*", "exec", "-T", "-e", "PGPASSWORD", "postgres",
+        "psql", "--csv", "-h", "cube", "-p", str(env["CPORT_CUBE_SQL"]), "-U", persona, "-d", "cube",
+        "-c", f"SELECT {', '.join(COLUMNS)} FROM dim_customer LIMIT 5",
+    ]  # fmt: skip
+    run_env = {**os.environ, "PGPASSWORD": env["CUBE_SQL_PASSWORD"], "TRINO_AUTH": os.environ.get("TRINO_AUTH", "none")}
+    run_env["COMPOSE_ENV_FILES"] = os.environ.get("COMPOSE_ENV_FILES", str(env_file_path))
+    out = subprocess.run(cmd, env=run_env, capture_output=True, text=True, timeout=90, check=False)
+    if out.returncode:
+        raise RuntimeError(out.stderr.strip().splitlines()[-1] if out.stderr.strip() else "psql failed")
+    return list(csv.DictReader(io.StringIO(out.stdout)))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -83,7 +96,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--env", type=Path, default=ROOT / ".env")
-    env = read_values(p.parse_args(argv).env.read_text())
+    global env_file_path
+    env_file_path = p.parse_args(argv).env
+    env = read_values(env_file_path.read_text())
     base = f"http://127.0.0.1:{env['PORT_CUBE_API']}"
     failures = 0
     for persona, kind in sorted(expected().items()):
@@ -91,9 +106,7 @@ def main(argv: list[str] | None = None) -> int:
             ("REST", lambda persona=persona: rest_rows(base, env["CUBE_API_SECRET"], persona)),
             (
                 "SQL",
-                lambda persona=persona: sql_rows(
-                    "127.0.0.1", int(env["PORT_CUBE_SQL"]), env["CUBE_SQL_PASSWORD"], persona
-                ),
+                lambda persona=persona: sql_rows(env, persona),
             ),
         ):
             try:
