@@ -1,0 +1,9 @@
+apiVersion: v2
+name: etl
+description: lab etl profile (ADR-0010) - Spark, Dagster, Redpanda, shop API and JupyterLab (own templates, ADR-0010 s3) in the lakehouse-etl namespace
+type: application
+version: 0.1.0
+dependencies:
+  - name: lib
+    version: 0.1.0
+    repository: file://../lib

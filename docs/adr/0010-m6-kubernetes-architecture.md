@@ -29,8 +29,8 @@ One-shot work is a Job, not a Helm hook. Chart versions are pinned; the repo URL
 | trino | `trino/trino` 1.45.0 | `fullnameOverride: trino`, `server.workers: 0`, `/etc/trino` through `configMounts`, our digest |
 | polaris | `polaris/polaris` 1.9.1 | set `image.tag` to our `tag@digest` explicitly (chart default is 1.9.0), relational-jdbc persistence; bootstrap and catalog-init are own Jobs |
 | seaweedfs | `seaweedfs/seaweedfs` 4.58.0 | `allInOne.enabled`, other roles off, `global.seaweedfs.createClusterRole=false`; alias Services `seaweedfs`, `seaweedfs-s3` |
-| dagster | `dagster/dagster`, chart pin = our image version (1.13.33) if the repo has it, else 1.13.34 (P7 checks) | our image as user-code deployment, `DefaultRunLauncher`, bundled Postgres, RabbitMQ, Redis, Flower and ingress off, alias `dagster-webserver` |
-| redpanda | `redpanda/redpanda` 26.3.2 | single broker, console, TLS, external and monitoring off; **explicit memory** (container 768Mi, redpanda 512Mi, reserve 100Mi, cores `"1"`); Kafka listener on **9092** as in Compose |
+| dagster | **own templates** (P7, was `dagster/dagster` 1.13.33) | webserver, code server plus daemon, from our image and the Compose `dagster.yaml`/`workspace.yaml`; the upstream chart splits daemon and code server into more pods and needs its own Postgres secret and run launcher setup, none of which the one-container Compose design uses. Fallback of s3 |
+| redpanda | **own StatefulSet** (P7, was `redpanda/redpanda` 26.3.2) | the Compose command line (dev-container, `--smp=1`, `--memory=512M`, Kafka listener 9092) on our digest; the chart renders TLS, sidecars and RBAC that a single dev broker does not need and its resources are set by a Go template that cannot be pinned to 768Mi plainly |
 | keycloak | `codecentric/keycloakx` 7.4.1 | alias `keycloak` (chart Service is `<name>-http`); `KC_HOSTNAME=http://localhost:8180` and `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` (r6 s3) |
 | oauth2-proxy (x2) | `oauth2-proxy/oauth2-proxy` 10.7.4 | two releases, our env-var config, `SKIP_OIDC_DISCOVERY` as in Compose |
 | opensearch | `opensearch-project/opensearch` 3.11.0 chart, **our 3.4.0 image** | `singleNode`, `DISABLE_SECURITY_PLUGIN=true`; chart's unpinned `busybox:latest` persistence init container is replaced by overlay (s3) |
@@ -90,7 +90,7 @@ add: the chart, what is patched, and why values could not do it. A PR that adds 
   R6 recommended 24; the executive chose 22 because at 25.4 GiB host swap nearly filled with `qwen2.5:7b` loaded. Floor is about 18 GiB.
 - Node allocatable is the **whole VM**, not `--memory` (r6 s2), and a node over the cgroup limit is OOM-killed, not evicted. So
   `scripts/k8s.py` computes the guard itself: `sum(requests) + control_plane <= MemTotal - margin`, with the numbers in `[k8s]`.
-  Today that is 14.25 + 1.0 against 21.4 - 2.0.
+  Today that is 14.75 + 1.0 against 21.4 - 2.0 (the requests sum to 14.75 since P7 raised core to 5.0).
 - Limits may overcommit up to the 25.25 GiB sum of the profile budgets on K8s only; the Compose rule is unchanged.
 - Disk: `k8s-doctor` requires >= 20 GB free in the Docker VM disk (the images exist up to three times, r6 s2).
 - Compose and minikube never run together (stack-lock). At a 22 GiB VM the Compose combinations above 21 GiB of limits do not
@@ -99,7 +99,7 @@ add: the chart, what is patched, and why values could not do it. A PR that adds 
   measuring and amends the `[k8s]` section through an ADR-0002 amendment.
 
 ### 8. Image delivery
-Default: **`minikube image build -t <name>:<content-hash>`** from the same Dockerfiles as Compose. The hash covers the Dockerfile,
+Default (P7 uses the Compose tags instead; content-hash tags arrive in P8, see the P7 amendments): **`minikube image build -t <name>:<content-hash>`** from the same Dockerfiles as Compose. The hash covers the Dockerfile,
 its context inputs and the lock files, and `scripts/k8s.py` skips tags already in the node (`minikube image ls`). The Compose tags
 and digests stay the source for the drift test, which compares the pinned base images and tags, not built layers.
 `K8S_IMAGES=load` runs `minikube image load` of the Compose-built images instead (exact parity, about 6 min cold, extra disk).
@@ -138,3 +138,39 @@ k8s v1.35.1. Local `make demo-m6` stays the authoritative gate.
 ## Review
 After Q6 measures requests, limits, peaks and node size, amend the `[k8s]` numbers and this ADR if a peak exceeds 85% of its limit or
 the guard is within 10% of the VM.
+
+## P7 amendments (2026-12-18)
+
+- **etl is own templates.** Dagster and Redpanda use the library chart (rows above); the drift test therefore compares them with Compose one to one.
+  Spark, JupyterLab, shop API and the clickstream Job were already own templates. No Kustomize overlay exists yet.
+- **Image tags.** The charts reference the Compose tags (`lakehouse/dagster:1.13.33`, ...) so the drift test can compare images; `scripts/k8s.py`
+  builds them with the host Docker, loads them into the node and records the image ID in the git-ignored `.k8s/images.json`; a changed ID
+  restarts the workloads. Content-hash tags (above) move to P8, when Superset needs a registry-style pull.
+- **Cross-namespace names.** ExternalName Services for every long-running Compose service of another profile (plus `seaweedfs-s3`) are rendered by
+  `scripts/k8s.py` from `docker compose config` and applied outside Helm; a unit test checks the map against `depends_on`.
+
+
+### Found by the first minikube run (2026-12-18)
+
+`make k8s-up PROFILES=etl` and `make k8s-smoke PROFILES=etl` pass on minikube (Docker VM 27 GiB, Compose stack stopped).
+
+- **Trino config.** subPath mounts into the upstream chart's read-only `/etc/trino` fail on the node (runc "not a directory"). All six Trino
+  files go into the chart's own ConfigMap through `coordinator.additionalConfigFiles` (`--set-file`); a same-named key overrides the generated
+  one. The chart's `health-check` reads the port from `config.properties`, so `scripts/k8s.py` resolves `${ENV:TRINO_*_PORT}` into
+  `.k8s/trino-config.properties`.
+- **Quota.** `[k8s.requests] core` is 5.0 GiB (was 4.5): Trino 2928Mi plus polaris, postgres, seaweedfs and the 256Mi bootstrap Job did not fit.
+  The upstream polaris and trino charts roll with a surge pod, which cannot fit under the namespace `limits.memory`; `scripts/k8s.py`
+  patches both Deployments to `Recreate` before and after each upgrade.
+- **Polaris.** Its storage credentials also go in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (the SDK default chain, as in Compose); without
+  them every Iceberg commit returns 500. Readiness is on the `polaris-mgmt` Service (8182), not `polaris`.
+- **Compose `command` is K8s `args`** (redpanda), and `SPARK_REMOTE` from the shared env ConfigMap is unset for the Spark server.
+- **Operating notes.** Do not kill `helm` mid-run (the release stays `pending-install`; `make k8s-down` clears it). After `make k8s-down`,
+  wait for the seaweedfs PVC to disappear before `make k8s-up`.
+
+### Inconsistencies resolved (2026-12-18)
+
+- **Aliases.** Namespaces, ResourceQuota and LimitRange render from `budgets.toml`; the ExternalName alias Services render from
+  `docker compose config` because `budgets.toml` has no service map (issue #232 words all four as "from budgets.toml").
+- **Image tags.** Content-hash tags (section 8) are P8 work; P7 ships the Compose tags with the image-ID state file.
+- **VM size.** The 22 GiB VM stays the target the guard and the docs assume. The P7 smoke run used this machine's 27 GiB VM, so it was not
+  measured at 22 GiB: Q6 repeats the full run at 22 GiB before M6 closes.

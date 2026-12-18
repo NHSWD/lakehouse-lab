@@ -39,3 +39,48 @@ jobs:
             f=tests/fixtures/compose/docker-compose.yml
           fi
           python3 -I scripts/budget.py --compose-file "$f" smoke
+
+  k8s-charts: # ADR-0010 s10: lint, template, kubeconform and the drift test; the nightly kind job is separate
+    runs-on: ubuntu-latest
+    env:
+      KUBECONFORM_VERSION: v0.8.0
+      KUSTOMIZE_VERSION: v5.8.3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.2
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: kubeconform and kustomize (checksum-verified)
+        run: |
+          set -eu
+          d="$(mktemp -d)"
+          base="https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}"
+          curl -fsSL -o "$d/kc.tgz" "$base/kubeconform-linux-amd64.tar.gz"
+          curl -fsSL -o "$d/kc.sums" "$base/CHECKSUMS"
+          (cd "$d" && grep ' kubeconform-linux-amd64.tar.gz$' kc.sums | sed 's/kubeconform-linux-amd64.tar.gz/kc.tgz/' | sha256sum -c -)
+          tar -xzf "$d/kc.tgz" -C "$d" kubeconform
+          base="https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}"
+          curl -fsSL -o "$d/ks.tgz" "$base/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$d/ks.sums" "$base/checksums.txt"
+          (cd "$d" && grep " kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz\$" ks.sums | sed "s/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz/ks.tgz/" | sha256sum -c -)
+          tar -xzf "$d/ks.tgz" -C "$d" kustomize
+          sudo install "$d/kubeconform" "$d/kustomize" /usr/local/bin/
+      - name: chart archives (pinned versions, Chart.lock)
+        run: python3 -I scripts/k8s.py deps
+      - name: helm lint and template, every profile combination, kubeconform
+        run: |
+          set -eu
+          cat="deploy/compose/trino/catalog/catalog.properties.tmpl"
+          for p in core etl; do
+            extra=""; [ "$p" = core ] && extra="--set-file trino.catalogs.ci=$cat"
+            helm lint "deploy/k8s/$p" $extra
+            helm template "lh-$p" "deploy/k8s/$p" -n "lakehouse-$p" --skip-tests $extra \
+              | kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.35.1 -
+          done
+          for k in deploy/k8s/*/kustomize; do [ -d "$k" ] && kustomize build "$k" >/dev/null; done; true
+      - name: drift test (images, memory limits and ports against docker-compose.yml)
+        run: uv run pytest tests/unit/test_k8s_drift.py -q

@@ -1,0 +1,15 @@
+dependencies:
+- name: trino
+  repository: https://trinodb.github.io/charts
+  version: 1.45.0
+- name: polaris
+  repository: https://downloads.apache.org/polaris/helm-chart
+  version: 1.9.1
+- name: seaweedfs
+  repository: https://seaweedfs.github.io/seaweedfs/helm
+  version: 4.58.0
+- name: lib
+  repository: file://../lib
+  version: 0.1.0
+digest: sha256:3eb7257d56023bb7c565aa30037ee0001868c712719366799e09fa6f4cd8a5fb
+generated: "2026-12-18T19:35:14.393377+01:00"

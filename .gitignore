@@ -14,7 +14,7 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+/lib/
 lib64/
 parts/
 sdist/
@@ -231,3 +231,7 @@ deploy/compose/trino/tls/
 
 # dbt run logs
 transform/logs/
+
+# Helm dependency archives (fetched by make k8s-deps) and scripts/k8s.py state
+deploy/k8s/*/charts/
+.k8s/

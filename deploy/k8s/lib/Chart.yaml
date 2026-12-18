@@ -1,0 +1,5 @@
+apiVersion: v2
+name: lib
+description: Own templates shared by the profile charts (ADR-0010 s1) - Deployment, StatefulSet, Job, Service and Service aliases from a values entry
+type: library
+version: 0.1.0
