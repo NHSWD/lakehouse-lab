@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor env up down reset smoke-core smoke-etl smoke-governance smoke-bi smoke-obs smoke-ai metadata-ingest demo-m1 demo-m2 demo-m3 demo-m4 stack-lock stack-unlock
+.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor env up down reset smoke-core smoke-etl smoke-governance smoke-bi smoke-obs smoke-ai eval-ai metadata-ingest demo-m1 demo-m2 demo-m3 demo-m4 stack-lock stack-unlock
 
 UV ?= uv
 BASE ?= origin/main
@@ -103,6 +103,9 @@ smoke-obs: ## obs smoke: Prometheus targets, cAdvisor and Postgres series, Grafa
 
 smoke-ai: ## ai smoke: chat health and port, pgvector in the core Postgres, rag-index exit, Ollama and its models (needs `make up PROFILES=ai`)
 	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/smoke_ai.sh
+
+eval-ai: ## run the agent on the Ollama model against the live Cube and score it vs Trino on gold (needs `make up PROFILES=etl,bi,ai` and Ollama; LangSmith only if LANGSMITH_TRACING=true)
+	$(UV) run python -m ai.evals --live
 
 metadata-ingest: ## ingest Trino, dbt and Dagster metadata into OpenMetadata and add the landing lineage (needs `make up PROFILES=etl,governance` and a dbt run)
 	COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" sh $(MAKEFILE_DIR)scripts/metadata_ingest.sh
