@@ -988,7 +988,7 @@ class Smoke:
             )
 
     def governance(self) -> None:
-        self.ready("governance", "opensearch-cluster-master")
+        self.ready("governance", "opensearch", "keycloak")
         self.c.kubectl("-n", ns("governance"), "wait", "--for=condition=complete", "job/governance-db", "--timeout=60s")
         self.ok("governance deployments and opensearch ready, governance-db completed")
         realm = self.env["KEYCLOAK_REALM"]
