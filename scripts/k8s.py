@@ -369,6 +369,8 @@ class Cluster:
 
     def apply(self, *objs: dict) -> None:
         # server-side: the rag-corpus ConfigMap is larger than the 256 KiB annotation client-side apply would add
+        if not objs:  # core alone has no cross-namespace aliases, and kubectl rejects an empty List
+            return
         self.kubectl(
             "apply",
             "--server-side",
