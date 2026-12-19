@@ -282,3 +282,14 @@ def test_down_waits_until_the_pods_are_gone():
 
     k8s.Cluster(runner=fake).down(["core"])
     assert calls[-1][-5:] == ["-n", "lakehouse-core", "--cascade", "foreground", "--wait"]
+
+
+def test_apply_with_no_objects_calls_nothing():
+    calls = []
+
+    def fake(argv, stdin, timeout):
+        calls.append(list(argv))
+        return 0, "", ""
+
+    k8s.Cluster(runner=fake).apply()
+    assert not calls
