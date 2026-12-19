@@ -1,0 +1,83 @@
+# ai profile, release lh-ai, namespace lakehouse-ai (ADR-0010). Images, memory limits and ports mirror
+# deploy/compose/docker-compose.yml; tests/unit/test_k8s_drift.py fails when they drift. Requests are the measured peak
+# (docs/runbooks/m5.md) x 1.25 rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
+# Own templates only: the chat (Streamlit) and the rag-index one-shot run lakehouse/ai:1, built from deploy/compose/ai by
+# scripts/k8s.py. Code is the same files Compose bind-mounts, shipped as ConfigMaps ai-code (ai/, apps/chat/) and rag-corpus
+# (the RAG sources), copied into an emptyDir by an init container. rag-index is a Helm hook after ai-db, so the index is built
+# before the chat starts (Compose: depends_on service_completed_successfully). OLLAMA_URL points at the host through
+# host.minikube.internal (scripts/k8s.py derived_env).
+
+waitImages:
+  curl: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
+  postgres: lakehouse/postgres:17.12-pgvector0.8.7
+
+commonEnvFrom: &envFrom
+  - configMapRef: {name: lakehouse-env}
+  - secretRef: {name: lakehouse-secrets}
+
+# Copies a ConfigMap whose keys are paths with "/" written as "--" (a ConfigMap key cannot hold a slash) into a directory tree.
+unflatten: &unflatten
+  command: [sh, -c, 'cd /src && for f in *; do d="/dst/$(echo "$f" | sed "s|--|/|g")"; mkdir -p "$(dirname "$d")"; cp "$f" "$d"; done']
+  resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
+
+
+workloads:
+  ai-db: # creates the rag role and database and the vector extension; a Helm pre-install hook, so the roles exist before the first pod starts. The SQL is the heredoc of
+    # scripts/ai_db.sh (scripts/k8s.py copies it into the ConfigMap db-bootstrap), one file per database.
+    kind: Job
+    image: lakehouse/postgres:17.12-pgvector0.8.7
+    annotations: {helm.sh/hook: "pre-install,pre-upgrade", helm.sh/hook-delete-policy: before-hook-creation, helm.sh/hook-weight: "-5"}
+    command: [sh, -c, 'for f in /sql/*.sql; do b=$(basename "$f" .sql); psql -v ON_ERROR_STOP=1 --quiet -h postgres -U postgres -d "${b#*-}" -f "$f" || exit 1; done']
+    envFrom: *envFrom
+    env:
+      - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: POSTGRES_PASSWORD}}}
+    resources: {requests: {memory: 64Mi}, limits: {memory: 128Mi}}
+    waitFor: [{name: wait-postgres, pg: postgres}]
+    volumes: [{name: sql, configMap: {name: db-bootstrap}}]
+    volumeMounts: [{name: sql, mountPath: /sql, readOnly: true}]
+
+  rag-index: # chunk the docs and model metadata into pgvector; a Helm hook (weight 0) after ai-db
+    kind: Job
+    image: lakehouse/ai:1
+    annotations: {helm.sh/hook: "pre-install,pre-upgrade", helm.sh/hook-delete-policy: before-hook-creation, helm.sh/hook-weight: "0"}
+    command: [python, -m, ai.rag.index]
+    envFrom: *envFrom
+    resources: {requests: {memory: 64Mi}, limits: {memory: 768Mi}} # request 64Mi: on an upgrade chat (448Mi) already holds the quota; the limit is the real bound
+    waitFor: [{name: wait-postgres, pg: postgres}]
+    initContainers:
+      - {name: unflatten-code, image: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17,
+         <<: *unflatten, volumeMounts: [{name: code-src, mountPath: /src, readOnly: true}, {name: app, mountPath: /dst}]}
+      - {name: unflatten-corpus, image: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17,
+         <<: *unflatten, volumeMounts: [{name: corpus-src, mountPath: /src, readOnly: true}, {name: repo, mountPath: /dst}]}
+    volumeMounts:
+      - {name: app, mountPath: /app, readOnly: true}
+      - {name: repo, mountPath: /repo, readOnly: true}
+    volumes:
+      - {name: code-src, configMap: {name: ai-code}}
+      - {name: corpus-src, configMap: {name: rag-corpus}}
+      - {name: app, emptyDir: {}}
+      - {name: repo, emptyDir: {}}
+
+  chat: # Streamlit with Keycloak OIDC (ADR-0008 s6)
+    kind: Deployment
+    image: lakehouse/ai:1
+    command: [python, /app/apps/chat/launch.py]
+    ports: {http: 8501}
+    envFrom: *envFrom
+    env:
+      - {name: CUBE_URL, value: "http://cube:4000"}
+    resources: {requests: {memory: 448Mi}, limits: {memory: 1024Mi}}
+    waitFor: [{name: wait-postgres, pg: postgres}]
+    initContainers:
+      - {name: unflatten-code, image: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17,
+         <<: *unflatten, volumeMounts: [{name: code-src, mountPath: /src, readOnly: true}, {name: app, mountPath: /dst}]}
+    volumeMounts:
+      - {name: app, mountPath: /app, readOnly: true}
+    volumes:
+      - {name: code-src, configMap: {name: ai-code}}
+      - {name: app, emptyDir: {}}
+    readinessProbe:
+      httpGet: {path: /_stcore/health, port: http}
+      periodSeconds: 10
+      timeoutSeconds: 4
+      failureThreshold: 20

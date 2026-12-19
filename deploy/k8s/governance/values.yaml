@@ -1,0 +1,154 @@
+# governance profile, release lh-governance, namespace lakehouse-governance (ADR-0010). Images, memory limits and ports mirror
+# deploy/compose/docker-compose.yml; tests/unit/test_k8s_drift.py fails when they drift. Requests are the measured peak
+# (docs/runbooks/m5.md) x 1.25 rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
+# Upstream charts: keycloakx, oauth2-proxy (two releases), opensearch, openmetadata. Own template: audit-writer.
+# scripts/k8s.py creates the ConfigMaps lakehouse-env, keycloak-realm, audit-writer-code, oauth2-proxy-dagster-env and
+# oauth2-proxy-jupyter-env and the Secrets lakehouse-secrets, trino-tls, oauth2-proxy-dagster and oauth2-proxy-jupyter.
+# Secrets are never in values: the charts read them from lakehouse-secrets (native Secret rendered from .env).
+
+waitImages:
+  curl: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
+  postgres: lakehouse/postgres:17.12-pgvector0.8.7
+
+commonEnvFrom: &envFrom
+  - configMapRef: {name: lakehouse-env}
+  - secretRef: {name: lakehouse-secrets}
+
+keycloakx:
+  fullnameOverride: keycloak
+  image:
+    repository: quay.io/keycloak/keycloak
+    tag: "26.8.3"
+    digest: sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
+  command: []
+  args: [start, --import-realm]
+  http: {relativePath: "/"}
+  dbchecker: {enabled: false}
+  database: {vendor: postgres, hostname: postgres, port: 5432, database: keycloak, username: keycloak,
+    existingSecret: lakehouse-secrets, existingSecretKey: KEYCLOAK_DB_PASSWORD}
+  serviceAccount: {create: false, automountServiceAccountToken: false}
+  rbac: {create: false}
+  metrics: {enabled: false}
+  extraEnv: |
+    - {name: KC_BOOTSTRAP_ADMIN_USERNAME, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: KEYCLOAK_ADMIN_USER}}}
+    - {name: KC_BOOTSTRAP_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: KEYCLOAK_ADMIN_PASSWORD}}}
+    - {name: KC_HOSTNAME, value: "http://localhost:8180"}
+    - {name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true"}
+    - {name: JAVA_OPTS_KC_HEAP, value: "-Xmx640m"}
+  extraEnvFrom: |
+    - configMapRef: {name: lakehouse-env}
+    - secretRef: {name: lakehouse-secrets}
+  extraVolumes: |
+    - {name: realm, configMap: {name: keycloak-realm}}
+  extraVolumeMounts: |
+    - {name: realm, mountPath: /opt/keycloak/data/import, readOnly: true}
+  resources: {requests: {memory: 736Mi}, limits: {memory: 1024Mi}}
+  podDisruptionBudget: {}
+  startupProbe: |
+    httpGet: {path: /health/started, port: http-internal, scheme: HTTP}
+    periodSeconds: 5
+    failureThreshold: 60
+
+oauth2-proxy-dagster: &o2
+  fullnameOverride: oauth2-proxy-dagster
+  image: {registry: quay.io, repository: oauth2-proxy/oauth2-proxy, tag: "v7.15.6-alpine@sha256:398b6e2ee5b8c9d61ae8f099236568b9eae9cdc28f5645542bb1e03d57d477ed"}
+  config: {existingSecret: oauth2-proxy-dagster}
+  envFrom: [{configMapRef: {name: oauth2-proxy-dagster-env}}]
+  service: {portNumber: 4180}
+  serviceAccount: {enabled: false, automountServiceAccountToken: false}
+  podDisruptionBudget: {enabled: false}
+  redis-ha: {enabled: false}
+  initContainers: {waitForRedis: {enabled: false}}
+  resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
+oauth2-proxy-jupyter:
+  <<: *o2
+  fullnameOverride: oauth2-proxy-jupyter
+  config: {existingSecret: oauth2-proxy-jupyter}
+  envFrom: [{configMapRef: {name: oauth2-proxy-jupyter-env}}]
+
+opensearch:
+  fullnameOverride: opensearch
+  majorVersion: "3"
+  image: {tag: "3.4.0@sha256:1647ce2e07371f1ac8bbad28890a64ef77c5a694a61f656120f0ace09e66bf48"}
+  singleNode: true
+  replicas: 1
+  protocol: http
+  opensearchJavaOpts: "-Xms512m -Xmx512m"
+  securityConfig: {enabled: false}
+  extraEnvs:
+    - {name: DISABLE_SECURITY_PLUGIN, value: "true"}
+    - {name: DISABLE_INSTALL_DEMO_CONFIG, value: "true"}
+  resources: {requests: {memory: 1216Mi}, limits: {memory: 1280Mi}}
+  persistence: {size: 2Gi, enableInitChown: false}
+
+openmetadata:
+  fullnameOverride: openmetadata
+  image: {repository: openmetadata/server, tag: "2.1.1@sha256:ea4869d6f36129ede1d33f2090c011bd436181718d70e8bbc061c075dd61d0bc", pullPolicy: IfNotPresent}
+  serviceAccount: {create: false}
+  automountServiceAccountToken: false
+  resources: {requests: {memory: 1232Mi}, limits: {memory: 1536Mi}}
+  openmetadata:
+    config:
+      elasticsearch: {host: opensearch}
+      database:
+        host: postgres
+        port: 5432
+        driverClass: org.postgresql.Driver
+        dbScheme: postgresql
+        databaseName: openmetadata_db
+        auth:
+          username: openmetadata
+          password: {secretRef: lakehouse-secrets, secretKey: OPENMETADATA_DB_PASSWORD}
+      pipelineServiceClientConfig: {enabled: false, airflow: {auth: {enabled: false}}}
+      deployPipelinesConfig: {enabled: false} # no Airflow, no ingestion pipelines (ADR-0006 s5: metadata-ingest runs on demand)
+      reindexConfig: {enabled: false}
+  extraEnvs:
+    - {name: OPENMETADATA_HEAP_OPTS, value: "-Xmx768m -Xms384m"}
+    - {name: SERVER_HOST_API_URL, value: "http://localhost:8585/api"}
+
+workloads:
+  governance-db: # creates the keycloak and openmetadata roles and databases; a Helm pre-install hook, so the roles exist before the first pod starts. The SQL is the heredoc of
+    # scripts/governance_db.sh (scripts/k8s.py copies it into the ConfigMap db-bootstrap), one file per database.
+    kind: Job
+    image: lakehouse/postgres:17.12-pgvector0.8.7
+    annotations: {helm.sh/hook: "pre-install,pre-upgrade", helm.sh/hook-delete-policy: before-hook-creation}
+    command: [sh, -c, 'for f in /sql/*.sql; do b=$(basename "$f" .sql); psql -v ON_ERROR_STOP=1 --quiet -h postgres -U postgres -d "${b#*-}" -f "$f" || exit 1; done']
+    envFrom: *envFrom
+    env:
+      - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: POSTGRES_PASSWORD}}}
+    resources: {requests: {memory: 64Mi}, limits: {memory: 128Mi}}
+    waitFor: [{name: wait-postgres, pg: postgres}]
+    volumes: [{name: sql, configMap: {name: db-bootstrap}}]
+    volumeMounts: [{name: sql, mountPath: /sql, readOnly: true}]
+  audit-writer: # Trino completed-query events and Keycloak login events into <catalog>.audit.events (ADR-0006 s7)
+    kind: Deployment
+    image: python:3.13-alpine@sha256:45931069a444ca8586114b55e61868fea391bef37b12e01c456863a313b55e84
+    command: [python, -u, /app/audit_writer.py]
+    ports: {http: 8700}
+    envFrom: *envFrom
+    env:
+      - {name: AUDIT_WRITER_PORT, value: "8700"}
+      - {name: AUDIT_CATALOG, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: POLARIS_CATALOG}}}
+      - {name: TRINO_URL, value: "https://trino:8443"}
+      - {name: TRINO_CA, value: /etc/trino-tls/trino.pem}
+      - {name: KEYCLOAK_EVENTS_URL, value: "http://keycloak:8080/admin/realms/$(KEYCLOAK_REALM)/events"}
+    resources: {requests: {memory: 64Mi}, limits: {memory: 128Mi}}
+    waitFor:
+      - {name: wait-keycloak, http: "http://keycloak:8080/realms/master"}
+      - {name: wait-trino, http: "http://trino:8080/v1/info"}
+    volumeMounts:
+      - {name: code, mountPath: /app, readOnly: true}
+      - {name: trino-tls, mountPath: /etc/trino-tls, readOnly: true}
+    volumes:
+      - {name: code, configMap: {name: audit-writer-code}}
+      - {name: trino-tls, secret: {secretName: trino-tls}}
+    readinessProbe:
+      httpGet: {path: /health, port: http}
+      periodSeconds: 10
+      timeoutSeconds: 4
+      failureThreshold: 30
+
+aliases:
+  keycloak: {selector: {app.kubernetes.io/name: keycloakx, app.kubernetes.io/instance: lh-governance}, ports: {http: {port: 8080, targetPort: http}}}
+  opensearch: {selector: {app.kubernetes.io/name: opensearch, app.kubernetes.io/instance: lh-governance}, ports: {http: {port: 9200, targetPort: 9200}}}
+  openmetadata-server: {selector: {app.kubernetes.io/name: openmetadata, app.kubernetes.io/instance: lh-governance}, ports: {http: {port: 8585}}}

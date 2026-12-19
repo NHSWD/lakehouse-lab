@@ -1,0 +1,45 @@
+# Prometheus scrape config for Kubernetes (ADR-0010 s9). scripts/k8s.py fills the ${CPORT_*} placeholders from .env and puts the
+# result in the ConfigMap lh-obs-prometheus-config; with governance it appends deploy/compose/prometheus/trino.yml.tmpl (the Trino job
+# stays the last section). Compose has cadvisor; here the kubelet serves the same series per pod, and the Service names are the
+# Compose names (ExternalName Services in this namespace).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:${CPORT_PROMETHEUS}"]
+  - job_name: kubelet-cadvisor # per-pod memory and CPU, with the memory limit (containers dashboard)
+    scheme: https
+    authorization:
+      credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    tls_config:
+      insecure_skip_verify: true # the kubelet serving certificate has no IP SAN; the call stays inside the node network
+    kubernetes_sd_configs:
+      - role: node
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_node_address_InternalIP]
+        target_label: __address__
+        replacement: $1:10250
+    metrics_path: /metrics/cadvisor
+    metric_relabel_configs:
+      - source_labels: [__name__, container]
+        regex: "container_(memory_working_set_bytes|spec_memory_limit_bytes|cpu_usage_seconds_total);[^;]+"
+        action: keep
+      - source_labels: [namespace]
+        regex: lakehouse-.*
+        action: keep
+  - job_name: postgres
+    static_configs:
+      - targets: ["postgres-exporter:${CPORT_POSTGRES_EXPORTER}"]
+  - job_name: polaris
+    metrics_path: /q/metrics
+    static_configs:
+      - targets: ["polaris-mgmt.lakehouse-core.svc.cluster.local:${CPORT_POLARIS_MGMT}"]
+  - job_name: seaweedfs
+    static_configs:
+      - targets: ["seaweedfs:${CPORT_SEAWEEDFS_METRICS}"]
+  - job_name: dagster-exporter
+    static_configs:
+      - targets: ["dagster-exporter:${CPORT_DAGSTER_EXPORTER}"]

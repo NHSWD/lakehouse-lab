@@ -1,0 +1,122 @@
+# obs profile, release lh-obs, namespace lakehouse-obs (ADR-0010). Images, memory limits and ports mirror
+# deploy/compose/docker-compose.yml; tests/unit/test_k8s_drift.py fails when they drift. Requests are the measured peak
+# (docs/runbooks/m5.md) x 1.25 rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
+# Upstream charts: prometheus (server only, config from the ConfigMap lh-obs-prometheus-config that scripts/k8s.py renders from
+# deploy/k8s/obs/prometheus.yml.tmpl and, with governance, deploy/compose/prometheus/trino.yml.tmpl), grafana (dashboards from the
+# ConfigMap grafana-dashboards, the ADR-0010 s9 Kubernetes variant of containers.json) and prometheus-postgres-exporter.
+# Own template: dagster-exporter. cAdvisor is dropped: the kubelet already serves the same series (ADR-0010 s9).
+
+
+waitImages:
+  curl: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
+  postgres: lakehouse/postgres:17.12-pgvector0.8.7
+
+commonEnvFrom: &envFrom
+  - configMapRef: {name: lakehouse-env}
+  - secretRef: {name: lakehouse-secrets}
+
+prometheus:
+  alertmanager: {enabled: false}
+  kube-state-metrics: {enabled: false}
+  prometheus-node-exporter: {enabled: false}
+  prometheus-pushgateway: {enabled: false}
+  configmapReload: {prometheus: {enabled: false}}
+  server:
+    fullnameOverride: prometheus
+    image: {repository: prom/prometheus, tag: v3.17.0, digest: "sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c"}
+    configMapOverrideName: prometheus-config
+    retention: 2d
+    persistentVolume: {size: 2Gi}
+    service: {servicePort: 9090}
+    resources: {requests: {memory: 256Mi}, limits: {memory: 512Mi}}
+    extraSecretMounts:
+      - {name: trino-tls, mountPath: /etc/trino-tls, secretName: trino-tls, readOnly: true}
+      - {name: svc-prom, mountPath: /etc/prom-secrets, secretName: svc-prom, readOnly: true}
+
+grafana:
+  fullnameOverride: grafana
+  image: {registry: docker.io, repository: grafana/grafana, tag: "13.4.0", sha: "0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2"}
+  rbac: {create: false, pspEnabled: false}
+  serviceAccount: {create: false, autoMount: false}
+  automountServiceAccountToken: false
+  testFramework: {enabled: false}
+  initChownData: {enabled: false}
+  persistence: {enabled: false}
+  service: {port: 3000, targetPort: 3000}
+  admin: {existingSecret: grafana-admin, userKey: admin-user, passwordKey: admin-password}
+  resources: {requests: {memory: 192Mi}, limits: {memory: 768Mi}}
+  datasources:
+    datasources.yaml:
+      apiVersion: 1
+      datasources:
+        - {name: Prometheus, uid: prometheus, type: prometheus, access: proxy, url: "http://prometheus:9090", isDefault: true}
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+        - {name: repository, type: file, disableDeletion: true, allowUiUpdates: false, options: {path: /var/lib/grafana/dashboards/repository}}
+  dashboardsConfigMaps: {repository: grafana-dashboards}
+  env:
+    GF_USERS_ALLOW_SIGN_UP: "false"
+    GF_ANALYTICS_REPORTING_ENABLED: "false"
+    GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+  envFromConfigMaps: [{name: grafana-env}] # BI_SSO and the Keycloak URLs, rendered by scripts/k8s.py
+  envValueFrom:
+    GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: {secretKeyRef: {name: lakehouse-secrets, key: KEYCLOAK_CLIENT_GRAFANA_SECRET}}
+
+prometheus-postgres-exporter:
+  fullnameOverride: postgres-exporter
+  image: {registry: docker.io, repository: prometheuscommunity/postgres-exporter, tag: "v0.21.1@sha256:3b8e05a84282cd1199ad2fb6c66f362738bf4c68c1547d8f4226a34a7dd6d8d7"}
+  rbac: {create: false}
+  serviceAccount: {create: false}
+  service: {port: 9187, targetPort: 9187}
+  config:
+    datasource:
+      host: postgres
+      port: "5432"
+      user: exporter
+      database: postgres
+      sslmode: disable
+      passwordSecret: {name: lakehouse-secrets, key: EXPORTER_DB_PASSWORD}
+  resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
+
+workloads:
+  obs-db: # creates the exporter role (pg_monitor); a Helm pre-install hook, so the roles exist before the first pod starts. The SQL is the heredoc of
+    # scripts/bi_obs_db.sh (scripts/k8s.py copies it into the ConfigMap db-bootstrap), one file per database.
+    kind: Job
+    image: lakehouse/postgres:17.12-pgvector0.8.7
+    annotations: {helm.sh/hook: "pre-install,pre-upgrade", helm.sh/hook-delete-policy: before-hook-creation, helm.sh/hook-weight: "-5"}
+    command: [sh, -c, 'for f in /sql/*.sql; do b=$(basename "$f" .sql); psql -v ON_ERROR_STOP=1 --quiet -h postgres -U postgres -d "${b#*-}" -f "$f" || exit 1; done']
+    envFrom: *envFrom
+    env:
+      - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: POSTGRES_PASSWORD}}}
+    resources: {requests: {memory: 64Mi}, limits: {memory: 128Mi}}
+    waitFor: [{name: wait-postgres, pg: postgres}]
+    volumes: [{name: sql, configMap: {name: db-bootstrap}}]
+    volumeMounts: [{name: sql, mountPath: /sql, readOnly: true}]
+
+  dagster-exporter: # Dagster freshness metrics, ADR-0007 s6
+    kind: Deployment
+    image: lakehouse/dagster-exporter:0.1.0 # built from deploy/compose/dagster-exporter by scripts/k8s.py
+    command: [python, -u, -m, orchestration.exporter]
+    workingDir: /app
+    ports: {metrics: 9400}
+    envFrom: *envFrom
+    env:
+      - {name: DAGSTER_EXPORTER_PORT, value: "9400"}
+      - {name: DAGSTER_URL, value: "http://dagster-webserver:3000"}
+      - {name: TRINO_TLS_PORT, value: "8443"}
+      - {name: TRINO_CA, value: /etc/trino-tls/trino.pem}
+      - {name: TRINO_AUTH, value: oauth2}
+    resources: {requests: {memory: 64Mi}, limits: {memory: 128Mi}}
+    volumeMounts:
+      - {name: code, mountPath: /app/orchestration, readOnly: true}
+      - {name: trino-tls, mountPath: /etc/trino-tls, readOnly: true}
+    volumes:
+      - {name: code, configMap: {name: dagster-exporter-code}}
+      - {name: trino-tls, secret: {secretName: trino-tls}}
+    readinessProbe:
+      httpGet: {path: /metrics, port: metrics}
+      periodSeconds: 10
+      timeoutSeconds: 4
+      failureThreshold: 10

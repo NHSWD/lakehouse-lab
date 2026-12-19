@@ -28,7 +28,7 @@ CONTEXT = "minikube"
 COMPOSE_PREFIX = "lakehouse-"  # Compose project name; the minikube node container is not matched
 NODE = "minikube"
 RENAMED = {"seaweedfs-s3": "core"}  # Compose hostnames that name a chart Service, not a Compose service (ADR-0010 s4)
-SUPPORTED = ("core", "etl")  # governance, bi, ai and obs arrive with P8
+SUPPORTED = ("core", "etl", "governance", "bi", "ai", "obs")
 GIB = 2**30
 MIB = 2**20
 NS_PREFIX = "lakehouse-"
@@ -38,6 +38,13 @@ IMAGES = {  # tag -> (build context, dockerfile), relative to the repo root; the
     "lakehouse/spark:4.1.4-iceberg1.12.0": ("deploy/compose/spark", "deploy/compose/spark/Dockerfile", "etl"),
     "lakehouse/dagster:1.13.33": (".", "deploy/compose/dagster/Dockerfile", "etl"),
     "lakehouse/jupyterlab:4.6.7": ("deploy/compose/jupyter", "deploy/compose/jupyter/Dockerfile", "etl"),
+    "lakehouse/superset:6.1.0": ("deploy/compose/superset", "deploy/compose/superset/Dockerfile", "bi"),
+    "lakehouse/ai:1": ("deploy/compose/ai", "deploy/compose/ai/Dockerfile", "ai"),
+    "lakehouse/dagster-exporter:0.1.0": (
+        "deploy/compose/dagster-exporter",
+        "deploy/compose/dagster-exporter/Dockerfile",
+        "obs",
+    ),
 }
 # host port name (deploy/ports.toml) -> (profile, Service, container port name); the container port is CPORT_<same name>
 FORWARDS = {
@@ -53,7 +60,27 @@ FORWARDS = {
     "dagster": ("etl", "dagster-webserver"),
     "spark-ui": ("etl", "spark"),
     "jupyterlab": ("etl", "jupyterlab"),
+    "keycloak": ("governance", "keycloak"),
+    "openmetadata": ("governance", "openmetadata"),
+    "oauth2-proxy-dagster": ("governance", "oauth2-proxy-dagster"),
+    "oauth2-proxy-jupyter": ("governance", "oauth2-proxy-jupyter"),
+    "superset": ("bi", "superset"),
+    "cube-api": ("bi", "cube"),
+    "chat": ("ai", "chat"),
+    "prometheus": ("obs", "prometheus"),
+    "grafana": ("obs", "grafana"),
 }
+CONTAINER_KEY = {
+    "oauth2-proxy-dagster": "oauth2-proxy",
+    "oauth2-proxy-jupyter": "oauth2-proxy",
+}  # ports.toml [container]  # noqa: E501
+DB_SCRIPTS = {  # profile -> script whose heredoc SQL bootstraps the roles and databases (single source with Compose)
+    "governance": "governance_db.sh",
+    "bi": "bi_obs_db.sh",
+    "obs": "bi_obs_db.sh",
+    "ai": "ai_db.sh",
+}
+HOST_OLLAMA = "host.minikube.internal"  # the host from a minikube pod; Compose uses host.docker.internal
 
 # runner(argv, input_text, timeout) -> (returncode, stdout, stderr)
 Runner = Callable[[Sequence[str], "str | None", int], "tuple[int, str, str]"]
@@ -172,8 +199,12 @@ def derived_env(values: dict[str, str], profiles: Sequence[str]) -> dict[str, st
         "KEYCLOAK_TOKEN_URL": f"http://keycloak:{values.get('CPORT_KEYCLOAK', '8080')}/realms/{realm}"
         "/protocol/openid-connect/token",
     }
+    out["BI_SSO"] = "false"
     if "governance" in profiles:
         out["TRINO_AUTH"] = "oauth2"
+        out["BI_SSO"] = "true"
+    if values.get("OLLAMA_URL"):
+        out["OLLAMA_URL"] = values["OLLAMA_URL"].replace("host.docker.internal", HOST_OLLAMA)
     return {k: v for k, v in out.items() if v is not None}
 
 
@@ -251,6 +282,34 @@ def repo_config(chart_files: Sequence[Path]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def tree_files(root: Path, patterns: Sequence[str], prefix: str = "") -> dict[str, str]:
+    """ConfigMap data from files: a ConfigMap key cannot hold a slash, so a path is written with "--" for each "/" (the
+    init container `unflatten` of the chart values copies the tree back)."""
+    out: dict[str, str] = {}
+    for pat in patterns:
+        for f in sorted(root.glob(pat)):
+            if not f.is_file() or "__pycache__" in f.parts:
+                continue
+            rel = f.relative_to(root).as_posix()
+            if "--" in rel:
+                raise Refused(f"{rel}: a path with '--' cannot be a ConfigMap key")
+            out[(prefix + rel).replace("/", "--")] = f.read_text()
+    return out
+
+
+def db_bootstrap(script: str) -> dict[str, str]:
+    """The heredoc SQL of scripts/*_db.sh, one ConfigMap key per psql call: '<n>-<database>.sql'."""
+    found = re.findall(r"--dbname (\w+)'\s*<<'SQL'\n(.*?)\nSQL\n", script, re.S)
+    if not found:
+        raise Refused("no psql heredoc found in the database script")
+    return {f"{i}-{db}.sql": sql + "\n" for i, (db, sql) in enumerate(found, 1)}
+
+
+def fill(text: str, values: dict[str, str]) -> str:
+    """Replace ${NAME} placeholders (Prometheus has no environment expansion of its own)."""
+    return re.sub(r"\$\{([A-Z0-9_]+)\}", lambda m: values[m.group(1)] if m.group(1) in values else m.group(0), text)
+
+
 def read_env(path: Path) -> dict[str, str]:
     out: dict[str, str] = {}
     for line in path.read_text().splitlines():
@@ -309,7 +368,16 @@ class Cluster:
         require_minikube(contexts, nodes)
 
     def apply(self, *objs: dict) -> None:
-        self.kubectl("apply", "-f", "-", stdin=json.dumps({"apiVersion": "v1", "kind": "List", "items": list(objs)}))
+        # server-side: the rag-corpus ConfigMap is larger than the 256 KiB annotation client-side apply would add
+        self.kubectl(
+            "apply",
+            "--server-side",
+            "--force-conflicts",
+            "--field-manager=lakehouse-k8s",
+            "-f",
+            "-",
+            stdin=json.dumps({"apiVersion": "v1", "kind": "List", "items": list(objs)}),
+        )
 
     def mem_total(self) -> int:
         node = json.loads(self.kubectl("get", "node", NODE, "-o", "json"))
@@ -344,16 +412,23 @@ class Cluster:
 
     # ---- commands ----
 
+    def node_cpus(self) -> int:
+        """`[k8s] node_cpus`, capped at Docker's CPU count: minikube refuses to ask for more (4 on the CI runner)."""
+        want = self.budgets["k8s"]["node_cpus"]
+        rc, out, _ = self.run(["docker", "info", "--format", "{{.NCPU}}"], None, 30)
+        have = out.strip()
+        return min(want, int(have)) if rc == 0 and have.isdigit() and int(have) > 0 else want
+
     def start_minikube(self) -> None:
         rc, out, _ = self.run(["minikube", "-p", CONTEXT, "status", "-f", "{{.Host}}"], None, 60)
         if rc == 0 and out.strip() == "Running":
             return
-        k = self.budgets["k8s"]
-        print(f"starting minikube (docker driver, {k['node_cpus']} cpus)")
+        cpus = self.node_cpus()
+        print(f"starting minikube (docker driver, {cpus} cpus)")
         self.minikube(
             "start",
             "--driver=docker",
-            f"--cpus={k['node_cpus']}",
+            f"--cpus={cpus}",
             "--memory=no-limit",
             "--kubernetes-version=v1.35.1",
             "--wait=all",
@@ -460,6 +535,132 @@ class Cluster:
                 ),
                 render_configmap("spark-scripts", ns("etl"), {"entrypoint.sh": txt(comp / "spark/entrypoint.sh")}),
             ]
+        objs += self.profile_objects(profiles, values, comp, txt)
+        return objs
+
+    def profile_objects(self, profiles: Sequence[str], values: dict[str, str], comp: Path, txt) -> list[dict]:
+        """ConfigMaps and Secrets of governance, bi, ai and obs; one per Compose bind mount or env interpolation."""
+        root, objs = self.root, []
+        for p in profiles:
+            if p in DB_SCRIPTS:
+                sql = db_bootstrap(txt(root / "scripts" / DB_SCRIPTS[p]))
+                objs.append(render_configmap("db-bootstrap", ns(p), sql))
+        if "governance" in profiles:
+            n = ns("governance")
+            realm = values["KEYCLOAK_REALM"]
+            common = {
+                "OAUTH2_PROXY_PROVIDER": "keycloak-oidc",
+                "OAUTH2_PROXY_HTTP_ADDRESS": f"0.0.0.0:{values['CPORT_OAUTH2_PROXY']}",
+                "OAUTH2_PROXY_SKIP_OIDC_DISCOVERY": "true",
+                "OAUTH2_PROXY_OIDC_ISSUER_URL": f"http://localhost:{values['PORT_KEYCLOAK']}/realms/{realm}",
+                "OAUTH2_PROXY_LOGIN_URL": f"http://localhost:{values['PORT_KEYCLOAK']}/realms/{realm}"
+                "/protocol/openid-connect/auth",
+                "OAUTH2_PROXY_REDEEM_URL": f"http://keycloak:{values['CPORT_KEYCLOAK']}/realms/{realm}"
+                "/protocol/openid-connect/token",
+                "OAUTH2_PROXY_OIDC_JWKS_URL": f"http://keycloak:{values['CPORT_KEYCLOAK']}/realms/{realm}"
+                "/protocol/openid-connect/certs",
+                "OAUTH2_PROXY_EMAIL_DOMAINS": "*",
+                "OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL": "true",
+                "OAUTH2_PROXY_COOKIE_SECURE": "false",
+                "OAUTH2_PROXY_SKIP_PROVIDER_BUTTON": "true",
+                "OAUTH2_PROXY_CODE_CHALLENGE_METHOD": "S256",
+                "OAUTH2_PROXY_WHITELIST_DOMAINS": "localhost",
+            }
+            for who, upstream, secret, cookie, extra in (
+                ("dagster", f"http://dagster-webserver:{values['CPORT_DAGSTER']}", "DAGSTER", "DAGSTER", {}),
+                (
+                    "jupyter",
+                    f"http://jupyterlab:{values['CPORT_JUPYTERLAB']}",
+                    "JUPYTER",
+                    "JUPYTER",
+                    {"OAUTH2_PROXY_PASS_ACCESS_TOKEN": "false"},
+                ),
+            ):
+                name = f"oauth2-proxy-{who}"
+                env = {
+                    **common,
+                    "OAUTH2_PROXY_COOKIE_NAME": f"_oauth2_proxy_{who}",
+                    "OAUTH2_PROXY_REDIRECT_URL": f"http://localhost:{values['PORT_OAUTH2_PROXY_' + secret]}/oauth2/callback",  # noqa: E501
+                    "OAUTH2_PROXY_UPSTREAMS": upstream,
+                    **extra,
+                }
+                objs += [
+                    render_configmap(f"{name}-env", n, env),
+                    render_secret(
+                        name,
+                        n,
+                        {
+                            "client-id": name,
+                            "client-secret": values[f"KEYCLOAK_CLIENT_{secret}_PROXY_SECRET"],
+                            "cookie-secret": values[f"OAUTH2_PROXY_{cookie}_COOKIE_SECRET"],
+                        },
+                    ),
+                ]
+            objs += [
+                render_configmap("keycloak-realm", n, {"realm.json": txt(comp / "keycloak/realm.json")}),
+                render_configmap("audit-writer-code", n, {"audit_writer.py": txt(root / "governance/audit_writer.py")}),
+            ]
+        if "bi" in profiles:
+            n = ns("bi")
+            objs += [
+                render_configmap("cube-conf", n, {"cube.js": txt(comp / "cube/cube.js")}),
+                render_configmap("cube-model", n, tree_files(root / "semantic", ["model/**/*"])),
+                render_configmap("superset-assets", n, tree_files(comp / "superset" / "assets", ["**/*"])),
+                render_configmap("superset-code", n, {"import_assets.py": txt(comp / "superset/import_assets.py")}),
+            ]
+        if "ai" in profiles:
+            n = ns("ai")
+            code = {**tree_files(root, ["ai/**/*.py", "apps/chat/**/*"])}
+            corpus = tree_files(
+                root,
+                ["docs/adr/*.md", "docs/runbooks/*.md", "governance/README.md", "transform/models/**/*.yml"]
+                + ["transform/snapshots/*.yml"],
+            )
+            objs += [render_configmap("ai-code", n, code), render_configmap("rag-corpus", n, corpus)]
+        if "obs" in profiles:
+            n = ns("obs")
+            prom = fill(txt(root / "deploy/k8s/obs/prometheus.yml.tmpl"), values)
+            if "governance" in profiles:
+                prom += fill(txt(comp / "prometheus/trino.yml.tmpl"), values).replace(
+                    "/tmp/svc-prom.secret", "/etc/prom-secrets/svc-prom.secret"
+                )
+            dash = {f.name: f.read_text() for f in sorted((comp / "grafana/dashboards").glob("*.json"))}
+            dash.pop("containers.json")  # the cAdvisor docker-label series do not exist here: the Kubernetes variant
+            dash["containers.json"] = txt(root / "deploy/k8s/obs/dashboards/containers-k8s.json")
+            realm = values["KEYCLOAK_REALM"]
+            objs += [
+                render_configmap("lh-obs-prometheus-config", n, {"prometheus.yml": prom}),
+                render_secret("svc-prom", n, {"svc-prom.secret": values["KEYCLOAK_SVC_PROM_SECRET"]}),
+                render_configmap("grafana-dashboards", n, dash),
+                render_secret(
+                    "grafana-admin", n, {"admin-user": "admin", "admin-password": values["GRAFANA_ADMIN_PASSWORD"]}
+                ),
+                render_configmap(
+                    "grafana-env",
+                    n,
+                    {
+                        "GF_SERVER_ROOT_URL": f"http://localhost:{values['PORT_GRAFANA']}",
+                        "GF_AUTH_GENERIC_OAUTH_ENABLED": "true" if "governance" in profiles else "false",
+                        "GF_AUTH_GENERIC_OAUTH_NAME": "Keycloak",
+                        "GF_AUTH_GENERIC_OAUTH_CLIENT_ID": "grafana",
+                        "GF_AUTH_GENERIC_OAUTH_SCOPES": "openid profile email",
+                        "GF_AUTH_GENERIC_OAUTH_AUTH_URL": f"http://localhost:{values['PORT_KEYCLOAK']}/realms/{realm}"
+                        "/protocol/openid-connect/auth",
+                        "GF_AUTH_GENERIC_OAUTH_TOKEN_URL": f"http://keycloak:{values['CPORT_KEYCLOAK']}/realms/{realm}"
+                        "/protocol/openid-connect/token",
+                        "GF_AUTH_GENERIC_OAUTH_API_URL": f"http://keycloak:{values['CPORT_KEYCLOAK']}/realms/{realm}"
+                        "/protocol/openid-connect/userinfo",
+                        "GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH": "preferred_username",
+                        "GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH": "contains(roles[*], 'grafana-admin') && 'GrafanaAdmin'"  # noqa: E501
+                        " || contains(roles[*], 'grafana-viewer') && 'Viewer'",
+                        "GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT": "true",
+                        "GF_AUTH_GENERIC_OAUTH_ALLOW_ASSIGN_GRAFANA_ADMIN": "true",
+                        "GF_AUTH_GENERIC_OAUTH_USE_PKCE": "true",
+                    },
+                ),
+                render_configmap("dagster-exporter-code", n, tree_files(root, ["orchestration/*.py"], "")),
+            ]
+            objs[-1]["data"] = {k.removeprefix("orchestration--"): v for k, v in objs[-1]["data"].items()}
         return objs
 
     def up(self, profiles: Sequence[str]) -> None:
@@ -563,7 +764,8 @@ class Cluster:
         for p in reversed(profiles):
             rc, _, _ = self.run(["helm", "--kube-context", CONTEXT, "status", f"lh-{p}", "-n", ns(p)], None, 60)
             if rc == 0:
-                self.helm("uninstall", f"lh-{p}", "-n", ns(p))
+                # wait for the pods too, so a following `up` finds the quota free
+                self.helm("uninstall", f"lh-{p}", "-n", ns(p), "--cascade", "foreground", "--wait")
         print("down: releases removed (volumes, namespaces and secrets are kept)")
 
     def reset(self) -> None:
@@ -603,8 +805,9 @@ def forward_plan(ports: dict, running: Sequence[str]) -> list[tuple[str, str, in
     host = {n: p for t in ports["profiles"].values() for n, p in t.items()}
     out = []
     for name, (prof, svc) in FORWARDS.items():
-        if prof in running and name in host and name in ports["container"]:
-            out.append((ns(prof), svc, host[name], ports["container"][name]))
+        key = CONTAINER_KEY.get(name, name)
+        if prof in running and name in host and key in ports["container"]:
+            out.append((ns(prof), svc, host[name], ports["container"][key]))
     return out
 
 
@@ -662,10 +865,30 @@ class Smoke:
             self.fail(str(e))
             return ""
 
+    def svc_token(self) -> str:
+        """Keycloak client-credentials token of svc-e2e, fetched from inside the cluster (Trino needs a login with governance)."""  # noqa: E501
+        code = (
+            "import json, os, urllib.parse as p, urllib.request as u\n"
+            "b = p.urlencode({'grant_type': 'client_credentials', 'client_id': 'svc-e2e',"
+            " 'client_secret': os.environ['KEYCLOAK_SVC_E2E_SECRET']}).encode()\n"
+            f"r = u.urlopen('http://keycloak:8080/realms/{self.env['KEYCLOAK_REALM']}/protocol/openid-connect/token', b, timeout=20)\n"  # noqa: E501
+            "print(json.load(r)['access_token'])\n"
+        )  # noqa: E501
+        return self.py("governance", "deploy/audit-writer", code).strip()
+
     def trino(self, sql: str) -> str:
+        if "governance" not in self.profiles:
+            return self.c.kubectl(
+                "-n", ns("core"), "exec", "deploy/trino-coordinator", "--", "trino", "--execute", sql
+            ).strip()
+        script = (
+            'trino --server "https://trino:${TRINO_HTTPS_PORT}" --truststore-path /etc/trino/tls/trino.pem'
+            ' --access-token "$TRINO_TOKEN" --user service-account-svc-e2e --execute "$1"'
+        )
         return self.c.kubectl(
-            "-n", ns("core"), "exec", "deploy/trino-coordinator", "--", "trino", "--execute", sql
-        ).strip()
+            "-n", ns("core"), "exec", "deploy/trino-coordinator", "--",
+            "env", f"TRINO_TOKEN={self.svc_token()}", "sh", "-c", script, "sh", sql,
+        ).strip()  # fmt: skip
 
     def core(self) -> None:
         self.c.kubectl("-n", ns("core"), "wait", "--for=condition=available", "deployment", "--all", "--timeout=300s")
@@ -768,20 +991,123 @@ class Smoke:
         self.sh("etl", "deploy/jupyterlab", jup, python=True)
         self.ok("JupyterLab refuses requests without the token and serves them with it")
         clients = (
-            "import os, duckdb, trino\nfrom pyspark.sql import SparkSession\nenv = os.environ\n"
+            "import json, os, duckdb, trino, urllib.parse, urllib.request\nfrom pyspark.sql import SparkSession\nenv = os.environ\n"  # noqa: E501
             "duckdb.connect().execute('LOAD httpfs; LOAD iceberg; LOAD avro')\n"
-            "c = trino.dbapi.connect(host=env['TRINO_HOST'], port=int(env['TRINO_PORT']), user='smoke').cursor()\n"
+            "if env.get('TRINO_AUTH', 'none') == 'oauth2':\n"
+            "    form = {'grant_type': 'client_credentials', 'client_id': 'svc-notebooks',"
+            " 'client_secret': env['KEYCLOAK_SVC_NOTEBOOKS_SECRET']}\n"
+            "    r = urllib.request.urlopen(urllib.request.Request(env['KEYCLOAK_TOKEN_URL'],"
+            " data=urllib.parse.urlencode(form).encode()), timeout=20)\n"
+            "    conn = trino.dbapi.connect(host=env['TRINO_HOST'], port=int(env['TRINO_TLS_PORT']),"
+            " user='service-account-svc-notebooks', http_scheme='https',"
+            " auth=trino.auth.JWTAuthentication(json.load(r)['access_token']), verify=env['TRINO_CA'])\n"
+            "else:\n"
+            "    conn = trino.dbapi.connect(host=env['TRINO_HOST'], port=int(env['TRINO_PORT']), user='smoke')\n"
+            "c = conn.cursor()\n"
             "c.execute('SELECT 1'); assert c.fetchone()[0] == 1\n"
             "assert SparkSession.builder.getOrCreate().sql('SELECT 1').first()[0] == 1\n"
-        )
+        )  # noqa: E501
         self.sh("etl", "deploy/jupyterlab", clients, python=True)
         self.ok("DuckDB extensions, Trino and Spark Connect work in JupyterLab")
+
+    def py(self, profile: str, target: str, code: str) -> str:
+        return self.sh(profile, target, code, python=True)
+
+    def ready(self, profile: str, *statefulsets: str) -> None:
+        self.c.kubectl("-n", ns(profile), "wait", "--for=condition=available", "deployment", "--all", "--timeout=600s")
+        for sts in statefulsets:
+            self.c.kubectl(
+                "-n",
+                ns(profile),
+                "wait",
+                "--for=jsonpath={.status.readyReplicas}=1",
+                f"statefulset/{sts}",
+                "--timeout=600s",  # noqa: E501
+            )
+
+    def governance(self) -> None:
+        self.ready("governance", "opensearch", "keycloak")
+        self.c.kubectl("-n", ns("governance"), "wait", "--for=condition=complete", "job/governance-db", "--timeout=60s")
+        self.ok("governance deployments and opensearch ready, governance-db completed")
+        realm = self.env["KEYCLOAK_REALM"]
+        code = (
+            "import json, os, ssl, urllib.error, urllib.request as u\n"
+            "g = lambda url, **k: u.urlopen(url, timeout=20, **k).read().decode()\n"
+            f"d = json.loads(g('http://keycloak:8080/realms/{realm}/.well-known/openid-configuration'))\n"
+            "assert d['token_endpoint'].endswith('/protocol/openid-connect/token'), d\n"
+            "assert json.loads(g('http://openmetadata:8585/api/v1/system/version'))['version']\n"
+            "assert json.loads(g('http://opensearch:9200/_cluster/health'))['status'] in ('green', 'yellow')\n"
+            "for p in ('dagster', 'jupyter'):\n    assert g(f'http://oauth2-proxy-{p}:4180/ping') == 'OK'\n"
+            "ctx = ssl.create_default_context(cafile='/etc/trino-tls/trino.pem')\n"
+            "req = u.Request('https://trino:8443/v1/statement', data=b'SELECT 1', headers={'X-Trino-User': 'x'})\n"
+            "try:\n    u.urlopen(req, timeout=20, context=ctx)\n    raise SystemExit('Trino HTTPS answered without a token')\n"  # noqa: E501
+            "except urllib.error.HTTPError as e:\n    assert e.code == 401, e.code\n"
+        )
+        self.py("governance", "deploy/audit-writer", code)
+        self.ok(
+            "Keycloak realm, OpenMetadata, OpenSearch, both oauth2-proxy; Trino HTTPS verifies the CA and refuses without a token"  # noqa: E501
+        )  # noqa: E501
+
+    def bi(self) -> None:
+        self.ready("bi")
+        self.c.kubectl(
+            "-n", ns("bi"), "wait", "--for=condition=complete", "job/bi-db", "job/superset-init", "--timeout=60s"
+        )  # noqa: E501
+        self.ok("bi deployments ready, bi-db and superset-init (assets imported) completed")
+        code = (
+            "import urllib.request as u\n"
+            "for url in ('http://cube:4000/readyz', 'http://localhost:8088/health'):\n"
+            "    assert u.urlopen(url, timeout=20).status == 200, url\n"
+        )
+        self.py("bi", "deploy/superset", code)
+        self.ok("Cube /readyz and Superset /health answer")
+
+    def ai(self) -> None:
+        self.ready("ai")
+        self.c.kubectl(
+            "-n", ns("ai"), "wait", "--for=condition=complete", "job/ai-db", "job/rag-index", "--timeout=60s"
+        )  # noqa: E501
+        self.py(
+            "ai",
+            "deploy/chat",
+            "import urllib.request as u\nassert u.urlopen('http://localhost:8501/_stcore/health', timeout=10).status == 200\n",  # noqa: E501
+        )  # noqa: E501
+        self.ok("chat healthy, ai-db and rag-index completed")
+
+    def obs(self) -> None:
+        self.ready("obs")
+        self.c.kubectl("-n", ns("obs"), "wait", "--for=condition=complete", "job/obs-db", "--timeout=60s")
+        want = ["prometheus", "kubelet-cadvisor", "postgres", "dagster-exporter", "polaris", "seaweedfs"]
+        if "governance" in self.profiles:
+            want.append("trino")
+        code = (
+            "import base64, json, os, time, urllib.request as u\n"
+            f"want = {want!r}\n"
+            "def up():\n    d = json.load(u.urlopen('http://prometheus:9090/api/v1/targets', timeout=20))['data']['activeTargets']\n"  # noqa: E501
+            "    return {t['labels']['job']: t['health'] for t in d}\n"
+            "end = time.time() + 180\n"
+            "while True:\n    got = up()\n    bad = [j for j in want if got.get(j) != 'up']\n"
+            "    if not bad or time.time() > end:\n        break\n    time.sleep(10)\n"
+            "assert not bad, (bad, got)\n"
+            "tok = base64.b64encode(('admin:' + os.environ['GRAFANA_ADMIN_PASSWORD']).encode()).decode()\n"
+            "r = u.Request('http://grafana:3000/api/search?type=dash-db', headers={'Authorization': 'Basic ' + tok})\n"
+            "titles = [x['title'] for x in json.load(u.urlopen(r, timeout=20))]\n"
+            "assert len(titles) == 4, titles\n"
+            'q = \'sum(container_memory_working_set_bytes{namespace="lakehouse-obs",container!=""})\'\n'
+            "res = json.load(u.urlopen('http://prometheus:9090/api/v1/query?query=' + u.quote(q), timeout=20))['data']['result']\n"  # noqa: E501
+            "assert res and float(res[0]['value'][1]) > 0, res\n"
+        )
+        self.py("obs", "deploy/dagster-exporter", code)
+        self.ok(f"Prometheus targets up ({', '.join(want)}), 4 Grafana dashboards, per-pod series from the kubelet")
 
     def run_all(self) -> None:
         self.c.guard()
         self.core()
         if "etl" in self.profiles:
             self.etl()
+        for name in ("governance", "bi", "ai", "obs"):
+            if name in self.profiles:
+                getattr(self, name)()
         print("k8s smoke passed: " + ", ".join(self.profiles))
 
 

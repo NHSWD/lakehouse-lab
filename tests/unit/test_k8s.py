@@ -73,7 +73,7 @@ def test_profiles_normalise_with_core_first(raw):
     assert k8s.normalize_profiles(raw)[0] == "core"
 
 
-@pytest.mark.parametrize("raw", ["governance", "bi", "etl;id", "ETL", "../x"])
+@pytest.mark.parametrize("raw", ["data", "etl;id", "ETL", "../x"])
 def test_unsupported_or_unsafe_profiles_are_refused(raw):
     with pytest.raises(k8s.Refused):
         k8s.normalize_profiles(raw)
@@ -171,6 +171,36 @@ def test_repo_config_lists_https_repositories_only(tmp_path):
     assert [r["url"] for r in out["repositories"]] == ["https://example.org/charts"]
 
 
+@pytest.mark.parametrize("raw", ["governance", "bi", "ai", "obs", "etl,governance,bi,ai,obs"])
+def test_all_six_profiles_are_supported(raw):
+    assert k8s.normalize_profiles(raw)[0] == "core"
+    assert set(k8s.normalize_profiles(raw)) <= set(k8s.SUPPORTED)
+
+
+def test_tree_files_flatten_paths_without_slashes(tmp_path):
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    (tmp_path / "a" / "b" / "__init__.py").write_text("x")
+    (tmp_path / "a" / "c.py").write_text("y")
+    out = k8s.tree_files(tmp_path, ["a/**/*.py"], "p/")
+    assert out == {"p--a--b--__init__.py": "x", "p--a--c.py": "y"}
+    (tmp_path / "bad--name.py").write_text("z")
+    with pytest.raises(k8s.Refused):
+        k8s.tree_files(tmp_path, ["*.py"])
+
+
+def test_db_bootstrap_extracts_one_key_per_psql_call():
+    out = k8s.db_bootstrap("psql --dbname keycloak_db'  <<'SQL'\nSELECT 1;\nSQL\n")
+    assert list(out) == ["1-keycloak_db.sql"] and out["1-keycloak_db.sql"].startswith("SELECT 1;")
+    with pytest.raises(k8s.Refused):
+        k8s.db_bootstrap("echo nothing")
+    for script in k8s.DB_SCRIPTS.values():
+        assert k8s.db_bootstrap((ROOT / "scripts" / script).read_text())
+
+
+def test_fill_replaces_known_placeholders_only():
+    assert k8s.fill("a ${X} ${Y}", {"X": "1"}) == "a 1 ${Y}"
+
+
 def test_forward_plan_uses_ports_toml_host_and_container_ports():
     ports = tomllib.loads((ROOT / "deploy/ports.toml").read_text())
     plan = k8s.forward_plan(ports, ["core", "etl"])
@@ -225,3 +255,30 @@ def test_settings_allow_only_make_k8s_targets_never_raw_kubectl_or_helm():
     assert k8s_allows and not [a for a in k8s_allows if "*" in a or ":" in a]
     assert "Bash(make k8s-reset)" not in allow, "k8s-reset destroys the cluster and stays a prompt"
     assert os.path.exists(ROOT / "Makefile")
+
+
+@pytest.mark.parametrize(("docker", "expected"), [((0, "4\n"), 4), ((0, "64\n"), 8), ((1, ""), 8), ((0, "0\n"), 8)])
+def test_minikube_cpus_are_capped_at_dockers_cpu_count(docker, expected):
+    calls = []
+
+    def fake(argv, stdin, timeout):
+        calls.append(list(argv))
+        if argv[:2] == ["docker", "info"]:
+            return (*docker, "")
+        return (1, "", "") if "status" in argv else (0, "", "")
+
+    k8s.Cluster(runner=fake).start_minikube()
+    assert f"--cpus={expected}" in calls[-1]
+
+
+def test_down_waits_until_the_pods_are_gone():
+    calls = []
+
+    def fake(argv, stdin, timeout):
+        calls.append(list(argv))
+        if "get-contexts" in argv:
+            return 0, "minikube\n", ""
+        return 0, "node/minikube\n" if "nodes" in argv else "", ""
+
+    k8s.Cluster(runner=fake).down(["core"])
+    assert calls[-1][-5:] == ["-n", "lakehouse-core", "--cascade", "foreground", "--wait"]

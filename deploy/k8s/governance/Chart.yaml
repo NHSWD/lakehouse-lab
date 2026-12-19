@@ -1,0 +1,26 @@
+apiVersion: v2
+name: governance
+description: lab governance profile (ADR-0010) - Keycloak, two oauth2-proxy, OpenSearch, OpenMetadata and the audit writer in the lakehouse-governance namespace
+type: application
+version: 0.1.0
+dependencies:
+  - name: keycloakx
+    version: 7.4.1
+    repository: https://codecentric.github.io/helm-charts
+  - name: oauth2-proxy
+    alias: oauth2-proxy-dagster
+    version: 10.7.4
+    repository: https://oauth2-proxy.github.io/manifests
+  - name: oauth2-proxy
+    alias: oauth2-proxy-jupyter
+    version: 10.7.4
+    repository: https://oauth2-proxy.github.io/manifests
+  - name: opensearch
+    version: 3.11.0
+    repository: https://opensearch-project.github.io/helm-charts
+  - name: openmetadata
+    version: 2.1.1
+    repository: https://helm.open-metadata.org
+  - name: lib
+    version: 0.1.0
+    repository: file://../lib
