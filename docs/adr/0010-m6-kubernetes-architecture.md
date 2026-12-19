@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Tag: **executive** for the plan, the VM size and the secrets approach (#226, 2026-12-18); **team** for the chart choices, the
-  Superset operator and image delivery (tool swaps inside the approved plan, flagged in the next brief)
+  Superset and Cube templates and image delivery (tool swaps inside the approved plan, flagged in the next brief)
 - Date: 2026-12-18
 - Deciders: Staff Engineer; executive (plan, VM size, secrets)
 - Inputs: `docs/milestones/M6.md`, `docs/research/0007-m6-k8s.md` (R6, cited as r6 s1..s4), ADR-0002, ADR-0008
@@ -33,9 +33,9 @@ One-shot work is a Job, not a Helm hook. Chart versions are pinned; the repo URL
 | redpanda | **own StatefulSet** (P7, was `redpanda/redpanda` 26.3.2) | the Compose command line (dev-container, `--smp=1`, `--memory=512M`, Kafka listener 9092) on our digest; the chart renders TLS, sidecars and RBAC that a single dev broker does not need and its resources are set by a Go template that cannot be pinned to 768Mi plainly |
 | keycloak | `codecentric/keycloakx` 7.4.1 | alias `keycloak` (chart Service is `<name>-http`); `KC_HOSTNAME=http://localhost:8180` and `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` (r6 s3) |
 | oauth2-proxy (x2) | `oauth2-proxy/oauth2-proxy` 10.7.4 | two releases, our env-var config, `SKIP_OIDC_DISCOVERY` as in Compose |
-| opensearch | `opensearch-project/opensearch` 3.11.0 chart, **our 3.4.0 image** | `singleNode`, `DISABLE_SECURITY_PLUGIN=true`; chart's unpinned `busybox:latest` persistence init container is replaced by overlay (s3) |
+| opensearch | `opensearch-project/opensearch` 3.11.0 chart, **our 3.4.0 image** | `singleNode`, `DISABLE_SECURITY_PLUGIN=true`, `persistence.enableInitChown: false` (drops the chart's unpinned `busybox:latest` init container) |
 | openmetadata | `open-metadata/openmetadata` **2.1.1** (matches our image, not the newer 2.1.2) | `image.repository: openmetadata/server`, dependencies chart off, two CronJobs off; the `run-db-migrations` initContainer replaces the Compose migrate service |
-| superset | **Superset Kubernetes Operator 0.4.0** (`oci://ghcr.io/apache/superset-kubernetes-operator/charts/superset-operator`), one `Superset` CR | `watch.scope=namespaces`, `metrics.enabled=false`; the `apache/superset` chart 0.23.1 is deprecated. Risk accepted: API is `v1alpha1`, CRD is 2 MB and needs `kubectl apply --server-side` (`scripts/k8s.py` does it; chart and CRD are pinned together). Fallback: own template |
+| superset | **own template** (library chart), `superset-init` as a hook Job | the Superset operator's pod does not fit the `bi` quota; the `apache/superset` chart 0.23.1 is deprecated |
 | prometheus | `prometheus-community/prometheus` 31.3.1 | server only (alertmanager, kube-state-metrics, node-exporter, pushgateway off); its ClusterRole is kept, it is needed to scrape the kubelet |
 | grafana | `grafana-community/grafana` 15.5.0 | repo `https://grafana-community.github.io/helm-charts` (the old repo is deprecated); `rbac.create=false`, sidecars off |
 | postgres-exporter | `prometheus-community/prometheus-postgres-exporter` 8.4.0 | `image.registry: docker.io` to match Compose |
@@ -45,12 +45,12 @@ One-shot work is a Job, not a Helm hook. Chart versions are pinned; the repo URL
 | cadvisor | dropped | Prometheus scrapes the kubelet |
 | Bitnami | not used | its free catalog moved to `bitnamilegacy` in 2025 |
 
-Cluster-scoped objects allowed: the Superset CRD, the Prometheus ClusterRole and binding, and the namespaces and quotas created by
+Cluster-scoped objects allowed: the Prometheus ClusterRole and binding, and the namespaces and quotas created by
 `scripts/k8s.py`. Nothing else (a chart that adds one is configured or patched not to).
 
 ### 3. Kustomize overlays
-Known now: opensearch (replace the `busybox:latest` init image with a pinned one). P7 and P8 append a row here for every overlay they
-add: the chart, what is patched, and why values could not do it. A PR that adds an overlay without a row fails QA.
+No overlay is in use. A PR that adds one appends a row here: the chart, what is patched, and why values could not
+do it. A PR that adds an overlay without a row fails QA.
 
 ### 4. Namespaces, quotas, LimitRanges, aliases
 - Namespaces `lakehouse-core`, `-etl`, `-governance`, `-bi`, `-ai`, `-obs`, created by `scripts/k8s.py` with the label `lakehouse/profile`.
@@ -65,11 +65,10 @@ add: the chart, what is patched, and why values could not do it. A PR that adds 
 - NetworkPolicies are out of scope (minikube's default CNI does not enforce them).
 
 ### 5. Config single source and secrets (executive, #226)
-- `scripts/k8s.py` (stdlib) creates ConfigMaps from `deploy/compose/<svc>/` and the Superset `spec.config` string from
-  `superset_config.py`. The Compose files are not copied into charts.
+- `scripts/k8s.py` (stdlib) creates ConfigMaps from `deploy/compose/<svc>/` (`superset_config.py` included). The Compose files are not copied into charts.
 - **Secrets: native Kubernetes Secrets rendered from `.env` by `scripts/k8s.py`**, plus the Trino TLS PEM, only in the namespaces
-  that use them. Never in Git, Helm values or release history; charts use `existingSecret` or `secretKeyRef`, and the Superset CR
-  carries no credentials (`envFrom` a Secret). Etcd encryption at rest is enabled on the minikube cluster, RBAC denies `get secrets`
+  that use them. Never in Git, Helm values or release history; charts use `existingSecret` or `secretKeyRef`, and Superset reads
+  its credentials through `envFrom`. Etcd encryption at rest is enabled on the minikube cluster, RBAC denies `get secrets`
   to service accounts, each service gets its own ServiceAccount, and file mounts (mode 0400) are used where the image supports
   them. Cluster-admin can still read Secrets (accepted). Sealed Secrets rejected (no GitOps, per-cluster key). Vault or OpenBao
   injection (no Secret objects, about 300-400 MiB, needs `*_FILE` support in the images) is the recorded later target, not M6.
@@ -104,22 +103,20 @@ its context inputs and the lock files, and `scripts/k8s.py` skips tags already i
 and digests stay the source for the drift test, which compares the pinned base images and tags, not built layers.
 `K8S_IMAGES=load` runs `minikube image load` of the Compose-built images instead (exact parity, about 6 min cold, extra disk).
 The registry addon is rejected (needs a host Docker daemon change). Publishing to GHCR is a security and exposure `decision`, not M6.
-The nightly kind job uses `kind load docker-image` on the same tags. Superset's migrate Job re-runs only when the image tag
-changes, hence content-hash tags.
+The nightly job builds and loads the same tags through `scripts/k8s.py`. Superset's init hook Job re-runs on every upgrade;
+content-hash tags are deferred.
 
 ### 9. Observability changes
 - The Compose container panels use per-container cAdvisor series the kubelet does not emit (r6 s3). On K8s the dashboards get a
-  `$namespace` variable and per-pod series, plus a second Prometheus scrape job on `/metrics/resource` for per-container memory.
+  `$namespace` variable and per-pod series; per-container memory comes from the kubelet's `/metrics/cadvisor` (job `kubelet-cadvisor`).
   The Compose dashboards stay as they are; P8 adds the K8s variants.
-- metrics-server is enabled for `kubectl top`.
 
 ### 10. CI
 PR job (static): `helm lint`, `helm template` for every profile combination, `kubeconform` v0.8.0 (`-strict`,
 `-kubernetes-version 1.35.1`, CRDs skipped or given a schema), kustomize v5.8.3, and the drift test (images, memory limits and
-ports against `docker-compose.yml`). Nightly: standalone kind v0.33.0 with node image
-`kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0` on `ubuntu-24.04-arm`, starting with
-`core` (+ `etl` if disk allows; the 14 GB runner disk is the limit) and `make smoke-core`. Helm is 4.3.x locally. minikube v1.39.0 and
-k8s v1.35.1. Local `make demo-m6` stays the authoritative gate.
+ports against `docker-compose.yml`). Nightly: minikube on `ubuntu-24.04-arm` running `make k8s-up PROFILES=core` and
+`make k8s-smoke` (not kind: `scripts/k8s.py` refuses every other context and node name, section 6). Helm is 4.3.x locally.
+minikube v1.39.0 and k8s v1.35.1. Local `make demo-m6` stays the authoritative gate.
 
 ## Alternatives considered
 - **`apache/superset` chart:** deprecated, and its worker cannot be switched off. Own template kept as fallback.
@@ -164,8 +161,9 @@ the guard is within 10% of the VM.
 - **Polaris.** Its storage credentials also go in `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (the SDK default chain, as in Compose); without
   them every Iceberg commit returns 500. Readiness is on the `polaris-mgmt` Service (8182), not `polaris`.
 - **Compose `command` is K8s `args`** (redpanda), and `SPARK_REMOTE` from the shared env ConfigMap is unset for the Spark server.
-- **Operating notes.** Do not kill `helm` mid-run (the release stays `pending-install`; `make k8s-down` clears it). After `make k8s-down`,
-  wait for the seaweedfs PVC to disappear before `make k8s-up`.
+- **Operating notes.** Do not kill `helm` mid-run (the release stays `pending-install`; `make k8s-down` clears it). `make k8s-down` keeps the data
+  volumes, including SeaweedFS (`helm.sh/resource-policy: keep`), so the object store stays consistent with the Polaris catalog in
+  Postgres; `make k8s-reset CONFIRM=yes` drops both.
 
 ### Inconsistencies resolved (2026-12-18)
 
@@ -177,10 +175,8 @@ the guard is within 10% of the VM.
 
 ## P8 amendments (2026-12-18)
 
-- **Superset and Cube use own templates** (library chart `workloads:`), not the Superset operator and the Cube chart: the operator pod does not
-  fit the `bi` quota (section 2 is amended accordingly). Superset's init chain and the rag-index load are Helm hook Jobs (weight 0), so the
-  server and chat start after them, as Compose `service_completed_successfully` does.
-- **No OpenSearch overlay.** `persistence.enableInitChown: false` removes the unpinned busybox init container, which was the overlay's only job.
+- **Superset init and rag-index** are Helm hook Jobs (weight 0), so the server and chat start after them, as Compose
+  `service_completed_successfully` does (sections 2 and 3 are updated for the own Superset and Cube templates and no overlay).
 - **OpenMetadata** runs without Airflow: the `cron-deploy-pipelines` and `cron-reindex` CronJobs and the test pod are disabled, and the
   `airflow-secrets` reference is removed. Heap and `SERVER_HOST_API_URL` match Compose.
 - **Database bootstrap** is a pre-install hook Job per profile that runs the SQL heredocs of `scripts/governance_db.sh`, `bi_obs_db.sh` and
@@ -191,9 +187,9 @@ the guard is within 10% of the VM.
   containers dashboard is a K8s variant with a `$namespace` variable and per-pod series. Prometheus has no environment expansion, so
   `scripts/k8s.py` fills `deploy/k8s/obs/prometheus.yml.tmpl`.
 - **Ollama.** `OLLAMA_URL` is overridden to `host.minikube.internal` (Compose uses `host.docker.internal`); Ollama runs on the host.
-- **Nightly job** runs `make k8s-up PROFILES=core` and the smoke on minikube, not kind: `scripts/k8s.py` refuses every other context and node
-  name (section 6), and the job then exercises the same path as a developer. A kind variant would need a second guard.
 - **Deferred.** Content-hash image tags (section 8) stay with the Compose tags and the image-ID state file.
+- **Volumes.** `make k8s-down` used to delete the SeaweedFS volume and keep Postgres, leaving Polaris pointing at missing files
+  (audit-writer: "Failed to load table"). The volume is now kept; dropping Postgres instead was rejected as it destroys data.
 - **Operating note.** A Postgres PVC left by an earlier install keeps the earlier `.env` passwords; after `make reset` or a new `.env`, also run
   `make k8s-reset CONFIRM=yes` (or the roles fail with "password authentication failed").
 - **Hook Jobs and the quota.** On an upgrade the running Deployment already holds its request, so a hook Job must fit in the rest of the

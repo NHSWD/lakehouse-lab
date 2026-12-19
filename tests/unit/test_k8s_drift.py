@@ -145,3 +145,9 @@ def test_no_container_declares_an_env_name_twice(rendered):
             for c in spec["containers"] + spec.get("initContainers", []):
                 names = [e["name"] for e in c.get("env", [])]
                 assert len(names) == len(set(names)), f"{chart}/{d['metadata']['name']}/{c['name']}"
+
+
+def test_uninstall_keeps_the_object_store_volume(rendered):
+    """Polaris (in the Postgres volume, which survives an uninstall) points at files in SeaweedFS: both must survive."""
+    (pvc,) = [d for d in rendered["core"] if d["kind"] == "PersistentVolumeClaim"]
+    assert pvc["metadata"]["annotations"]["helm.sh/resource-policy"] == "keep"
