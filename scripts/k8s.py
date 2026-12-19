@@ -412,16 +412,23 @@ class Cluster:
 
     # ---- commands ----
 
+    def node_cpus(self) -> int:
+        """`[k8s] node_cpus`, capped at Docker's CPU count: minikube refuses to ask for more (4 on the CI runner)."""
+        want = self.budgets["k8s"]["node_cpus"]
+        rc, out, _ = self.run(["docker", "info", "--format", "{{.NCPU}}"], None, 30)
+        have = out.strip()
+        return min(want, int(have)) if rc == 0 and have.isdigit() and int(have) > 0 else want
+
     def start_minikube(self) -> None:
         rc, out, _ = self.run(["minikube", "-p", CONTEXT, "status", "-f", "{{.Host}}"], None, 60)
         if rc == 0 and out.strip() == "Running":
             return
-        k = self.budgets["k8s"]
-        print(f"starting minikube (docker driver, {k['node_cpus']} cpus)")
+        cpus = self.node_cpus()
+        print(f"starting minikube (docker driver, {cpus} cpus)")
         self.minikube(
             "start",
             "--driver=docker",
-            f"--cpus={k['node_cpus']}",
+            f"--cpus={cpus}",
             "--memory=no-limit",
             "--kubernetes-version=v1.35.1",
             "--wait=all",
@@ -757,7 +764,8 @@ class Cluster:
         for p in reversed(profiles):
             rc, _, _ = self.run(["helm", "--kube-context", CONTEXT, "status", f"lh-{p}", "-n", ns(p)], None, 60)
             if rc == 0:
-                self.helm("uninstall", f"lh-{p}", "-n", ns(p))
+                # wait for the pods too, so a following `up` finds the quota free
+                self.helm("uninstall", f"lh-{p}", "-n", ns(p), "--cascade", "foreground", "--wait")
         print("down: releases removed (volumes, namespaces and secrets are kept)")
 
     def reset(self) -> None:

@@ -85,7 +85,7 @@ do it. A PR that adds an overlay without a row fails QA.
 - Ollama stays host-native at `http://host.minikube.internal:11434` (works as is, r6 s3).
 
 ### 7. Node, VM and budget guard
-- minikube docker driver, one node, `--cpus 8`. **Docker Desktop VM 22 GiB (executive, 2026-12-18)**, so `MemTotal` is about 21.4 GiB.
+- minikube docker driver, one node, `--cpus 8` (capped at Docker's CPU count, for the 4-CPU CI runner). **Docker Desktop VM 22 GiB (executive, 2026-12-18)**, so `MemTotal` is about 21.4 GiB.
   R6 recommended 24; the executive chose 22 because at 25.4 GiB host swap nearly filled with `qwen2.5:7b` loaded. Floor is about 18 GiB.
 - Node allocatable is the **whole VM**, not `--memory` (r6 s2), and a node over the cgroup limit is OOM-killed, not evicted. So
   `scripts/k8s.py` computes the guard itself: `sum(requests) + control_plane <= MemTotal - margin`, with the numbers in `[k8s]`.
@@ -186,6 +186,9 @@ the guard is within 10% of the VM.
 - **Observability.** cAdvisor is scraped from the kubelet on the node IP, port 10250 (job `kubelet-cadvisor`, RBAC `nodes/metrics`) instead of a `/metrics/resource` job. The
   containers dashboard is a K8s variant with a `$namespace` variable and per-pod series. Prometheus has no environment expansion, so
   `scripts/k8s.py` fills `deploy/k8s/obs/prometheus.yml.tmpl`.
+- **Accepted risks (single-node minikube only).** The `kubelet-cadvisor` job does not verify the kubelet certificate
+  (`insecure_skip_verify`), so the Prometheus ServiceAccount token is sent to an unverified endpoint. The upstream Prometheus
+  ClusterRole also reads ConfigMaps cluster-wide. Revisit both before any multi-node or shared cluster.
 - **Ollama.** `OLLAMA_URL` is overridden to `host.minikube.internal` (Compose uses `host.docker.internal`); Ollama runs on the host.
 - **Deferred.** Content-hash image tags (section 8) stay with the Compose tags and the image-ID state file.
 - **Volumes.** `make k8s-down` used to delete the SeaweedFS volume and keep Postgres, leaving Polaris pointing at missing files

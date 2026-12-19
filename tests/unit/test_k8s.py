@@ -255,3 +255,30 @@ def test_settings_allow_only_make_k8s_targets_never_raw_kubectl_or_helm():
     assert k8s_allows and not [a for a in k8s_allows if "*" in a or ":" in a]
     assert "Bash(make k8s-reset)" not in allow, "k8s-reset destroys the cluster and stays a prompt"
     assert os.path.exists(ROOT / "Makefile")
+
+
+@pytest.mark.parametrize(("docker", "expected"), [((0, "4\n"), 4), ((0, "64\n"), 8), ((1, ""), 8), ((0, "0\n"), 8)])
+def test_minikube_cpus_are_capped_at_dockers_cpu_count(docker, expected):
+    calls = []
+
+    def fake(argv, stdin, timeout):
+        calls.append(list(argv))
+        if argv[:2] == ["docker", "info"]:
+            return (*docker, "")
+        return (1, "", "") if "status" in argv else (0, "", "")
+
+    k8s.Cluster(runner=fake).start_minikube()
+    assert f"--cpus={expected}" in calls[-1]
+
+
+def test_down_waits_until_the_pods_are_gone():
+    calls = []
+
+    def fake(argv, stdin, timeout):
+        calls.append(list(argv))
+        if "get-contexts" in argv:
+            return 0, "minikube\n", ""
+        return 0, "node/minikube\n" if "nodes" in argv else "", ""
+
+    k8s.Cluster(runner=fake).down(["core"])
+    assert calls[-1][-5:] == ["-n", "lakehouse-core", "--cascade", "foreground", "--wait"]
