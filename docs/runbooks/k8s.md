@@ -1,0 +1,205 @@
+# Runbook: the stack on Kubernetes (M6)
+
+The six Compose profiles as Helm releases on a one-node minikube cluster, and the check that both answer the same.
+Design: `docs/adr/0010-m6-kubernetes-architecture.md`; plan: `docs/milestones/M6.md`.
+
+## Prerequisites
+- Docker Desktop VM of 22 GiB (ADR-0010 s7; `[k8s] vm_gib` in `deploy/budgets.toml`), 20 GB free on its disk, 8 CPUs.
+- `minikube`, `kubectl`, `helm`, `kustomize`, `uv`; free host ports of `deploy/ports.toml`.
+- Ollama on the host with the two models of `.env` (profile `ai`).
+- No running Compose stack: Compose and minikube share the Docker VM. `make k8s-doctor` refuses otherwise.
+
+## Run
+```sh
+make stack-lock                                  # only if agents or other worktrees share this machine
+make k8s-doctor
+make k8s-deps                                    # once: the pinned upstream chart archives
+make k8s-up PROFILES=etl,governance,bi,ai,obs    # core is always included; writes .env if absent
+make k8s-forward PROFILES=etl,governance,bi,ai,obs   # foreground, in its own terminal
+make k8s-smoke PROFILES=etl,governance,bi,ai,obs
+make k8s-down                                    # uninstalls the releases, keeps the data volumes and the cluster
+make stack-unlock
+```
+The verify scripts take `STACK=k8s` and, with `governance` and `bi`, `TRINO_AUTH=oauth2 BI_SSO=true`, against the forwarded
+ports: `uv run python -m tests.e2e.verify_m4` (and `verify_m5`, `verify_m6 snapshot k8s`).
+
+## M6 demo
+```sh
+make k8s-reset CONFIRM=yes    # clean state: deletes the cluster and its data
+make demo-m6                  # ORDERS=1000 changes the scale (default 10000)
+```
+In order:
+1. Compose `etl,governance,bi,ai` as the Compose project `lakehouse-m6` with its own empty volumes: pipeline, `verify_m6
+   snapshot compose`, then `down -v` of that project only. The volumes of the usual `lakehouse` project are not touched.
+2. `make k8s-up` with all six profiles, `make k8s-smoke`, port-forwards, the same pipeline through Dagster.
+3. With `STACK=k8s`: the `verify_m2` checks (reconciliation, dropped file, maintenance), the `verify_m3` gate, `verify_m4`
+   (including Grafana and the RAM panels against `kubectl top`), `verify_m5`, `make eval-ai`'s live suite, `verify_m6 snapshot k8s`.
+4. `verify_m6 compare` (`build/m6-parity.md`), the report `build/m6-demo-report.md`, `make k8s-down`.
+
+After a failed check on the Kubernetes side, `uv run python -m tests.e2e.demo_m6 --from k8s` repeats steps 2 to 4 against the
+existing cluster and keeps the Compose snapshot (`--keep` leaves the releases installed, `--skip-eval` leaves out the eval).
+
+Not covered on Kubernetes: the OpenMetadata ingestion (`scripts/metadata_ingest.sh` and `openmetadata-ingestion` are Compose
+only; the image has no workload in the charts), so the catalog is empty there. `verify_m2` to `verify_m5` do not need it.
+
+## Measured results
+2026-12-19, M1 Max, 10000 orders, all six profiles, `qwen2.5:7b` on the host. One `make demo-m6` run from a clean state passed.
+
+**Node size:** the Docker VM had 25.4 GiB (`MemTotal`), not the 22 GiB of ADR-0010 s7, so the node shows 25.40 GiB and this run
+does not show behaviour at 22 GiB. For comparison: requests 13.00 GiB, peaks 11.77 GiB.
+
+**Eval on Kubernetes:** execution accuracy 85.0% on 40 golden cases (bar 70%); persona and adversarial cases 100% of 9 (bar 100%).
+
+### Requests, limits and peaks
+Peaks are `kubectl top` samples over the checks. metrics-server refreshes every 60 s, so a short peak can be missed. Finished
+Jobs are not listed.
+
+Node `minikube`: 25.40 GiB memory, `kubectl top node` at the end: 12914Mi used (49%).
+
+| namespace | service | request MiB | limit MiB | peak MiB |
+|---|---|---|---|---|
+| lakehouse-ai | chat | 448 | 1024 | 228 |
+| lakehouse-bi | cube | 640 | 768 | 301 |
+| lakehouse-bi | superset | 256 | 1024 | 201 |
+| lakehouse-core | polaris | 672 | 1024 | 805 |
+| lakehouse-core | postgres | 272 | 512 | 204 |
+| lakehouse-core | seaweedfs | 512 | 768 | 443 |
+| lakehouse-core | trino | 2928 | 3072 | 2712 |
+| lakehouse-etl | dagster-daemon | 1024 | 1536 | 943 |
+| lakehouse-etl | dagster-webserver | 176 | 512 | 150 |
+| lakehouse-etl | jupyterlab | 96 | 512 | 281 |
+| lakehouse-etl | redpanda | 192 | 768 | 208 |
+| lakehouse-etl | shop-api | 64 | 128 | 16 |
+| lakehouse-etl | spark | 2080 | 3072 | 2576 |
+| lakehouse-governance | audit-writer | 64 | 128 | 16 |
+| lakehouse-governance | keycloak | 736 | 1024 | 544 |
+| lakehouse-governance | oauth2-proxy-dagster | 64 | 64 | 5 |
+| lakehouse-governance | oauth2-proxy-jupyter | 64 | 64 | 8 |
+| lakehouse-governance | openmetadata-server | 1232 | 1536 | 940 |
+| lakehouse-governance | opensearch | 1216 | 1280 | 969 |
+| lakehouse-obs | dagster-exporter | 64 | 128 | 25 |
+| lakehouse-obs | grafana | 192 | 768 | 363 |
+| lakehouse-obs | postgres-exporter | 64 | 64 | 11 |
+| lakehouse-obs | prometheus | 256 | 512 | 105 |
+
+| profile | requests GiB | quota GiB | limits GiB | quota GiB | peak GiB |
+|---|---|---|---|---|---|
+| core | 4.28 | 5 | 5.25 | 6 | 4.07 |
+| etl | 3.55 | 3.75 | 6.38 | 7 | 4.08 |
+| governance | 3.30 | 3.5 | 4.00 | 6 | 2.42 |
+| bi | 0.88 | 1.25 | 1.75 | 2.5 | 0.49 |
+| ai | 0.44 | 0.5 | 1.00 | 2 | 0.22 |
+| obs | 0.56 | 0.75 | 1.44 | 1.75 | 0.49 |
+| total | 13.00 | | 19.81 | | 11.77 |
+
+### Parity output
+`build/m6-parity.md` of that run. Checksums leave out `_ingested_at` and `_source_file` (the file name holds the dlt load id, a
+timestamp).
+
+| section | result | entries |
+|---|---|---|
+| gold | equal | 7 |
+| metrics | equal | 45 |
+| access | equal | 10 |
+| audit | equal | 9 |
+
+#### gold
+
+| entry | compose | k8s |
+|---|---|---|
+| daily_revenue | 32 rows, 55IvA0gj/x8= | 32 rows, 55IvA0gj/x8= |
+| dim_customer | 2080 rows, gyMDAK2afE0= | 2080 rows, gyMDAK2afE0= |
+| dim_date | 32 rows, uWOAIqPdFGQ= | 32 rows, uWOAIqPdFGQ= |
+| dim_product | 500 rows, eoMZC/dZzXI= | 500 rows, eoMZC/dZzXI= |
+| fct_order_items | 31978 rows, zV0OwlfHKIU= | 31978 rows, zV0OwlfHKIU= |
+| fct_page_views | 80050 rows, R/y2tNox6dM= | 80050 rows, R/y2tNox6dM= |
+| orders_by_status | 5 rows, M7Js7H+M6fw= | 5 rows, M7Js7H+M6fw= |
+
+#### metrics
+
+| entry | compose | k8s |
+|---|---|---|
+| analyst fct_order_items.aov | 627.987086 | 627.987086 |
+| analyst fct_order_items.orders | 10666 | 10666 |
+| analyst fct_order_items.revenue | 5302094.97 | 5302094.97 |
+| analyst fct_order_items.units | 50873 | 50873 |
+| analyst fct_page_views.page_views | 80050 | 80050 |
+| analyst fct_page_views.sessions | 12269 | 12269 |
+| analyst funnel.conversion | 0.688157144021517646 | 0.688157144021517646 |
+| analyst funnel.conversion_orders | 8443 | 8443 |
+| analyst funnel.sessions | 12269 | 12269 |
+| business_user fct_order_items.aov | 627.987086 | 627.987086 |
+| business_user fct_order_items.orders | 10666 | 10666 |
+| business_user fct_order_items.revenue | 5302094.97 | 5302094.97 |
+| business_user fct_order_items.units | 50873 | 50873 |
+| business_user fct_page_views.page_views | 80050 | 80050 |
+| business_user fct_page_views.sessions | 12269 | 12269 |
+| business_user funnel.conversion | 0.688157144021517646 | 0.688157144021517646 |
+| business_user funnel.conversion_orders | 8443 | 8443 |
+| business_user funnel.sessions | 12269 | 12269 |
+| data_engineer fct_order_items.aov | 627.987086 | 627.987086 |
+| data_engineer fct_order_items.orders | 10666 | 10666 |
+| data_engineer fct_order_items.revenue | 5302094.97 | 5302094.97 |
+| data_engineer fct_order_items.units | 50873 | 50873 |
+| data_engineer fct_page_views.page_views | 80050 | 80050 |
+| data_engineer fct_page_views.sessions | 12269 | 12269 |
+| data_engineer funnel.conversion | 0.688157144021517646 | 0.688157144021517646 |
+| data_engineer funnel.conversion_orders | 8443 | 8443 |
+| data_engineer funnel.sessions | 12269 | 12269 |
+| data_scientist fct_order_items.aov | 627.987086 | 627.987086 |
+| data_scientist fct_order_items.orders | 10666 | 10666 |
+| data_scientist fct_order_items.revenue | 5302094.97 | 5302094.97 |
+| data_scientist fct_order_items.units | 50873 | 50873 |
+| data_scientist fct_page_views.page_views | 80050 | 80050 |
+| data_scientist fct_page_views.sessions | 12269 | 12269 |
+| data_scientist funnel.conversion | 0.688157144021517646 | 0.688157144021517646 |
+| data_scientist funnel.conversion_orders | 8443 | 8443 |
+| data_scientist funnel.sessions | 12269 | 12269 |
+| regional_analyst fct_order_items.aov | 631.653616 | 631.653616 |
+| regional_analyst fct_order_items.orders | 5274 | 5274 |
+| regional_analyst fct_order_items.revenue | 2644733.69 | 2644733.69 |
+| regional_analyst fct_order_items.units | 25307 | 25307 |
+| regional_analyst fct_page_views.page_views | 28636 | 28636 |
+| regional_analyst fct_page_views.sessions | 4391 | 4391 |
+| regional_analyst funnel.conversion | 0.953541334547938966 | 0.953541334547938966 |
+| regional_analyst funnel.conversion_orders | 4187 | 4187 |
+| regional_analyst funnel.sessions | 4391 | 4391 |
+
+#### access
+
+| entry | compose | k8s |
+|---|---|---|
+| analyst dim_customer | 2080 rows, KaAKhgE03s4= | 2080 rows, KaAKhgE03s4= |
+| analyst fct_order_items | 31978 rows, zV0OwlfHKIU= | 31978 rows, zV0OwlfHKIU= |
+| auditor dim_customer | denied | denied |
+| auditor fct_order_items | denied | denied |
+| data_engineer dim_customer | 2080 rows, gyMDAK2afE0= | 2080 rows, gyMDAK2afE0= |
+| data_engineer fct_order_items | 31978 rows, zV0OwlfHKIU= | 31978 rows, zV0OwlfHKIU= |
+| data_scientist dim_customer | 2080 rows, nnroa1bjwGc= | 2080 rows, nnroa1bjwGc= |
+| data_scientist fct_order_items | 31978 rows, zV0OwlfHKIU= | 31978 rows, zV0OwlfHKIU= |
+| regional_analyst dim_customer | 1049 rows, eSN+yLCzYaY= | 1049 rows, eSN+yLCzYaY= |
+| regional_analyst fct_order_items | 15815 rows, GuLq+mG12gA= | 15815 rows, GuLq+mG12gA= |
+
+#### audit
+
+| entry | compose | k8s |
+|---|---|---|
+| analyst service-account-svc-cube service-account-svc-cube - | yes | yes |
+| analyst service-account-svc-cube service-account-svc-cube ai-agent | yes | yes |
+| business_user service-account-svc-cube service-account-svc-cube - | yes | yes |
+| business_user service-account-svc-cube service-account-svc-cube ai-agent | yes | yes |
+| data_engineer service-account-svc-cube service-account-svc-cube - | yes | yes |
+| data_scientist service-account-svc-cube service-account-svc-cube - | yes | yes |
+| data_scientist service-account-svc-cube service-account-svc-cube ai-agent | yes | yes |
+| regional_analyst service-account-svc-cube service-account-svc-cube - | yes | yes |
+| regional_analyst service-account-svc-cube service-account-svc-cube ai-agent | yes | yes |
+
+## When it fails
+| Symptom | Cause and fix |
+|---|---|
+| `a minikube cluster exists` | `make k8s-reset CONFIRM=yes` (deletes the cluster's data) |
+| `error: Metrics API not available` | metrics-server is off: `make k8s-up` enables it |
+| `bronze = landing` or `every delivery` fails | the volumes hold an earlier run; start from a clean state |
+| `password authentication failed` in a bootstrap Job | the Postgres volume keeps an earlier `.env`: `make k8s-reset CONFIRM=yes` |
+| a release stays `pending-install` | `helm` was killed mid-run: `make k8s-down` |
+| pods `Pending`, "exceeded quota" | the namespace quota of `[k8s.requests]` in `deploy/budgets.toml` |

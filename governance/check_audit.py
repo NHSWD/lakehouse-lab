@@ -176,7 +176,12 @@ def main(argv: list[str] | None = None) -> int:
     r = by_tag.get("denied")
     expect("a denied query is audited as FAILED", bool(r) and r[0] == "data_scientist" and r[3] == "FAILED", r)
     own_reads = f"SELECT 1 FROM {audit} WHERE principal = 'auditor' AND strpos(query, 'FROM {audit}') > 0 LIMIT 1"
-    expect("the auditor's own reads are audited", bool(run("auditor", own_reads)))
+    for _ in range(30):  # the loop above can end before the writer has flushed any of the auditor's statements
+        seen = bool(run("auditor", own_reads))
+        if seen:
+            break
+        time.sleep(2)
+    expect("the auditor's own reads are audited", seen)
     writer = f"SELECT 1 FROM {audit} WHERE principal = 'service-account-svc-audit-writer' LIMIT 1"
     expect("the writer's own inserts are not audited", not run("auditor", writer))
     ok_logins = {r[0] for r in logins if r[1] == "LOGIN"}

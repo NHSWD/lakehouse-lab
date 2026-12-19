@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor env up down reset smoke-core smoke-etl smoke-governance smoke-bi smoke-obs smoke-ai eval-ai metadata-ingest demo-m1 demo-m2 demo-m3 demo-m4 demo-m5 stack-lock stack-unlock k8s-deps k8s-doctor k8s-up k8s-forward k8s-smoke k8s-down k8s-reset
+.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor env up down reset smoke-core smoke-etl smoke-governance smoke-bi smoke-obs smoke-ai eval-ai metadata-ingest demo-m1 demo-m2 demo-m3 demo-m4 demo-m5 demo-m6 stack-lock stack-unlock k8s-deps k8s-doctor k8s-up k8s-forward k8s-smoke k8s-down k8s-reset
 
 UV ?= uv
 BASE ?= origin/main
@@ -143,6 +143,10 @@ demo-m5: ## M5 demo: start etl+governance+bi+ai, run the pipeline, chat per pers
 	$(UV) run --project "$(MAKEFILE_DIR)" --group e2e playwright install chromium
 	TRINO_AUTH=oauth2 BI_SSO=true COMPOSE_ENV_FILES="$$LAKEHOUSE_ENV_FILE" PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" --group e2e \
 		python -m tests.e2e.demo_m5 --profiles "$${PROFILES:-etl,governance,bi,ai}" $${ORDERS:+--orders "$$ORDERS"}
+
+demo-m6: ## M6 demo: the same pipeline on Compose and minikube, verify_m2..m6, parity (ORDERS=1000 to scale; needs a clean state, the stack lock and Ollama)
+	@case "$$ORDERS" in *[!0-9]*) echo "invalid ORDERS (digits only)"; exit 2;; esac
+	PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" python -m tests.e2e.demo_m6 $${ORDERS:+--orders "$$ORDERS"}
 
 demo-m1: ## alias of demo-m2 (the M1 slice is its first part; orders_pipeline alone no longer builds, dbt needs every bronze table)
 	@$(MAKE) --no-print-directory -f "$(MAKEFILE_DIR)Makefile" demo-m2

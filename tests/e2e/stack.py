@@ -2,7 +2,8 @@
 
 `STACK=compose` (default) talks to Docker Compose, `STACK=k8s` to the minikube cluster of `make k8s-up` (ADR-0010).
 Services keep their Compose names on both. Stdlib only; kubectl is pinned to the context `minikube` and refused for any
-other cluster (scripts/k8s.py). K8s memory needs metrics-server; one-off `run` exists on Compose only.
+other cluster (scripts/k8s.py). K8s memory needs metrics-server;
+of the one-off `run`s only the clickstream producer exists there.
 """
 
 from __future__ import annotations
@@ -35,7 +36,11 @@ SERVICES = {
     for name in names.split()
 }
 # where the chart's workload is not named after the Compose service, or is not a Deployment
-WORKLOADS = {"seaweedfs": "seaweedfs-all-in-one", "trino": "trino-coordinator", "openmetadata-server": "openmetadata"}
+WORKLOADS = {
+    "seaweedfs": "seaweedfs-all-in-one",
+    "trino": "trino-coordinator",
+    "openmetadata-server": "openmetadata",
+}
 STATEFULSETS = {"postgres", "redpanda", "keycloak", "opensearch"}
 JOBS = {"polaris-bootstrap", "polaris-catalog-init", "clickstream-producer", "superset-init", "rag-index"}
 
@@ -139,7 +144,10 @@ class K8s:
         return self.kubectl("-n", namespace, "exec", *flags, target, "--", *cmd, stdin=stdin, timeout=timeout)
 
     def run(self, service: str, *args: str, options: Sequence[str] = (), timeout: int = 900):
-        raise StackError(f"a one-off run of {service!r} is not supported on K8s")
+        """Only the clickstream producer: it has no pod here, but its image and environment are the daemon's."""
+        if service != "clickstream-producer" or options:
+            raise StackError(f"a one-off run of {service!r} is not supported on K8s")
+        return self.exec("dagster-daemon", "python", "-m", "ingestion.clickstream", *args, timeout=timeout)
 
     def logs(self, service: str, since: str, timeout: int = 600):
         namespace, target = self.target(service)

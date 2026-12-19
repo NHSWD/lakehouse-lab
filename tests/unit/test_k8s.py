@@ -293,3 +293,14 @@ def test_apply_with_no_objects_calls_nothing():
 
     k8s.Cluster(runner=fake).apply()
     assert not calls
+
+
+def test_up_enables_metrics_server_for_kubectl_top():
+    calls = []
+
+    def fake(argv, stdin, timeout):
+        calls.append(list(argv))
+        return 0, "", ""
+
+    k8s.Cluster(runner=fake).enable_metrics()
+    assert calls == [["minikube", "-p", "minikube", "addons", "enable", "metrics-server"]]
