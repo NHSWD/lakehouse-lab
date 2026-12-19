@@ -1,0 +1,18 @@
+apiVersion: v2
+name: obs
+description: lab obs profile (ADR-0010) - Prometheus, Grafana, postgres-exporter and the Dagster exporter in the lakehouse-obs namespace
+type: application
+version: 0.1.0
+dependencies:
+  - name: prometheus
+    version: 31.3.1
+    repository: https://prometheus-community.github.io/helm-charts
+  - name: grafana
+    version: 15.5.0
+    repository: https://grafana-community.github.io/helm-charts
+  - name: prometheus-postgres-exporter
+    version: 8.4.0
+    repository: https://prometheus-community.github.io/helm-charts
+  - name: lib
+    version: 0.1.0
+    repository: file://../lib

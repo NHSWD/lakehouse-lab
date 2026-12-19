@@ -1,0 +1,21 @@
+dependencies:
+- name: keycloakx
+  repository: https://codecentric.github.io/helm-charts
+  version: 7.4.1
+- name: oauth2-proxy
+  repository: https://oauth2-proxy.github.io/manifests
+  version: 10.7.4
+- name: oauth2-proxy
+  repository: https://oauth2-proxy.github.io/manifests
+  version: 10.7.4
+- name: opensearch
+  repository: https://opensearch-project.github.io/helm-charts
+  version: 3.11.0
+- name: openmetadata
+  repository: https://helm.open-metadata.org
+  version: 2.1.1
+- name: lib
+  repository: file://../lib
+  version: 0.1.0
+digest: sha256:2cc962210807510235d50723c0e56956e0b0e5e7f40fb13f7a644a62d210177d
+generated: "2026-12-18T22:32:17.423111+01:00"

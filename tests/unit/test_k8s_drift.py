@@ -38,10 +38,32 @@ MAP = {
     "redpanda": ("etl", "StatefulSet", "redpanda", None, ["redpanda-kafka"]),
     "jupyterlab": ("etl", "Deployment", "jupyterlab", None, ["jupyterlab"]),
     "clickstream-producer": ("etl", "Job", "clickstream-producer", None, []),
+    "keycloak": ("governance", "StatefulSet", "keycloak", "keycloak", ["keycloak"]),
+    "oauth2-proxy-dagster": ("governance", "Deployment", "oauth2-proxy-dagster", None, ["oauth2-proxy"]),
+    "oauth2-proxy-jupyter": ("governance", "Deployment", "oauth2-proxy-jupyter", None, ["oauth2-proxy"]),
+    "audit-writer": ("governance", "Deployment", "audit-writer", None, ["audit-writer"]),
+    "opensearch": ("governance", "StatefulSet", "opensearch", None, []),
+    "openmetadata-server": (
+        "governance",
+        "Deployment",
+        "openmetadata",
+        "openmetadata",
+        ["openmetadata", "openmetadata-admin"],
+    ),
+    "cube": ("bi", "Deployment", "cube", None, ["cube-api", "cube-sql"]),
+    "superset": ("bi", "Deployment", "superset", None, ["superset"]),
+    "superset-init": ("bi", "Job", "superset-init", None, []),
+    "chat": ("ai", "Deployment", "chat", None, ["chat"]),
+    "rag-index": ("ai", "Job", "rag-index", None, []),
+    "prometheus": ("obs", "Deployment", "prometheus", "prometheus-server", ["prometheus"]),
+    "grafana": ("obs", "Deployment", "grafana", "grafana", ["grafana"]),
+    "postgres-exporter": ("obs", "Deployment", "postgres-exporter", None, ["postgres-exporter"]),
+    "dagster-exporter": ("obs", "Deployment", "dagster-exporter", None, ["dagster-exporter"]),
 }
+CHARTS = ("core", "etl", "governance", "bi", "ai", "obs")
 
 pytestmark = pytest.mark.skipif(
-    not shutil.which("helm") or not all(list((K8S / c / "charts").glob("*.tgz")) for c in ("core", "etl")),
+    not shutil.which("helm") or not all(list((K8S / c / "charts").glob("*.tgz")) for c in CHARTS),
     reason="needs helm and `make k8s-deps`",
 )
 
@@ -60,6 +82,7 @@ def rendered():
     return {
         "core": render("core"),
         "etl": render("etl", "--set", "workloads.clickstream-producer.enabled=true"),
+        **{c: render(c) for c in CHARTS[2:]},
     }
 
 
@@ -78,7 +101,7 @@ def mem_bytes(value: str) -> int:
 def split_image(image: str) -> tuple[str, str]:
     """(repository, digest or tag): a pinned digest identifies the image, the tag next to it is only a label."""
     base, _, digest = image.partition("@")
-    repo, _, tag = base.partition(":")
+    repo, _, tag = base.removeprefix("docker.io/").partition(":")
     return repo, digest or tag
 
 

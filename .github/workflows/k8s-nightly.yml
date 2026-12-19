@@ -1,0 +1,47 @@
+# Nightly: boots `core` on a real cluster and runs the K8s smoke (ADR-0010 s10). The cluster is minikube because
+# scripts/k8s.py refuses any other context; this runs the exact path of `make k8s-up`, so the job tests the tool too.
+name: k8s-nightly
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  k8s-core:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      MINIKUBE_VERSION: v1.37.0
+      KUBERNETES_VERSION: v1.35.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.2
+      - name: minikube and kustomize (checksum-verified)
+        run: |
+          set -eu
+          d="$(mktemp -d)"
+          curl -fsSL -o "$d/minikube" "https://github.com/kubernetes/minikube/releases/download/${MINIKUBE_VERSION}/minikube-linux-arm64"
+          curl -fsSL -o "$d/minikube.sha256" "https://github.com/kubernetes/minikube/releases/download/${MINIKUBE_VERSION}/minikube-linux-arm64.sha256"
+          echo "$(cut -d' ' -f1 "$d/minikube.sha256")  $d/minikube" | sha256sum -c -
+          sudo install "$d/minikube" /usr/local/bin/minikube
+          curl -fsSL -o "$d/kubectl" "https://dl.k8s.io/release/${KUBERNETES_VERSION}/bin/linux/arm64/kubectl"
+          curl -fsSL -o "$d/kubectl.sha256" "https://dl.k8s.io/release/${KUBERNETES_VERSION}/bin/linux/arm64/kubectl.sha256"
+          echo "$(cat "$d/kubectl.sha256")  $d/kubectl" | sha256sum -c -
+          sudo install "$d/kubectl" /usr/local/bin/kubectl
+          kubectl version --client
+      - run: python3 -I scripts/k8s.py deps
+      - name: Boot core (budget guard, images built and loaded)
+        run: make k8s-up PROFILES=core
+      - name: Smoke
+        run: make k8s-smoke PROFILES=core
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl --context minikube get pods -A || true
+          kubectl --context minikube -n lakehouse-core describe pods | tail -80 || true

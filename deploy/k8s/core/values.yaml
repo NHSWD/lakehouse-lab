@@ -157,6 +157,8 @@ trino: # trinodb/trino 484, coordinator only; /etc/trino comes from the Compose 
   secretMounts:
     - {name: trino-tls, secretName: trino-tls, path: /etc/trino/tls}
   coordinator:
+    additionalExposedPorts: # the HTTPS listener (CPORT_TRINO_HTTPS): the only one that enforces tokens with governance (ADR-0006 s3)
+      https: {servicePort: 8443, name: https, port: 8443, protocol: TCP}
     resources:
       requests: {memory: 2928Mi}
       limits: {memory: 3072Mi}

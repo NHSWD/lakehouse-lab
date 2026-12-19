@@ -8,6 +8,7 @@ lib.workloads renders every entry of .Values.workloads. An entry (key = the Comp
   volumeMounts, volumes, initContainers           raw Kubernetes lists
   persistence: [{name, mountPath, size, subPath}] PVCs (StatefulSet volumeClaimTemplates; Deployment: one PVC each)
   podSecurityContext, securityContext, serviceAccountName, replicas, strategy, backoffLimit, activeDeadlineSeconds
+  annotations                                     Job metadata annotations (the DB bootstrap Jobs are Helm pre-install hooks)
   serviceAliases: [names]                         extra same-namespace Services selecting the same pods
 */}}
 {{- define "lib.workloads" -}}
@@ -209,6 +210,10 @@ metadata:
   name: {{ .name }}
   labels:
     {{- include "lib.labels" . | nindent 4 }}
+  {{- with $w.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   backoffLimit: {{ default 6 $w.backoffLimit }}
   {{- with $w.activeDeadlineSeconds }}

@@ -75,7 +75,7 @@ jobs:
         run: |
           set -eu
           cat="deploy/compose/trino/catalog/catalog.properties.tmpl"
-          for p in core etl; do
+          for p in core etl governance bi ai obs; do
             extra=""; [ "$p" = core ] && extra="--set-file trino.catalogs.ci=$cat"
             helm lint "deploy/k8s/$p" $extra
             helm template "lh-$p" "deploy/k8s/$p" -n "lakehouse-$p" --skip-tests $extra \

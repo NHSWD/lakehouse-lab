@@ -172,7 +172,7 @@ k8s-forward: ## port-forward the host ports of deploy/ports.toml to the cluster 
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
 		python3 -I "$(K8S_PY)" forward --profiles "$$PROFILES"
 
-k8s-smoke: ## smoke the cluster (core, plus etl with PROFILES=etl): pods, Jobs, Trino CTAS, Dagster, shop API, Redpanda, JupyterLab
+k8s-smoke: ## smoke the cluster (core, plus the profiles in PROFILES): pods, Jobs, Trino, Dagster, SSO, BI, chat, Prometheus and Grafana
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
 		python3 -I "$(K8S_PY)" smoke --profiles "$$PROFILES"
 

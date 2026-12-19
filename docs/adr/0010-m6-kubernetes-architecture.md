@@ -174,3 +174,25 @@ the guard is within 10% of the VM.
 - **Image tags.** Content-hash tags (section 8) are P8 work; P7 ships the Compose tags with the image-ID state file.
 - **VM size.** The 22 GiB VM stays the target the guard and the docs assume. The P7 smoke run used this machine's 27 GiB VM, so it was not
   measured at 22 GiB: Q6 repeats the full run at 22 GiB before M6 closes.
+
+## P8 amendments (2026-12-18)
+
+- **Superset and Cube use own templates** (library chart `workloads:`), not the Superset operator and the Cube chart: the operator pod does not
+  fit the `bi` quota (section 2 is amended accordingly). Superset's init chain and the rag-index load are Helm hook Jobs (weight 0), so the
+  server and chat start after them, as Compose `service_completed_successfully` does.
+- **No OpenSearch overlay.** `persistence.enableInitChown: false` removes the unpinned busybox init container, which was the overlay's only job.
+- **OpenMetadata** runs without Airflow: the `cron-deploy-pipelines` and `cron-reindex` CronJobs and the test pod are disabled, and the
+  `airflow-secrets` reference is removed. Heap and `SERVER_HOST_API_URL` match Compose.
+- **Database bootstrap** is a pre-install hook Job per profile that runs the SQL heredocs of `scripts/governance_db.sh`, `bi_obs_db.sh` and
+  `ai_db.sh` (extracted by `scripts/k8s.py` into the ConfigMap `db-bootstrap`; one source with Compose).
+- **Code and assets reach pods as ConfigMaps** (audit-writer, dagster-exporter, Cube model, Superset assets, ai code, rag corpus). A path is
+  written with `--` for `/`; an init container copies the tree back. Apply is server-side (the rag corpus is over 256 KiB).
+- **Observability.** cAdvisor is read through the kubelet node proxy (job `kubelet-cadvisor`) instead of a `/metrics/resource` job. The
+  containers dashboard is a K8s variant with a `$namespace` variable and per-pod series. Prometheus has no environment expansion, so
+  `scripts/k8s.py` fills `deploy/k8s/obs/prometheus.yml.tmpl`.
+- **Ollama.** `OLLAMA_URL` is overridden to `host.minikube.internal` (Compose uses `host.docker.internal`); Ollama runs on the host.
+- **Nightly job** runs `make k8s-up PROFILES=core` and the smoke on minikube, not kind: `scripts/k8s.py` refuses every other context and node
+  name (section 6), and the job then exercises the same path as a developer. A kind variant would need a second guard.
+- **Deferred.** Content-hash image tags (section 8) stay with the Compose tags and the image-ID state file.
+- **Operating note.** A Postgres PVC left by an earlier install keeps the earlier `.env` passwords; after `make reset` or a new `.env`, also run
+  `make k8s-reset CONFIRM=yes` (or the roles fail with "password authentication failed").
