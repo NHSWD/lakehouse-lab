@@ -57,6 +57,8 @@ METRICS = {
 RELATIVE = 1e-6
 RAM_TOLERANCE = 0.10
 RAM_WINDOW = 35  # seconds; Prometheus scrapes every 15 s
+# `kubectl top` refreshes every 60 s (metrics-server), so on K8s it is also sampled this long after the panel is read
+K8S_TOP_LAG = 75
 # containers below this are reported but not judged: a few MiB of page cache move them by more than 10%
 RAM_JUDGED_BYTES = 128 * 2**20
 # empty when everything is healthy
@@ -275,7 +277,11 @@ def ram(env: dict) -> None:
         if service:
             shown[service] = float(r["value"][1])
     shown_total = float(prom(env, total)[0]["value"][1])
+    deadline = time.monotonic() + (K8S_TOP_LAG if os.environ.get("STACK") == "k8s" else 0)
     samples.append(docker_stats())
+    while time.monotonic() < deadline:
+        time.sleep(5)
+        samples.append(docker_stats())
     last = samples[-1]
     print("| service | Grafana MiB | docker stats MiB | deviation |")
     off = []
