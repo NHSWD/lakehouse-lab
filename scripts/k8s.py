@@ -437,6 +437,10 @@ class Cluster:
             timeout=1200,
         )
 
+    def enable_metrics(self) -> None:
+        """metrics-server (a minikube addon, off on a new cluster): `kubectl top` and the RAM checks read it."""
+        self.minikube("addons", "enable", "metrics-server", timeout=300)
+
     def sync_images(self, profiles: Sequence[str]) -> list[str]:
         """Build with the host Docker (BuildKit reads Dockerfile.dockerignore), load into the node; returns changed."""
         state = json.loads(self.state.read_text()) if self.state.exists() else {}
@@ -667,6 +671,7 @@ class Cluster:
 
     def up(self, profiles: Sequence[str]) -> None:
         self.start_minikube()
+        self.enable_metrics()
         self.guard()
         budget_guard(profiles, self.budgets, self.mem_total())
         self.apply(
@@ -962,9 +967,18 @@ class Smoke:
         )
         self.ok("data path (smoke_etl.py)")
         shop = (
-            "import json, os, urllib.request\nbase = os.environ['SHOP_API_URL']\n"
+            "import json, os, time, urllib.error, urllib.request\nbase = os.environ['SHOP_API_URL']\n"
+            "def total(e):\n"
+            "    for _ in range(3):  # the shop API answers 429 on every Nth request\n"
+            "        try:\n"
+            "            return json.load(urllib.request.urlopen(f'{base}/{e}?page_size=1', timeout=10))['total']\n"
+            "        except urllib.error.HTTPError as err:\n"
+            "            if err.code != 429:\n"
+            "                raise\n"
+            "            time.sleep(int(err.headers.get('Retry-After', '1')))\n"
+            "    raise SystemExit(f'{e}: still 429')\n"
             "for e, want in (('customers', 2020), ('products', 505)):\n"
-            "    t = json.load(urllib.request.urlopen(f'{base}/{e}?page_size=1', timeout=10))['total']\n"
+            "    t = total(e)\n"
             "    assert t == want, (e, t)\n"
         )
         self.sh("etl", "deploy/dagster-daemon", shop, python=True)
