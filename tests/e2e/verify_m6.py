@@ -46,12 +46,13 @@ CHAT_PERSONAS = verify_m5.CHAT_PERSONAS
 SVC_CUBE = "service-account-svc-cube"
 AGENT_TAG = "ai-agent"
 SECTIONS = ("gold", "metrics", "access", "audit")
-LOAD_TIME = {"_ingested_at"}  # when this stack ran the load: differs between any two runs
+# when this stack ran the load: _ingested_at, and the dlt load id (a timestamp) in the name of the landing file
+LOAD_COLUMNS = {"_ingested_at", "_source_file"}
 
 
 def checksum_sql(table: str, columns: list[str]) -> str:
-    """Every column but the load time, in name order, so neither row nor column order changes the checksum."""
-    row = ", ".join(f'"{c}"' for c in sorted(set(columns) - LOAD_TIME))
+    """Every column but those of the load itself, in name order: row and column order do not change the checksum."""
+    row = ", ".join(f'"{c}"' for c in sorted(set(columns) - LOAD_COLUMNS))
     return f"SELECT count(*), to_base64(checksum(ROW({row}))) FROM lakehouse.gold.{table}"
 
 

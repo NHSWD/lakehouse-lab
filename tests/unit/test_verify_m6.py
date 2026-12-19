@@ -40,7 +40,8 @@ def test_audit_needs_every_persona_and_the_agent():
 
 
 def test_checksum_sql_ignores_column_order():
-    assert verify_m6.checksum_sql("t", ["b", "_ingested_at", "a"]) == verify_m6.checksum_sql("t", ["a", "b"])
+    loaded = ["b", "_ingested_at", "a", "_source_file"]
+    assert verify_m6.checksum_sql("t", loaded) == verify_m6.checksum_sql("t", ["a", "b"])
 
 
 @pytest.mark.parametrize(
