@@ -17,7 +17,6 @@ Exit 0 = every check passed, 1 = a check or a run failed.
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import subprocess
 import sys
@@ -27,7 +26,7 @@ from pathlib import Path
 from ingestion import clickstream as clicks
 from ingestion import orders as gen
 from scripts import budget, gen_env
-from tests.e2e import demo_m2, demo_m3
+from tests.e2e import demo_m2, demo_m3, stack
 from tests.e2e.demo_m2 import Check, DemoError
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,11 +50,11 @@ def profiles(services: set[str], requested: str = DEFAULT_PROFILES) -> list[str]
 
 def pipeline(env: dict, ids: dict, orders: int, days: int, events: int) -> tuple[list[Check], list]:
     cport = env.get("CPORT_DAGSTER") or gen_env.load_ports(ROOT / "deploy" / "ports.toml")["CPORT_DAGSTER"]
-    url = f"http://{demo_m2.compose('port', 'dagster-webserver', str(cport)).strip()}/graphql"
+    url = f"http://{demo_m2.on_stack('address', 'dagster-webserver', cport)}/graphql"
     runs = []
     for day in range(days + 1):
         if day in (0, days):  # the second delivery of the same events is the at-least-once case
-            demo_m2.compose("run", "--rm", "--no-deps", "clickstream-producer", "--events", str(events), timeout=1800)
+            demo_m2.produce(events)
             print(f"day {day}: {events} clickstream events produced", flush=True)
         run_id, seconds, _ = demo_m2.run_job(url, demo_m2.JOB, demo_m2.day_config(orders, day), ids, f"day {day}")
         runs.append((f"day {day}" if day else "history (day 0)", (run_id, seconds)))
@@ -88,9 +87,13 @@ def metadata_checks() -> Check:
     name = "OpenMetadata: the Superset dashboards trace to gold"
     code, out = run(["sh", str(ROOT / "scripts" / "metadata_ingest.sh")])
     if code == 0:
-        args = ["docker", "compose", "-f", str(demo_m2.COMPOSE)]
-        args += [a for p in ("core", "etl", "governance", "bi") for a in ("--profile", p)]
-        code, out = run([*args, "run", "--rm", "--no-deps", "-T", "openmetadata-ingestion", "--verify"])
+        try:
+            compose = stack.backend(("core", "etl", "governance", "bi"))
+            p = compose.run("openmetadata-ingestion", "--verify", options=("-T",), timeout=1800)
+        except stack.StackError as e:
+            raise DemoError(str(e)) from e
+        print(p.stdout + p.stderr, flush=True)
+        code, out = p.returncode, p.stdout + p.stderr
     traced = [ln for ln in out.splitlines() if "Superset dashboard(s) trace to gold" in ln and ln.startswith("ok:")]
     return (name, code == 0 and bool(traced), traced[0] if traced else out.strip()[-300:])
 
@@ -111,7 +114,7 @@ def demo(orders: int, days: int, events: int, skip_pipeline: bool, requested: st
     env_file = Path(os.environ.get("COMPOSE_ENV_FILES", ROOT / ".env"))
     env = gen_env.read_values(env_file.read_text())
     demo_m2.PROFILES[:] = ["core", "etl", "governance", "bi", "obs"]
-    ps = [json.loads(ln) for ln in demo_m2.compose("ps", "--format", "json").splitlines() if ln.strip()]
+    ps = demo_m2.on_stack("ps")
     active = profiles({c["Service"] for c in ps}, requested)
     ids = {c["Name"]: c["Service"] for c in ps}
     rendered = budget.check(",".join(active[1:]), budget.load_table(), demo_m2.COMPOSE, budget.subprocess_runner)

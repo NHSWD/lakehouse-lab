@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from scripts import budget
-from tests.e2e import demo_m2, verify_m2
+from tests.e2e import demo_m2, stack, verify_m2
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -224,9 +224,9 @@ def test_demo_fails_when_an_expected_dbt_test_is_missing(name):
 
 
 def test_parse_size():
-    assert demo_m2.parse_size("1.5GiB") == 3 * 2**29
-    assert demo_m2.parse_size("812KiB") == 812 * 2**10
-    assert demo_m2.parse_size("0B") == 0
+    assert stack.parse_size("1.5GiB") == 3 * 2**29
+    assert stack.parse_size("812KiB") == 812 * 2**10
+    assert stack.parse_size("0B") == 0
 
 
 @pytest.mark.parametrize(("gib", "verdict"), [(6.5, "| within |"), (7.2, "OVER by more than 15%")])

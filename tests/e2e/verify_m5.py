@@ -31,11 +31,10 @@ from pathlib import Path
 
 from scripts.gen_env import read_values
 from semantic import check_pii
-from tests.e2e import verify_m4
+from tests.e2e import stack, verify_m4
 from tests.e2e.verify_m4 import expect, http, rest
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPOSE = ROOT / "deploy" / "compose" / "docker-compose.yml"
 PROBE = ROOT / "tests" / "e2e" / "chat_probe.py"
 PARTS = ("scope", "pii", "refusal", "chat", "audit", "logs")
 CHAT_PERSONAS = ("regional_analyst", "analyst", "data_scientist", "business_user")
@@ -54,15 +53,13 @@ BY_COUNTRY = {"measures": [REVENUE], "dimensions": ["fct_order_items.customer_co
 CUSTOMERS = {"dimensions": [f"dim_customer.{c}" for c in check_pii.COLUMNS], "limit": 5}
 
 
-def compose(*args: str, stdin: str | None = None, timeout: int = 600) -> subprocess.CompletedProcess:
-    argv = ["docker", "compose", "-f", str(COMPOSE), "--profile", "*", *args]
-    env = os.environ | {"TRINO_AUTH": "oauth2", "BI_SSO": "true"}
-    return subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout, check=False, env=env)
+def backend() -> stack.Compose | stack.K8s:
+    return stack.backend(("*",), {"TRINO_AUTH": "oauth2", "BI_SSO": "true"})
 
 
 def probe(*args: str) -> dict:
     """One run of chat_probe.py in the chat container; returns the PROBE line as a dict."""
-    p = compose("exec", "-T", "chat", "python", "-", *args, stdin=PROBE.read_text(), timeout=PROBE_TIMEOUT)
+    p = backend().exec("chat", "python", "-", *args, stdin=PROBE.read_text(), timeout=PROBE_TIMEOUT)
     lines = [ln[6:] for ln in p.stdout.splitlines() if ln.startswith("PROBE ")]
     if p.returncode != 0 or not lines:
         raise RuntimeError(f"chat probe {args[:2]} exit {p.returncode}: {(p.stderr or p.stdout).strip()[-300:]}")
@@ -244,7 +241,7 @@ def audit(env: dict, window: tuple[int, int]) -> None:
 
 
 def cube_logs_since(started: str) -> str:
-    p = compose("logs", "--no-color", "--since", started, "cube")
+    p = backend().logs("cube", started)
     return p.stdout + p.stderr
 
 

@@ -175,7 +175,7 @@ def memory_report(peak: dict[str, int], after: dict[str, int], rendered: budget.
 
 
 class Watcher:
-    """Samples `docker stats` every 3 s on a thread, keeping the peak per service (a shorter peak can be missed)."""
+    """Samples memory every 3 s on a thread, keeping the peak per service (a shorter peak can be missed)."""
 
     def __init__(self, ids: dict[str, str]):
         self.ids, self.peak = ids, {}
@@ -210,7 +210,7 @@ def render(orders: int, runs: list[tuple[str, tuple[str, float]]], checks: list[
 
 def verify(*args: str) -> dict:
     """Run verify_m3.py in the code-location container and parse its one JSON line."""
-    out = demo_m2.compose("exec", "-T", "dagster-daemon", "python", "-", *args, stdin=VERIFY.read_text(), timeout=1800)
+    out = demo_m2.execute("dagster-daemon", "python", "-", *args, stdin=VERIFY.read_text(), timeout=1800)
     return json.loads(out.splitlines()[-1])
 
 
@@ -220,9 +220,8 @@ def demo(orders: int, days: int, events: int) -> int:
     env = gen_env.read_values(env_file.read_text())
     default = gen_env.load_ports(ROOT / "deploy" / "ports.toml")["CPORT_DAGSTER"]
     cport = env.get("CPORT_DAGSTER") or default
-    compose = demo_m2.compose
-    url = f"http://{compose('port', 'dagster-webserver', str(cport)).strip()}/graphql"
-    ps = [json.loads(line) for line in compose("ps", "--format", "json").splitlines() if line.strip()]
+    url = f"http://{demo_m2.on_stack('address', 'dagster-webserver', cport)}/graphql"
+    ps = demo_m2.on_stack("ps")
     ids = {c["Name"]: c["Service"] for c in ps}
     rendered = budget.check("etl,governance", budget.load_table(), demo_m2.COMPOSE, budget.subprocess_runner)
     unhealthy = sorted(c["Service"] for c in ps if c.get("Health") not in ("healthy", ""))
@@ -241,10 +240,9 @@ def demo(orders: int, days: int, events: int) -> int:
 
     runs: list[tuple[str, tuple[str, float]]] = []
     with Watcher(ids) as watch:
-        producer = ["run", "--rm", "--no-deps", "clickstream-producer", "--events", str(events)]
         for day in range(days + 1):
             if day in (0, days):  # the second delivery of the same events is the at-least-once case
-                compose(*producer, timeout=1800)
+                demo_m2.produce(events)
                 print(f"day {day}: {events} clickstream events produced", flush=True)
             run_id, seconds, _ = demo_m2.run_job(url, demo_m2.JOB, demo_m2.day_config(orders, day), ids, f"day {day}")
             runs.append((f"day {day}" if day else "history (day 0)", (run_id, seconds)))
@@ -272,13 +270,8 @@ def demo(orders: int, days: int, events: int) -> int:
 
         code, out = run_script(["sh", str(ROOT / "scripts" / "metadata_ingest.sh")])
         if code == 0:
-            ingested = subprocess.run(
-                ["docker", "compose", "-f", str(demo_m2.COMPOSE), *[a for p in PROFILES for a in ("--profile", p)]]
-                + ["run", "--rm", "--no-deps", "-T", "openmetadata-ingestion", "--verify"],
-                capture_output=True,
-                text=True,
-                timeout=SCRIPT_TIMEOUT,
-                check=False,
+            ingested = demo_m2.on_stack(
+                "run", "openmetadata-ingestion", "--verify", options=("-T",), timeout=SCRIPT_TIMEOUT
             )
             code, out = ingested.returncode, ingested.stdout + ingested.stderr
         print(out[-2000:], flush=True)
