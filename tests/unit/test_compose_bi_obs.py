@@ -64,6 +64,12 @@ def test_prometheus_targets_use_container_port_variables():
     assert "CPORT_PROMETHEUS" in SERVICES["grafana"]
 
 
+def test_exited_containers_leave_the_ram_panels():
+    text = (COMPOSE_DIR / "prometheus" / "prometheus.yml.tmpl").read_text()
+    job = text.split("- job_name: cadvisor")[1].split("- job_name:")[0]
+    assert "track_timestamps_staleness: true" in job
+
+
 def test_superset_image_pins_base_and_extras():
     text = (COMPOSE_DIR / "superset" / "Dockerfile").read_text()
     assert re.search(r"^FROM apache/superset:6\.1\.0@sha256:[0-9a-f]{64}$", text, re.M)
