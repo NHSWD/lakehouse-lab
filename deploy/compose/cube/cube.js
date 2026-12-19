@@ -90,6 +90,25 @@ async function serviceToken() {
   return cached.pending;
 }
 
+// Cube calls driverFactory once per orchestrator and keeps the driver, and presto-client copies `custom_auth` once, so a
+// token passed to the constructor expires under a cached driver (#248). Instead, wait for a fresh token before each query
+// (all of them go through queryPromised) and read the header from the cache on every HTTP request, so the status polls of
+// a long query pick up a renewed token too.
+function keepTokenFresh(driver) {
+  Object.defineProperty(driver.client, "authorization", {
+    get: () => {
+      serviceToken().catch(() => {}); // renews inside the margin; a failure surfaces at the next query
+      return `Bearer ${cached.token}`;
+    },
+  });
+  const run = driver.queryPromised.bind(driver);
+  driver.queryPromised = async (...args) => {
+    await serviceToken();
+    return run(...args);
+  };
+  return driver;
+}
+
 module.exports = {
   logger,
   checkSqlAuth: async (req, user) => {
@@ -112,12 +131,13 @@ module.exports = {
     const user = persona ?? SERVICE_USER;
     // audit-only tag; set only for a context that checkAuth built from a verified agent token (never from a request header)
     const agent = securityContext?.agent === AGENT ? { source: "cube-rest", headers: { "X-Trino-Client-Tags": AGENT } } : {};
-    return new PrestoDriver({
+    const driver = new PrestoDriver({
       engine: "trino",
       useSelectTestConnection: true, // Trino has no /v1/node, which the default test calls
       user,
       custom_auth: `Bearer ${await serviceToken()}`,
       ...agent,
     });
+    return keepTokenFresh(driver);
   },
 };
