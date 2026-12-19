@@ -34,7 +34,6 @@ keycloakx:
     - {name: KC_BOOTSTRAP_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: KEYCLOAK_ADMIN_PASSWORD}}}
     - {name: KC_HOSTNAME, value: "http://localhost:8180"}
     - {name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true"}
-    - {name: KC_HTTP_ENABLED, value: "true"}
     - {name: JAVA_OPTS_KC_HEAP, value: "-Xmx640m"}
   extraEnvFrom: |
     - configMapRef: {name: lakehouse-env}

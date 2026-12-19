@@ -42,7 +42,7 @@ workloads:
     annotations: {helm.sh/hook: "pre-install,pre-upgrade", helm.sh/hook-delete-policy: before-hook-creation, helm.sh/hook-weight: "0"}
     command: [python, -m, ai.rag.index]
     envFrom: *envFrom
-    resources: {requests: {memory: 256Mi}, limits: {memory: 768Mi}}
+    resources: {requests: {memory: 64Mi}, limits: {memory: 768Mi}} # request 64Mi: on an upgrade chat (448Mi) already holds the quota; the limit is the real bound
     waitFor: [{name: wait-postgres, pg: postgres}]
     initContainers:
       - {name: unflatten-code, image: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17,

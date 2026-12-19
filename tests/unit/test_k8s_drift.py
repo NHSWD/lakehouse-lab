@@ -133,3 +133,15 @@ def test_requests_never_exceed_limits_and_fit_the_quota(rendered):
                 lim += limit
         assert req <= budgets["k8s"]["requests"][chart] * 2**30, f"{chart}: requests exceed [k8s.requests]"
         assert lim <= budgets["profiles"][chart] * 2**30, f"{chart}: limits exceed [profiles]"
+
+
+def test_no_container_declares_an_env_name_twice(rendered):
+    """Server-side apply rejects duplicate env keys (a chart default plus an extraEnv of the same name)."""
+    for chart, docs in rendered.items():
+        for d in docs:
+            if d["kind"] not in ("Deployment", "StatefulSet", "Job"):
+                continue
+            spec = d["spec"]["template"]["spec"]
+            for c in spec["containers"] + spec.get("initContainers", []):
+                names = [e["name"] for e in c.get("env", [])]
+                assert len(names) == len(set(names)), f"{chart}/{d['metadata']['name']}/{c['name']}"

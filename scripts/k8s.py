@@ -857,10 +857,30 @@ class Smoke:
             self.fail(str(e))
             return ""
 
+    def svc_token(self) -> str:
+        """Keycloak client-credentials token of svc-e2e, fetched from inside the cluster (Trino needs a login with governance)."""  # noqa: E501
+        code = (
+            "import json, os, urllib.parse as p, urllib.request as u\n"
+            "b = p.urlencode({'grant_type': 'client_credentials', 'client_id': 'svc-e2e',"
+            " 'client_secret': os.environ['KEYCLOAK_SVC_E2E_SECRET']}).encode()\n"
+            f"r = u.urlopen('http://keycloak:8080/realms/{self.env['KEYCLOAK_REALM']}/protocol/openid-connect/token', b, timeout=20)\n"  # noqa: E501
+            "print(json.load(r)['access_token'])\n"
+        )  # noqa: E501
+        return self.py("governance", "deploy/audit-writer", code).strip()
+
     def trino(self, sql: str) -> str:
+        if "governance" not in self.profiles:
+            return self.c.kubectl(
+                "-n", ns("core"), "exec", "deploy/trino-coordinator", "--", "trino", "--execute", sql
+            ).strip()
+        script = (
+            'trino --server "https://trino:${TRINO_HTTPS_PORT}" --truststore-path /etc/trino/tls/trino.pem'
+            ' --access-token "$TRINO_TOKEN" --user service-account-svc-e2e --execute "$1"'
+        )
         return self.c.kubectl(
-            "-n", ns("core"), "exec", "deploy/trino-coordinator", "--", "trino", "--execute", sql
-        ).strip()
+            "-n", ns("core"), "exec", "deploy/trino-coordinator", "--",
+            "env", f"TRINO_TOKEN={self.svc_token()}", "sh", "-c", script, "sh", sql,
+        ).strip()  # fmt: skip
 
     def core(self) -> None:
         self.c.kubectl("-n", ns("core"), "wait", "--for=condition=available", "deployment", "--all", "--timeout=300s")
@@ -963,12 +983,22 @@ class Smoke:
         self.sh("etl", "deploy/jupyterlab", jup, python=True)
         self.ok("JupyterLab refuses requests without the token and serves them with it")
         clients = (
-            "import os, duckdb, trino\nfrom pyspark.sql import SparkSession\nenv = os.environ\n"
+            "import json, os, duckdb, trino, urllib.parse, urllib.request\nfrom pyspark.sql import SparkSession\nenv = os.environ\n"  # noqa: E501
             "duckdb.connect().execute('LOAD httpfs; LOAD iceberg; LOAD avro')\n"
-            "c = trino.dbapi.connect(host=env['TRINO_HOST'], port=int(env['TRINO_PORT']), user='smoke').cursor()\n"
+            "if env.get('TRINO_AUTH', 'none') == 'oauth2':\n"
+            "    form = {'grant_type': 'client_credentials', 'client_id': 'svc-notebooks',"
+            " 'client_secret': env['KEYCLOAK_SVC_NOTEBOOKS_SECRET']}\n"
+            "    r = urllib.request.urlopen(urllib.request.Request(env['KEYCLOAK_TOKEN_URL'],"
+            " data=urllib.parse.urlencode(form).encode()), timeout=20)\n"
+            "    conn = trino.dbapi.connect(host=env['TRINO_HOST'], port=int(env['TRINO_TLS_PORT']),"
+            " user='service-account-svc-notebooks', http_scheme='https',"
+            " auth=trino.auth.JWTAuthentication(json.load(r)['access_token']), verify=env['TRINO_CA'])\n"
+            "else:\n"
+            "    conn = trino.dbapi.connect(host=env['TRINO_HOST'], port=int(env['TRINO_PORT']), user='smoke')\n"
+            "c = conn.cursor()\n"
             "c.execute('SELECT 1'); assert c.fetchone()[0] == 1\n"
             "assert SparkSession.builder.getOrCreate().sql('SELECT 1').first()[0] == 1\n"
-        )
+        )  # noqa: E501
         self.sh("etl", "deploy/jupyterlab", clients, python=True)
         self.ok("DuckDB extensions, Trino and Spark Connect work in JupyterLab")
 
@@ -1001,7 +1031,8 @@ class Smoke:
             "assert json.loads(g('http://opensearch:9200/_cluster/health'))['status'] in ('green', 'yellow')\n"
             "for p in ('dagster', 'jupyter'):\n    assert g(f'http://oauth2-proxy-{p}:4180/ping') == 'OK'\n"
             "ctx = ssl.create_default_context(cafile='/etc/trino-tls/trino.pem')\n"
-            "try:\n    g('https://trino:8443/v1/info', context=ctx)\n    raise SystemExit('Trino HTTPS answered without a token')\n"  # noqa: E501
+            "req = u.Request('https://trino:8443/v1/statement', data=b'SELECT 1', headers={'X-Trino-User': 'x'})\n"
+            "try:\n    u.urlopen(req, timeout=20, context=ctx)\n    raise SystemExit('Trino HTTPS answered without a token')\n"  # noqa: E501
             "except urllib.error.HTTPError as e:\n    assert e.code == 401, e.code\n"
         )
         self.py("governance", "deploy/audit-writer", code)

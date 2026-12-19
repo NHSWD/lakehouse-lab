@@ -187,7 +187,7 @@ the guard is within 10% of the VM.
   `ai_db.sh` (extracted by `scripts/k8s.py` into the ConfigMap `db-bootstrap`; one source with Compose).
 - **Code and assets reach pods as ConfigMaps** (audit-writer, dagster-exporter, Cube model, Superset assets, ai code, rag corpus). A path is
   written with `--` for `/`; an init container copies the tree back. Apply is server-side (the rag corpus is over 256 KiB).
-- **Observability.** cAdvisor is read through the kubelet node proxy (job `kubelet-cadvisor`) instead of a `/metrics/resource` job. The
+- **Observability.** cAdvisor is scraped from the kubelet on the node IP, port 10250 (job `kubelet-cadvisor`, RBAC `nodes/metrics`) instead of a `/metrics/resource` job. The
   containers dashboard is a K8s variant with a `$namespace` variable and per-pod series. Prometheus has no environment expansion, so
   `scripts/k8s.py` fills `deploy/k8s/obs/prometheus.yml.tmpl`.
 - **Ollama.** `OLLAMA_URL` is overridden to `host.minikube.internal` (Compose uses `host.docker.internal`); Ollama runs on the host.
@@ -196,3 +196,7 @@ the guard is within 10% of the VM.
 - **Deferred.** Content-hash image tags (section 8) stay with the Compose tags and the image-ID state file.
 - **Operating note.** A Postgres PVC left by an earlier install keeps the earlier `.env` passwords; after `make reset` or a new `.env`, also run
   `make k8s-reset CONFIRM=yes` (or the roles fail with "password authentication failed").
+- **Hook Jobs and the quota.** On an upgrade the running Deployment already holds its request, so a hook Job must fit in the rest of the
+  quota: `rag-index` requests 64Mi (its limit stays 768Mi); with 256Mi the Job was rejected ("exceeded quota: budget").
+- **Trino login in the smoke.** With governance the K8s smoke uses the svc-e2e and svc-notebooks service accounts over HTTPS, as the Compose
+  smoke does.
