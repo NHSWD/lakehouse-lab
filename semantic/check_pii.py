@@ -77,14 +77,18 @@ def rest_rows(base: str, secret: str, persona: str, agent: bool = False) -> list
 
 def sql_rows(env: dict[str, str], persona: str) -> list[dict]:
     """The Cube SQL API has no host port (ports.toml), so psql runs in the postgres container (compose network)."""
-    cmd = [
-        "docker", "compose", "-f", str(COMPOSE), "--profile", "*", "exec", "-T", "-e", "PGPASSWORD", "postgres",
-        "psql", "--csv", "-h", "cube", "-p", str(env["CPORT_CUBE_SQL"]), "-U", persona, "-d", "cube",
-        "-c", f"SELECT {', '.join(COLUMNS)} FROM dim_customer LIMIT 5",
-    ]  # fmt: skip
-    run_env = {**os.environ, "PGPASSWORD": env["CUBE_SQL_PASSWORD"], "TRINO_AUTH": os.environ.get("TRINO_AUTH", "none")}
-    run_env["COMPOSE_ENV_FILES"] = os.environ.get("COMPOSE_ENV_FILES", str(env_file_path))
-    out = subprocess.run(cmd, env=run_env, capture_output=True, text=True, timeout=90, check=False)
+    query = f"SELECT {', '.join(COLUMNS)} FROM dim_customer LIMIT 5"
+    psql = ["psql", "--csv", "-h", "cube", "-p", str(env["CPORT_CUBE_SQL"]), "-U", persona, "-d", "cube", "-c", query]
+    secret = {"PGPASSWORD": env["CUBE_SQL_PASSWORD"]}
+    if os.environ.get("STACK") == "k8s":
+        from tests.e2e import stack  # kubectl exec, pinned to minikube; only this path needs it
+
+        out = stack.K8s().exec("postgres", *psql, env=secret, timeout=90)
+    else:
+        cmd = ["docker", "compose", "-f", str(COMPOSE), "--profile", "*", "exec", "-T", "-e", "PGPASSWORD", "postgres"]
+        run_env = {**os.environ, **secret, "TRINO_AUTH": os.environ.get("TRINO_AUTH", "none")}
+        run_env["COMPOSE_ENV_FILES"] = os.environ.get("COMPOSE_ENV_FILES", str(env_file_path))
+        out = subprocess.run([*cmd, *psql], env=run_env, capture_output=True, text=True, timeout=90, check=False)
     if out.returncode:
         raise RuntimeError(out.stderr.strip().splitlines()[-1] if out.stderr.strip() else "psql failed")
     return list(csv.DictReader(io.StringIO(out.stdout)))

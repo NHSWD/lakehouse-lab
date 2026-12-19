@@ -124,9 +124,12 @@ def test_k8s_ps_and_memory_use_compose_service_names(calls, monkeypatch):
     assert s.memory({r["Name"]: r["Service"] for r in rows}) == {"trino": 100 * 2**20 + 2**30}
 
 
-def test_k8s_address_is_the_forwarded_port_and_one_offs_are_refused(calls, monkeypatch):
+def test_k8s_address_is_the_forwarded_port_and_only_the_producer_runs_one_off(calls, monkeypatch):
     monkeypatch.setenv("STACK", "k8s")
     s = stack.backend(())
     assert s.address("dagster-webserver", "3000").startswith("127.0.0.1:")
     with pytest.raises(stack.StackError):
-        s.run("clickstream-producer")
+        s.run("openmetadata-ingestion")
+    s.run("clickstream-producer", "--events", "5")
+    argv = calls[-1][0]
+    assert "deployment/dagster-daemon" in argv and argv[-4:] == ["-m", "ingestion.clickstream", "--events", "5"]

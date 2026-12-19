@@ -7,7 +7,7 @@ rest    a REST call with a persona token returns that persona's scope; unknown p
 audit   Cube's queries for each persona are logged with principal svc-cube and the persona; with --audit-window these
         are only rows written while Superset ran, so the check shows that Superset's own queries are audited
 grafana every panel of the four dashboards returns data (profile obs)
-ram     the Grafana RAM panels are within 10% of `docker stats` (profile obs)
+ram     the Grafana RAM panels are within 10% of `docker stats` / `kubectl top` (profile obs)
 
 Needs the stack up with `etl`, `governance` and `bi` and the pipeline run. Prints `ok:` / `FAIL:` lines; exit 0 = every
 check held. Usage: python -m tests.e2e.verify_m4 [--env PATH] [--only parity,rest,audit,grafana,ram] [--since-minutes N]
@@ -223,7 +223,7 @@ def grafana_get(env: dict, path: str, params: dict) -> dict:
 
 def prom(env: dict, expr: str) -> list[dict]:
     """An instant query through Grafana's datasource proxy, so the numbers are the ones a panel gets."""
-    expr = expr.replace("$__rate_interval", "2m").replace("$__interval", "1m")
+    expr = expr.replace("$__rate_interval", "2m").replace("$__interval", "1m").replace("$namespace", "lakehouse-.*")
     return grafana_get(env, "/api/datasources/proxy/uid/prometheus/api/v1/query", {"query": expr})["data"]["result"]
 
 
@@ -266,9 +266,14 @@ def ram(env: dict) -> None:
     samples = [docker_stats()]
     while time.monotonic() < deadline:
         samples.append(docker_stats())
-    shown = {
-        r["metric"]["container_label_com_docker_compose_service"]: float(r["value"][1]) for r in prom(env, per_service)
-    }
+    names = {c["Name"].split("/")[-1]: c["Service"] for c in backend().ps()}
+    shown = {}
+    for r in prom(env, per_service):
+        # cAdvisor's Compose label; the Kubernetes dashboard groups by pod
+        labels = r["metric"]
+        service = labels.get("container_label_com_docker_compose_service") or names.get(labels.get("pod"))
+        if service:
+            shown[service] = float(r["value"][1])
     shown_total = float(prom(env, total)[0]["value"][1])
     samples.append(docker_stats())
     last = samples[-1]
