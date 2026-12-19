@@ -37,6 +37,7 @@ fmt: ## auto-format
 
 test: ## unit tests
 	$(UV) run pytest -q
+	node --test tests/unit/*.test.js
 
 check: lint test ## everything a dev agent runs before opening a PR
 
