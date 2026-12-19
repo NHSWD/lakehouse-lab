@@ -201,7 +201,9 @@ def k8s_side(orders: int, days: int, events: int, resume: bool, skip_eval: bool,
                 checks += [(f"verify_m2: {n}", ok, d) for n, ok, d in maintenance(env, ids)]
                 checks += [(f"verify_m3: {n}", ok, d) for n, ok, d in demo_m3.gate_checks(demo_m3.verify("gate"))]
             checks += script_check("verify_m4", "tests.e2e.verify_m4")
-            checks += script_check("verify_m5", "tests.e2e.verify_m5")
+            # its default audit window ends when it starts, before the queries it makes itself
+            window = f"{int(time.time())},{int(time.time()) + 7200}"
+            checks += script_check("verify_m5", "tests.e2e.verify_m5", "--audit-window", window)
             summary = None
             if not skip_eval:
                 check, summary = demo_m5.eval_check(env_file)
