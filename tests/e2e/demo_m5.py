@@ -69,8 +69,7 @@ def ollama_check(env: dict) -> Check:
 
 
 def rag_index_check() -> Check:
-    p = demo_m2.compose("ps", "-a", "--format", "json", "rag-index")
-    state = [json.loads(ln) for ln in p.splitlines() if ln.strip()]
+    state = demo_m2.on_stack("ps", "rag-index", all=True)
     ok = bool(state) and state[0].get("State") == "exited" and state[0].get("ExitCode") == 0
     return (
         "rag-index built the index and exited 0",
@@ -137,7 +136,7 @@ def demo(orders: int, days: int, events: int, skip_pipeline: bool, skip_eval: bo
     env_file = Path(os.environ.get("COMPOSE_ENV_FILES", ROOT / ".env"))
     env = gen_env.read_values(env_file.read_text())
     demo_m2.PROFILES[:] = ALL
-    ps = [json.loads(ln) for ln in demo_m2.compose("ps", "--format", "json").splitlines() if ln.strip()]
+    ps = demo_m2.on_stack("ps")
     active = profiles({c["Service"] for c in ps}, requested)
     ids = {c["Name"]: c["Service"] for c in ps}
     rendered = budget.check(",".join(active[1:]), budget.load_table(), demo_m2.COMPOSE, budget.subprocess_runner)

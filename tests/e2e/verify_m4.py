@@ -22,7 +22,6 @@ import hashlib
 import hmac
 import json
 import os
-import subprocess
 import time
 import urllib.error
 import urllib.parse
@@ -31,9 +30,9 @@ from pathlib import Path
 
 from governance.check_personas import statement, token
 from scripts.gen_env import read_values
+from tests.e2e import stack
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPOSE = ROOT / "deploy" / "compose" / "docker-compose.yml"
 DASHBOARDS = ROOT / "deploy" / "compose" / "grafana" / "dashboards"
 PEM = ROOT / "deploy" / "compose" / "trino" / "tls" / "trino.pem"
 PERSONAS = ("data_engineer", "analyst", "regional_analyst", "data_scientist", "business_user")
@@ -119,19 +118,16 @@ def rest_values(env: dict, persona: str, cube: str) -> list:
     return [body["data"][0][f"{cube}.{m}"] for m in measures]
 
 
-def compose(*args: str, env: dict | None = None) -> subprocess.CompletedProcess:
-    argv = ["docker", "compose", "-f", str(COMPOSE)]
-    argv += [a for p in ("core", "etl", "governance", "bi", "obs") for a in ("--profile", p)]
-    run_env = os.environ | {"TRINO_AUTH": "oauth2"} | (env or {})
-    return subprocess.run([*argv, *args], capture_output=True, text=True, timeout=600, check=False, env=run_env)
+def backend() -> stack.Compose | stack.K8s:
+    return stack.backend(("core", "etl", "governance", "bi", "obs"), {"TRINO_AUTH": "oauth2"})
 
 
 def sql_values(env: dict, persona: str, cube: str) -> list:
     """Through Cube's SQL API (not published), with psql in the postgres container."""
     select = ", ".join(f"MEASURE({m})" for m in METRICS[cube][0])
     target = f"host=cube port={env['CPORT_CUBE_SQL']} user={persona} dbname=cube connect_timeout=10"
-    args = ["exec", "-T", "-e", "PGPASSWORD", "postgres", "psql", target, "-At", "-F", "|"]
-    p = compose(*args, "-c", f"SELECT {select} FROM {cube}", env={"PGPASSWORD": env["CUBE_SQL_PASSWORD"]})
+    args = ["psql", target, "-At", "-F", "|", "-c", f"SELECT {select} FROM {cube}"]
+    p = backend().exec("postgres", *args, env={"PGPASSWORD": env["CUBE_SQL_PASSWORD"]}, timeout=600)
     if p.returncode != 0:
         raise RuntimeError(f"SQL API {cube} as {persona}: {p.stderr.strip()[-300:]}")
     return p.stdout.strip().splitlines()[-1].split("|")
@@ -249,17 +245,8 @@ def grafana(env: dict) -> None:
 
 def docker_stats() -> dict[str, int]:
     """compose service -> bytes in use, for the running containers of the project."""
-    units = {"B": 1, "KiB": 2**10, "MiB": 2**20, "GiB": 2**30}
-    ps = compose("ps", "--format", "json")
-    names = {c["Name"]: c["Service"] for c in map(json.loads, filter(str.strip, ps.stdout.splitlines()))}
-    argv = ["docker", "stats", "--no-stream", "--format", "{{json .}}", *names]
-    out = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=True).stdout
-    used = {}
-    for row in map(json.loads, out.splitlines()):
-        value = row["MemUsage"].split("/")[0].strip()
-        number = value.rstrip("BKMGi")
-        used[names[row["Name"]]] = int(float(number) * units[value[len(number) :]])
-    return used
+    running = backend()
+    return running.memory({c["Name"]: c["Service"] for c in running.ps()})
 
 
 def deviation(shown: float, samples: list[float]) -> float:

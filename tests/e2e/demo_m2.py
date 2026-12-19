@@ -31,9 +31,10 @@ from pathlib import Path
 from ingestion import clickstream as clicks
 from ingestion import orders as gen
 from scripts import budget, gen_env
+from tests.e2e import stack
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPOSE = ROOT / "deploy" / "compose" / "docker-compose.yml"
+COMPOSE = stack.COMPOSE
 VERIFY = ROOT / "tests" / "e2e" / "verify_m2.py"
 REPORT = ROOT / "build" / "m2-demo-report.md"
 PROFILES = ["core", "etl"]  # `make demo-m3` adds "governance" (tests/e2e/demo_m3.py)
@@ -94,7 +95,6 @@ RELATIONSHIP_PREFIXES = (
 )
 TOLERANCE = 0.15  # ADR-0002: amend when a profile exceeds its budget by more than this
 RUN_TIMEOUT = 3000
-SIZES = {"B": 1, "kB": 10**3, "KiB": 2**10, "MB": 10**6, "MiB": 2**20, "GB": 10**9, "GiB": 2**30}
 
 Check = tuple[str, bool, str]  # name, passed, detail
 
@@ -103,13 +103,27 @@ class DemoError(Exception):
     pass
 
 
-def compose(*args: str, stdin: str | None = None, timeout: int = 900) -> str:
-    profiles = [a for p in PROFILES for a in ("--profile", p)]
-    argv = ["docker", "compose", "-f", str(COMPOSE), *profiles, *args]
-    p = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout, check=False)
+def on_stack(method: str, *args, **kwargs):
+    """A call on the stack backend (tests/e2e/stack.py) with this run's profiles; its errors are demo errors."""
+    try:
+        return getattr(stack.backend(PROFILES), method)(*args, **kwargs)
+    except stack.StackError as e:
+        raise DemoError(str(e)) from e
+
+
+def output(p: subprocess.CompletedProcess, what: str) -> str:
     if p.returncode != 0:
-        raise DemoError(f"docker compose {args[0]} failed (exit {p.returncode}):\n{p.stderr.strip()[-3000:]}")
+        raise DemoError(f"{what} failed (exit {p.returncode}):\n{p.stderr.strip()[-3000:]}")
     return p.stdout
+
+
+def execute(service: str, *cmd: str, stdin: str | None = None, timeout: int = 900) -> str:
+    return output(on_stack("exec", service, *cmd, stdin=stdin, timeout=timeout), f"exec in {service}")
+
+
+def produce(events: int) -> None:
+    args = ("clickstream-producer", "--events", str(events))
+    output(on_stack("run", *args, timeout=1800), "the clickstream producer")
 
 
 def graphql(url: str, query: str, variables: dict | None = None) -> dict:
@@ -162,20 +176,9 @@ def launch(url: str, job: str, run_config: dict) -> str:
     return res["run"]["runId"]
 
 
-def parse_size(value: str) -> int:
-    """`docker stats` size such as "812.4MiB" -> bytes."""
-    number = value.rstrip("BkKMGi")
-    return int(float(number) * SIZES[value[len(number) :]])
-
-
 def sample(ids: dict[str, str]) -> dict[str, int]:
-    """service -> bytes in use now. `ids` maps container name -> service."""
-    argv = ["docker", "stats", "--no-stream", "--format", "{{json .}}", *ids]
-    p = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=False)
-    if p.returncode != 0:
-        raise DemoError(f"docker stats failed: {p.stderr.strip()}")
-    rows = [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
-    return {ids[r["Name"]]: parse_size(r["MemUsage"].split("/")[0].strip()) for r in rows}
+    """service -> bytes in use now. `ids` maps the `Name` of a ps row -> service."""
+    return on_stack("memory", ids)
 
 
 def wait(url: str, run_id: str, ids: dict[str, str]) -> tuple[str, dict[str, int]]:
@@ -397,7 +400,7 @@ def render(orders: int, runs: list[tuple[str, float]], checks: list[Check], pari
 
 def verify(*args: str) -> dict:
     """Run verify_m2.py in the code-location container and parse its one JSON line."""
-    out = compose("exec", "-T", "dagster-daemon", "python", "-", *args, stdin=VERIFY.read_text(), timeout=1800)
+    out = execute("dagster-daemon", "python", "-", *args, stdin=VERIFY.read_text(), timeout=1800)
     return json.loads(out.splitlines()[-1])
 
 
@@ -433,12 +436,12 @@ def notebook_checks(ids: dict[str, str], peak: dict[str, int]) -> list[Check]:
 
 
 def run_notebooks() -> list[Check]:
-    names = sorted(compose("exec", "-T", "jupyterlab", "sh", "-c", f"ls {NOTEBOOKS}/*.ipynb").split())
+    names = sorted(execute("jupyterlab", "sh", "-c", f"ls {NOTEBOOKS}/*.ipynb").split())
     failed = []
     for path in names:
         try:
             args = ["--to", "notebook", "--execute", "--output-dir", "/tmp/executed", path]
-            compose("exec", "-T", "jupyterlab", "jupyter", "nbconvert", *args, timeout=900)
+            execute("jupyterlab", "jupyter", "nbconvert", *args, timeout=900)
         except DemoError as e:
             failed.append(f"{path.rsplit('/', 1)[-1]}: {str(e).splitlines()[-1][:200]}")
     return [
@@ -454,8 +457,8 @@ def demo(orders: int, days: int, events: int) -> int:
     env_file = Path(os.environ.get("COMPOSE_ENV_FILES", ROOT / ".env"))
     default = gen_env.load_ports(ROOT / "deploy" / "ports.toml")["CPORT_DAGSTER"]
     cport = gen_env.read_values(env_file.read_text()).get("CPORT_DAGSTER") or default
-    url = f"http://{compose('port', 'dagster-webserver', str(cport)).strip()}/graphql"
-    ps = [json.loads(line) for line in compose("ps", "--format", "json").splitlines() if line.strip()]
+    url = f"http://{on_stack('address', 'dagster-webserver', cport)}/graphql"
+    ps = on_stack("ps")
     ids = {c["Name"]: c["Service"] for c in ps}
     rendered = budget.check("etl", budget.load_table(), COMPOSE, budget.subprocess_runner)
     unhealthy = sorted(c["Service"] for c in ps if c.get("Health") not in ("healthy", ""))
@@ -469,10 +472,9 @@ def demo(orders: int, days: int, events: int) -> int:
 
     peak: dict[str, int] = {}
     runs: list[tuple[str, tuple[str, float]]] = []
-    producer = ["run", "--rm", "--no-deps", "clickstream-producer", "--events", str(events)]
     for day in range(days + 1):
         if day in (0, days):  # the second delivery of the same events is the at-least-once case
-            compose(*producer, timeout=1800)
+            produce(events)
             print(f"day {day}: {events} clickstream events produced", flush=True)
         run_id, seconds, seen = run_job(url, JOB, day_config(orders, day), ids, f"day {day}")
         peak = {s: max(seen.get(s, 0), peak.get(s, 0)) for s in seen.keys() | peak.keys()}
