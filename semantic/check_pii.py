@@ -90,7 +90,9 @@ def sql_rows(env: dict[str, str], persona: str) -> list[dict]:
         run_env["COMPOSE_ENV_FILES"] = os.environ.get("COMPOSE_ENV_FILES", str(env_file_path))
         out = subprocess.run([*cmd, *psql], env=run_env, capture_output=True, text=True, timeout=90, check=False)
     if out.returncode:
-        raise RuntimeError(out.stderr.strip().splitlines()[-1] if out.stderr.strip() else "psql failed")
+        # kubectl adds its own last line, which would hide what psql said
+        lines = [x for x in out.stderr.strip().splitlines() if not x.startswith("command terminated")]
+        raise RuntimeError(" | ".join(lines[-3:]) or "psql failed")
     return list(csv.DictReader(io.StringIO(out.stdout)))
 
 

@@ -46,11 +46,12 @@ CHAT_PERSONAS = verify_m5.CHAT_PERSONAS
 SVC_CUBE = "service-account-svc-cube"
 AGENT_TAG = "ai-agent"
 SECTIONS = ("gold", "metrics", "access", "audit")
+LOAD_TIME = {"_ingested_at"}  # when this stack ran the load: differs between any two runs
 
 
 def checksum_sql(table: str, columns: list[str]) -> str:
-    """Every column in name order, so the checksum does not depend on row or column order."""
-    row = ", ".join(f'"{c}"' for c in sorted(columns))
+    """Every column but the load time, in name order, so neither row nor column order changes the checksum."""
+    row = ", ".join(f'"{c}"' for c in sorted(set(columns) - LOAD_TIME))
     return f"SELECT count(*), to_base64(checksum(ROW({row}))) FROM lakehouse.gold.{table}"
 
 
