@@ -10,6 +10,8 @@ scrape_configs:
     static_configs:
       - targets: ["localhost:${CPORT_PROMETHEUS}"]
   - job_name: cadvisor
+    # cAdvisor timestamps its samples, so without this an exited container stays in instant queries for 5 minutes
+    track_timestamps_staleness: true
     static_configs:
       - targets: ["cadvisor:${CPORT_CADVISOR}"]
   - job_name: postgres
