@@ -186,7 +186,8 @@ def check_compose(runner: Runner, info: DockerInfo) -> Result:
 
 
 def check_kustomize(runner: Runner) -> Result:
-    """Kustomize renders the optional post-render overlays of the K8s charts (ADR-0010 s3); only the minikube targets need it."""
+    """Kustomize renders the optional post-render overlays of the K8s charts (ADR-0010 s3); only the minikube
+    targets need it."""
     fix = "brew install kustomize"
     try:
         rc, out, _ = runner(["kustomize", "version"], TIMEOUT)
