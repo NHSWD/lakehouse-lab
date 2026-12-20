@@ -234,6 +234,6 @@ deploy/compose/trino/tls/
 # dbt run logs
 transform/logs/
 
-# Helm dependency archives (fetched by make k8s-deps) and scripts/k8s.py state
+# Helm dependency archives (fetched by make deps) and scripts/k8s.py state
 deploy/k8s/*/charts/
 .k8s/

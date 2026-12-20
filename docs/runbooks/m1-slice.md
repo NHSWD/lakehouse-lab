@@ -14,7 +14,7 @@ Docker Desktop with at least 26 GiB of VM memory, `uv`, free host ports. Check w
 make sync            # once
 make stack-lock      # only if agents or other worktrees share this machine
 make demo-m1         # creates .env if absent, starts core+etl, runs the slice, verifies it
-make down            # keeps the data
+make compose-down            # keeps the data
 make stack-unlock
 ```
 `make demo-m1 ORDERS=1000` changes the scale (default 10000, at most 1000000). Seed, date range and 30 `days` are fixed,
@@ -43,7 +43,7 @@ This **deletes all lakehouse data** (volumes `lakehouse_*`) and keeps `.env`:
 COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.yml --profile '*' down -v
 make demo-m1
 ```
-`make reset CONFIRM=yes` does the same and also deletes `.env`.
+`make reset CONFIRM=yes` does the same and also deletes `.env` and the minikube cluster.
 
 ## Look around
 Dagster http://127.0.0.1:3010, Spark UI http://127.0.0.1:4040, Trino on 127.0.0.1:8090:
@@ -59,7 +59,7 @@ COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.ym
 | `silver = rows_written - duplicates - invalid` fails after `--day N` | the demo expects the history only (day 0); start from a clean state |
 | `password authentication failed` on start | volumes were created with another `.env`; restore it or start from a clean state |
 | Dagster run ends with `FAILURE` | open the run in the Dagster UI; `docker compose ... logs dagster-daemon spark` |
-| `make up` refuses | over the 24 GiB budget, or a port is taken; see the message and `make doctor` |
+| `make compose-up` refuses | over the 24 GiB budget, or a port is taken; see the message and `make doctor` |
 
 CI runs the same demo at 1000 orders nightly in the non-required `e2e-slice` workflow (amd64); it can also be started by
 hand from the Actions tab.

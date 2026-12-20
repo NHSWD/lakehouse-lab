@@ -10,7 +10,7 @@ snapshot compose|k8s  what the running stack answers, after the same pipeline ra
                       audit   who the audit log names for Cube's queries: persona, svc-cube, ai-agent
 compare               the two snapshots are equal; writes build/m6-parity.md
 
-Needs `etl`, `governance`, `bi` and `ai` up (on k8s with `make k8s-forward`) and the pipeline run.
+Needs `etl`, `governance`, `bi` and `ai` up (on k8s with `make forward`) and the pipeline run.
 Prints `ok:` / `FAIL:` lines; exit 0 = every check held.
 Usage: python -m tests.e2e.verify_m6 snapshot compose|k8s [--env PATH] | compare
 """

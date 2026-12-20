@@ -1,6 +1,6 @@
 #!/bin/sh
 # Idempotently create the Keycloak and OpenMetadata roles and databases in the core Postgres (ADR-0006 s1, s4).
-# postgres/init.sh only runs on a fresh data volume, so `make up` calls this for the `governance` profile and an existing
+# postgres/init.sh only runs on a fresh data volume, so `make compose-up` calls this for the `governance` profile and an existing
 # volume works without `make reset`. Needs the postgres container running. Passwords reach psql through the container
 # environment (`\getenv`), never on a command line or in a file; an existing role gets the current .env password.
 set -eu

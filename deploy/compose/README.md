@@ -16,7 +16,7 @@ The tables show the default host ports; each is a `PORT_<NAME>` variable in `.en
 
 `core` total 6.06 GiB of 6.25.
 
-### `etl` (`make up PROFILES=etl`)
+### `etl` (`make compose-up PROFILES=etl`)
 | Service | Image | `mem_limit` | Host port (127.0.0.1) | Health check |
 |---|---|---|---|---|
 | spark (Spark Connect, `local[*]`) | built from `../images/spark/` (Spark 4.1.4, Iceberg 1.12.0) | 3 GiB (driver 2g) | 4040 UI; Connect 15002 is internal only | Connect port + UI API |
@@ -28,7 +28,7 @@ The tables show the default host ports; each is a `PORT_<NAME>` variable in `.en
 
 `etl` total 7.12 GiB of 8; `core+etl` 12.69 GiB of 14.
 
-Measured with `docker stats` after `make smoke-etl` (ADR-0002, M1 Max, 2026-12-14; peak is the cgroup `memory.peak`):
+Measured with `docker stats` after `sh scripts/smoke_etl.sh` (ADR-0002, M1 Max, 2026-12-14; peak is the cgroup `memory.peak`):
 
 | Service | Used / limit | Peak |
 |---|---|---|
@@ -42,24 +42,24 @@ Measured with `docker stats` after `make smoke-etl` (ADR-0002, M1 Max, 2026-12-1
 `etl` used 1.8 GiB and `core` 1.55 GiB (Trino 1089, Polaris 320, SeaweedFS 147, Postgres 28 MiB).
 
 ## JupyterLab
-Open `http://127.0.0.1:8888` and log in with `JUPYTER_TOKEN` from `.env`. `make up` and `make env` add it to an older `.env`;
-`make down` needs it there too. Without the token every API request is refused. The notebook holds the pipeline principal and
-the static S3 key (ADR-0005 s7). Files created in the container are **not kept** after `make down`.
+Open `http://127.0.0.1:8888` and log in with `JUPYTER_TOKEN` from `.env`. `make compose-up` and `make env` add it to an older `.env`;
+`make compose-down` needs it there too. Without the token every API request is refused. The notebook holds the pipeline principal and
+the static S3 key (ADR-0005 s7). Files created in the container are **not kept** after `make compose-down`.
 
 ## Redpanda and the shop API
 Both are reachable only on the Compose network and have no authentication. Redpanda is under the Redpanda Community License
-(source-available); its metrics reporting to the vendor is off. Topics live on the `redpanda-data` volume, so `make down` keeps
+(source-available); its metrics reporting to the vendor is off. Topics live on the `redpanda-data` volume, so `make compose-down` keeps
 them and `make reset` drops them.
 
-- Both images are built locally by `make up` (the first build downloads a few hundred MB; later builds are cached). Base
+- Both images are built locally by `make compose-up` (the first build downloads a few hundred MB; later builds are cached). Base
   images are pinned by digest, JARs by SHA-256 and Python packages by hash. After editing `../images/dagster/requirements.in` run
   `uv pip compile deploy/images/dagster/requirements.in --python-version 3.12 --universal --generate-hashes -o deploy/images/dagster/requirements.txt`
   (the same with `../images/jupyter/` for the JupyterLab image).
-- `make smoke-etl` (needs the stack up) checks health and both UIs, then writes a scratch Iceberg table through Spark Connect
+- `sh scripts/smoke_etl.sh` (needs the stack up) checks health and both UIs, then writes a scratch Iceberg table through Spark Connect
   from a `landing` CSV, reads it with Trino and DuckDB (REST attach) and removes it. It also calls the shop API, does a
   Redpanda round trip on a scratch topic, checks that JupyterLab refuses requests without the token and runs its clients.
 - The code location (`orchestration/`, with `ingestion/`, `../images/spark/` and `transform/`) is baked into the Dagster image, so its
-  build context is the repo root, restricted by `../images/dagster/Dockerfile.dockerignore`; `make up` rebuilds after a code change.
+  build context is the repo root, restricted by `../images/dagster/Dockerfile.dockerignore`; `make compose-up` rebuilds after a code change.
   Runs execute in the `dagster-daemon` container, one run at a time, all steps in one process (1.5 GiB limit; measured peak
   about 0.9 GiB at 1M orders).
 - Clients in the code location read `SPARK_REMOTE` (`sc://spark:15002`), `TRINO_HOST` and `TRINO_PORT` from `.env`.
@@ -69,11 +69,11 @@ them and `make reset` drops them.
   network; the Dagster UI has no login and is bound to `127.0.0.1`.
 
 ## Use
-- `make up` generates `.env` (git-ignored, 0600, existing values never overwritten) from `.env.example` and `deploy/ports.toml`, runs the budget guard, then
-  `docker compose up -d --wait --build`. `make down` removes containers and keeps data volumes; to reset all data run
+- `make compose-up` generates `.env` (git-ignored, 0600, existing values never overwritten) from `.env.example` and `deploy/ports.toml`, runs the budget guard, then
+  `docker compose up -d --wait --build`. `make compose-down` removes containers and keeps data volumes; to reset all data run
   `make reset CONFIRM=yes` (also deletes `.env`). Needed after changing the catalog
   properties in `../config/polaris/catalog-init.sh`, because an existing catalog keeps its properties.
-- `make smoke-core` checks health, buckets, namespaces and a Trino `CREATE SCHEMA` / CTAS / `SELECT` / `DROP` through Polaris.
+- `sh scripts/smoke_core.sh` checks health, buckets, namespaces and a Trino `CREATE SCHEMA` / CTAS / `SELECT` / `DROP` through Polaris.
 - A bare `docker compose` needs `COMPOSE_ENV_FILES=<repo>/.env` (the Makefile sets it in its recipes only).
 - Secrets exist only in `.env` and reach containers through Compose variables. SeaweedFS renders its `s3.json` identities file
   from `S3_*` into a tmpfs at start. No Docker socket is mounted anywhere.
@@ -90,11 +90,11 @@ them and `make reset` drops them.
 Postgres roles and the SeaweedFS identity are created from the `.env` values at first start; Polaris keeps its realm and
 principals in Postgres. If `.env` is deleted and regenerated while the data volumes exist, the new secrets no longer match
 and Postgres, Polaris and S3 access break. To start from scratch use `make reset CONFIRM=yes`: it runs `down -v` with the
-right env file and deletes `.env` only if that succeeded; then `make up` creates fresh secrets and volumes together.
+right env file, deletes the minikube cluster, and deletes `.env` only if both succeeded; then `make compose-up` creates fresh secrets and volumes together.
 `make env` never overwrites a value, so the mismatch only happens if `.env` is deleted by hand.
 
-### `governance` (`make up PROFILES=etl,governance`, ADR-0006)
-`make up` first starts `postgres` and runs `scripts/governance_db.sh`, which creates the `keycloak` and `openmetadata_db` databases
+### `governance` (`make compose-up PROFILES=etl,governance`, ADR-0006)
+`make compose-up` first starts `postgres` and runs `scripts/governance_db.sh`, which creates the `keycloak` and `openmetadata_db` databases
 idempotently (the init script only runs on a fresh volume, so an existing stack needs no `make reset`).
 
 | Service | Image (tag@digest, multi-arch) | `mem_limit` | Host port (127.0.0.1) | Health check |
@@ -106,7 +106,7 @@ idempotently (the init script only runs on a fresh volume, so an existing stack 
 | openmetadata-server | openmetadata/server 2.1.1 (`-Xmx768m`) | 1.5 GiB | 8585 (admin 8586 internal) | admin `/healthcheck` |
 
 `governance` total 5.0 GiB of 6 (audit-writer 128 MiB added by G3, measured 13 MiB; the ingestion one-shot runs at scale 0); `core+etl+governance` 16.69 GiB of 20.
-Measured with `docker stats` after `make smoke-governance`: keycloak 564 MiB, opensearch 960 MiB, openmetadata-server 926 MiB, proxies 9 MiB each.
+Measured with `docker stats` after `sh scripts/smoke_governance.sh`: keycloak 564 MiB, opensearch 960 MiB, openmetadata-server 926 MiB, proxies 9 MiB each.
 
 - **TLS for Trino:** `make env` creates a self-signed PEM (certificate and private key, mode 0644, demo only: do not reuse it elsewhere) in `../config/trino/tls/` (git-ignored; SAN `localhost`, `trino`, `127.0.0.1`) and Trino serves HTTPS on 8443
   next to the unchanged HTTP listener on 8090. Existing clients (dbt, Dagster, notebooks, smoke scripts) keep working; OAuth2, HTTPS-only and the
@@ -115,7 +115,7 @@ Measured with `docker stats` after `make smoke-governance`: keycloak 564 MiB, op
   (oauth2-proxy runs without discovery). No `/etc/hosts` change was needed.
 - **Secrets:** Keycloak DB/admin passwords, client secrets, cookie secrets and `TRINO_SHARED_SECRET` are generated into `.env` by `make env`
   (an existing `.env` gets the missing ones and missing non-secret defaults, never an overwrite).
-- `make smoke-governance` checks all of the above (needs `etl` for the SSO proxy upstreams).
+- `sh scripts/smoke_governance.sh` checks all of the above (needs `etl` for the SSO proxy upstreams).
 
 ## Audit log (issue #149)
 `audit-writer` (python:3.13-alpine pinned by digest, `governance/audit_writer.py` bind-mounted, 128 MiB, internal port 8700, health `/health`)
@@ -124,21 +124,21 @@ and polls the Keycloak login events (admin API, client `svc-audit-writer` with `
 Keycloak 26.8 requires). Both land in `<catalog>.audit.events` through Trino as `service-account-svc-audit-writer`, the only user
 that may write the `audit` schema. Only `auditor` reads it; everyone else, the engineer included, is denied. Trino does not wait for the
 writer: a stopped writer costs no query (the events of that window are lost, and the writer retries inserts while Trino is down).
-Checks: `governance/check_audit.py` (run by `make smoke-governance`).
+Checks: `governance/check_audit.py` (run by `sh scripts/smoke_governance.sh`).
 
 ## Governance access (issues #146, #148)
-With the `governance` profile `make up` sets `TRINO_AUTH=oauth2`: Trino serves HTTPS only, every client logs in to
+With the `governance` profile `make compose-up` sets `TRINO_AUTH=oauth2`: Trino serves HTTPS only, every client logs in to
 Keycloak with its own service account (`svc-dbt`, `svc-dagster`, `svc-e2e`, `svc-notebooks`, `svc-exporter`) and the rules in
 `../config/trino/rules.json` (generated by `python3 -m governance.rules`) apply. Without it Trino stays open on plain HTTP as in
 M2. **Open mode (`TRINO_AUTH=none`) is local-dev only**: `allow-all` trusts the `X-Trino-User` header, so it is safe only because
 Trino's host ports bind to `127.0.0.1` (a unit test pins this in both modes). Compose has no default for `TRINO_AUTH` and
-refuses to start without `none` or `oauth2` (`make up` sets it; export it yourself for raw `docker compose` calls). `realm.json` is only imported into an empty Keycloak; to apply a changed file to a running stack use
-`python3 -m governance.apply_realm`. Persona checks: `governance/check_personas.py` (run by `make smoke-governance`).
+refuses to start without `none` or `oauth2` (`make compose-up` sets it; export it yourself for raw `docker compose` calls). `realm.json` is only imported into an empty Keycloak; to apply a changed file to a running stack use
+`python3 -m governance.apply_realm`. Persona checks: `governance/check_personas.py` (run by `sh scripts/smoke_governance.sh`).
 
 ## `bi` and `obs` (ADR-0007, issue #179)
-`make up PROFILES=bi,obs` (core is implied; the full M4 set is `etl,governance,bi,obs`, 23 GiB of budget under the 24 GiB cap).
-`make up` creates the `superset` database and the `exporter` role in the core Postgres (`scripts/bi_obs_db.sh`, idempotent).
-`make smoke-bi` and `make smoke-obs` check them. With `governance` in the profiles, users log in through Keycloak; the local
+`make compose-up PROFILES=bi,obs` (core is implied; the full M4 set is `etl,governance,bi,obs`, 23 GiB of budget under the 24 GiB cap).
+`make compose-up` creates the `superset` database and the `exporter` role in the core Postgres (`scripts/bi_obs_db.sh`, idempotent).
+`sh scripts/smoke_bi.sh` and `sh scripts/smoke_obs.sh` check them. With `governance` in the profiles, users log in through Keycloak; the local
 `admin` accounts are `SUPERSET_ADMIN_PASSWORD` and `GRAFANA_ADMIN_PASSWORD`.
 
 Dashboards are code. Edits made in the UIs are lost (Superset) or refused (Grafana).
@@ -151,10 +151,10 @@ Dashboards are code. Edits made in the UIs are lost (Superset) or refused (Grafa
   `deploy/budgets.toml` and the compose file.
 - `dagster-exporter` (`orchestration/exporter.py`) serves Dagster runs and asset checks (every minute) and Iceberg
   freshness, snapshot and file counts (every 5 minutes, through Trino as `svc-exporter`). `lakehouse_exporter_up{source}` is 0
-  when the source is down, and `make smoke-obs` fails if a source the started profiles provide stays 0 (`dagster` with `etl`,
+  when the source is down, and `sh scripts/smoke_obs.sh` fails if a source the started profiles provide stays 0 (`dagster` with `etl`,
   `trino` with `governance`) or cannot be read when it runs (it reads each one once more, on demand). `svc-exporter` is read-only and may only read the `$snapshots` and `$files` metadata tables
   (without the column bounds); it cannot list tables, so they are named in `exporter.TABLES`. On an existing stack run
-  `make up`, then `python3 -m governance.apply_realm` (new client) and restart Trino (new rules).
+  `make compose-up`, then `python3 -m governance.apply_realm` (new client) and restart Trino (new rules).
 - Prometheus scrapes Trino over HTTPS as `svc-prom` (`../config/prometheus/trino.yml.tmpl`, added only when `governance` is selected)
   and keeps only the series the dashboard uses.
 - OpenMetadata shows the Superset dashboards after `make metadata-ingest`; its `--verify` checks the lineage to gold.

@@ -41,10 +41,17 @@ jobs:
               - '.github/workflows/stack-core.yml'
       - name: Generate .env and boot core (budget guard, health checks)
         if: steps.changes.outputs.core == 'true'
-        run: make up
+        env:
+          COMPOSE_ENV_FILES: ${{ github.workspace }}/.env
+          TRINO_AUTH: none
+          BI_SSO: "false"
+        run: |
+          python3 -I scripts/gen_env.py --env .env
+          python3 -I scripts/budget.py --compose-file deploy/compose/docker-compose.yml check --profiles core
+          COMPOSE_PROFILES=core docker compose -f deploy/compose/docker-compose.yml up -d --wait --build
       - name: Smoke (Polaris catalog, Trino CREATE SCHEMA / CTAS / SELECT)
         if: steps.changes.outputs.core == 'true'
-        run: make smoke-core
+        run: sh scripts/smoke_core.sh
       - name: Logs on failure
         if: failure() && steps.changes.outputs.core == 'true'
         env:

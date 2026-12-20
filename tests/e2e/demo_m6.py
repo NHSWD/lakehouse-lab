@@ -1,17 +1,18 @@
 """`make demo-m6`: the same pipeline on Compose and on Kubernetes, then the parity check (issue #235, M6.md).
 
-1. compose: `make up` etl+governance+bi+ai as the Compose project `lakehouse-m6` (its own, fresh volumes), run the
-   pipeline through Dagster, `verify_m6 snapshot compose`, remove that project with its volumes
-2. k8s: `make k8s-up` with all six profiles on a new minikube cluster, `make k8s-smoke`, port-forwards,
+1. compose: `make compose-up` etl+governance+bi+ai as the Compose project `lakehouse-m6` (its own, fresh volumes),
+   run the pipeline through Dagster, `verify_m6 snapshot compose`, remove that project with its volumes
+2. k8s: `make up` with all six profiles on a new minikube cluster, `make smoke`, port-forwards,
    the same pipeline
 3. verify_m2 (reconciliation, dropped file, maintenance), verify_m3 (gates), verify_m4 (with the obs checks against
    `kubectl top`), verify_m5 and the live eval, all with STACK=k8s
 4. `verify_m6 snapshot k8s` and `compare`; a pod over a namespace quota must be refused; requests, limits and
-   peaks go to build/m6-demo-report.md; `make k8s-down`
+   peaks go to build/m6-demo-report.md; `make down`
 
-Clean state: no minikube cluster (`make k8s-reset CONFIRM=yes`) and no running Compose stack. The `lakehouse` project's
-volumes are not touched. `--from k8s` reuses build/m6-snapshot-compose.json and the running cluster (for reruns).
-Needs the stack lock and Ollama. Exit 0 = every check passed, 1 = a check or a step failed.
+Clean state: no minikube cluster (`make reset CONFIRM=yes`, which also deletes the Compose volumes and `.env`) and
+no running Compose stack. The demo itself does not touch the `lakehouse` project's volumes. `--from k8s` reuses
+build/m6-snapshot-compose.json and the running cluster (for reruns). Needs the stack lock and Ollama. Exit 0 = every
+check passed, 1 = a check or a step failed.
 """
 
 from __future__ import annotations
@@ -71,7 +72,8 @@ def require_clean(run=k8s.run) -> None:
     rc, out, _ = run(["minikube", "profile", "list", "-o", "json"], None, 120)
     found = json.loads(out) if out.strip().startswith("{") else {}
     if any(p.get("Name") == k8s.CONTEXT for group in found.values() for p in group or []):
-        raise DemoError("a minikube cluster exists; demo-m6 starts from a clean state: make k8s-reset CONFIRM=yes")
+        hint = "make reset CONFIRM=yes (also deletes the Compose volumes and .env)"
+        raise DemoError(f"a minikube cluster exists; demo-m6 starts from a clean state: {hint}")
 
 
 def run_pipeline(env: dict, orders: int, days: int, events: int) -> tuple[list[Check], list]:
@@ -88,7 +90,7 @@ def compose_side(orders: int, days: int, events: int) -> list[Check]:
     if Path(env_file).exists():  # leftovers of an earlier run of this demo
         sh(*down)
     try:
-        sh("make", "up", f"PROFILES={COMPOSE_PROFILES}")
+        sh("make", "compose-up", f"PROFILES={COMPOSE_PROFILES}")
         env = gen_env.read_values(Path(env_file).read_text())
         checks, _ = run_pipeline(env, orders, days, events)
         checks = [(f"compose: {name}", ok, detail) for name, ok, detail in checks]
@@ -100,7 +102,7 @@ def compose_side(orders: int, days: int, events: int) -> list[Check]:
 
 
 class Forward:
-    """`make k8s-forward` in the background, in its own process group so that all its kubectl children end with it."""
+    """`make forward` in the background, in its own process group so that all its kubectl children end with it."""
 
     def __enter__(self) -> Forward:
         argv = [sys.executable, "-I", str(ROOT / "scripts" / "k8s.py"), "forward", "--profiles", K8S_PROFILES]
@@ -223,9 +225,9 @@ def k8s_side(orders: int, days: int, events: int, resume: bool, skip_eval: bool,
     env_file = Path(os.environ["LAKEHOUSE_ENV_FILE"])
     checks: list[Check] = []
     if not list((ROOT / "deploy" / "k8s" / "core" / "charts").glob("*.tgz")):
-        sh("make", "k8s-deps")
-    sh("make", "k8s-up", f"PROFILES={K8S_PROFILES}", timeout=5400)
-    sh("make", "k8s-smoke", f"PROFILES={K8S_PROFILES}")
+        sh("make", "deps")
+    sh("make", "up", f"PROFILES={K8S_PROFILES}", timeout=5400)
+    sh("make", "smoke", f"PROFILES={K8S_PROFILES}")
     env = gen_env.read_values(env_file.read_text())
     with Forward():
         demo_m2.PROFILES[:] = ["*"]
@@ -252,7 +254,7 @@ def k8s_side(orders: int, days: int, events: int, resume: bool, skip_eval: bool,
         peak = {s: max(after.get(s, 0), watch.peak.get(s, 0)) for s in after.keys() | watch.peak.keys()}
         memory = [node_size(), "", *memory_tables(res, peak, k8s.Cluster().budgets)]
     if not keep:
-        sh("make", "k8s-down")
+        sh("make", "down")
     return checks, memory, summary
 
 

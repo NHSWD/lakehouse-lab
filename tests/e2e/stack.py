@@ -1,6 +1,6 @@
 """The running stack as the verify and demo scripts see it: exec, logs, ps and memory (issue #233).
 
-`STACK=compose` (default) talks to Docker Compose, `STACK=k8s` to the minikube cluster of `make k8s-up` (ADR-0010).
+`STACK=compose` (default) talks to Docker Compose, `STACK=k8s` to the minikube cluster of `make up` (ADR-0010).
 Services keep their Compose names on both. Stdlib only; kubectl is pinned to the context `minikube` and refused for any
 other cluster (scripts/k8s.py). K8s memory needs metrics-server;
 of the one-off `run`s only the clickstream producer exists there.
@@ -179,12 +179,12 @@ class K8s:
         return used
 
     def address(self, service: str, container_port: str) -> str:
-        """The `make k8s-forward` address of a container port."""
+        """The `make forward` address of a container port."""
         ports = tomllib.loads((ROOT / "deploy" / "ports.toml").read_text())
         for _, svc, host, port in k8s.forward_plan(ports, k8s.SUPPORTED):
             if svc == service and port == int(container_port):
                 return f"127.0.0.1:{host}"
-        raise StackError(f"make k8s-forward does not forward {service}:{container_port}")
+        raise StackError(f"make forward does not forward {service}:{container_port}")
 
 
 def backend(profiles: Iterable[str], env: Mapping[str, str] | None = None) -> Compose | K8s:

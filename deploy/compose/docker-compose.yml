@@ -1,4 +1,4 @@
-# `core`, `etl`, `governance`, `bi` and `obs` profiles (ADR-0002, ADR-0003, ADR-0006, ADR-0007). Run through `make up` (budget guard + generated .env); a bare `docker compose`
+# `core`, `etl`, `governance`, `bi` and `obs` profiles (ADR-0002, ADR-0003, ADR-0006, ADR-0007). Run through `make compose-up` (budget guard + generated .env); a bare `docker compose`
 # needs `--env-file ../../.env`. Every service has exactly one profile and a mem_limit (scripts/budget.py sums them).
 # The Docker socket is mounted read-only only by cadvisor (ADR-0007 s6). Host ports are PORT_* variables (defaults: deploy/ports.toml)
 # and bind 127.0.0.1 only.
@@ -167,16 +167,16 @@ services:
       AUDIT_INGEST_TOKEN: ${AUDIT_INGEST_TOKEN:?run make env} # read by http-event-listener.properties as ${ENV:...}
       CPORT_AUDIT_WRITER: ${CPORT_AUDIT_WRITER:?run make env}
     volumes:
-      # TRINO_AUTH=oauth2 when `make up` starts the governance profile (ADR-0002 s2: core and etl work without it)
+      # TRINO_AUTH=oauth2 when `make compose-up` starts the governance profile (ADR-0002 s2: core and etl work without it)
       - type: bind
-        source: ../config/trino/config.${TRINO_AUTH:?TRINO_AUTH must be none or oauth2, start the stack with make up}.properties
+        source: ../config/trino/config.${TRINO_AUTH:?TRINO_AUTH must be none or oauth2, start the stack with make compose-up}.properties
         target: /etc/trino/config.properties
         read_only: true
         bind: {create_host_path: false} # a value other than none|oauth2 finds no file and fails, never a silent open mode
       - ../config/trino/jvm.config:/etc/trino/jvm.config:ro
       - ../config/trino/node.properties:/etc/trino/node.properties:ro
       - type: bind
-        source: ../config/trino/access-control.${TRINO_AUTH:?TRINO_AUTH must be none or oauth2, start the stack with make up}.properties
+        source: ../config/trino/access-control.${TRINO_AUTH:?TRINO_AUTH must be none or oauth2, start the stack with make compose-up}.properties
         target: /etc/trino/access-control.properties
         read_only: true
         bind: {create_host_path: false} # a value other than none|oauth2 finds no file and fails, never a silent open mode
@@ -257,7 +257,7 @@ services:
       SPARK_REMOTE: ${SPARK_REMOTE:?add to .env, see .env.example}
       TRINO_HOST: ${TRINO_HOST:?add to .env, see .env.example}
       TRINO_PORT: ${TRINO_PORT:?add to .env, see .env.example}
-      TRINO_AUTH: ${TRINO_AUTH:?TRINO_AUTH must be none or oauth2, start the stack with make up} # oauth2 when `make up` starts governance: service-account login, HTTPS (ADR-0006 s3)
+      TRINO_AUTH: ${TRINO_AUTH:?TRINO_AUTH must be none or oauth2, start the stack with make compose-up} # oauth2 when `make compose-up` starts governance: service-account login, HTTPS (ADR-0006 s3)
       TRINO_TLS_PORT: ${CPORT_TRINO_HTTPS:?run make env}
       TRINO_CA: /etc/trino-tls/trino.pem
       KEYCLOAK_TOKEN_URL: http://keycloak:${CPORT_KEYCLOAK:?run make env}/realms/${KEYCLOAK_REALM:?add to .env, see .env.example}/protocol/openid-connect/token
@@ -357,7 +357,7 @@ services:
       retries: 30
       start_period: 10s
 
-  # clickstream producer (ADR-0005 s4): one-shot, never started by `make up` (scale 0, which the budget guard counts as 0;
+  # clickstream producer (ADR-0005 s4): one-shot, never started by `make compose-up` (scale 0, which the budget guard counts as 0;
   # ADR-0005 s8 reserves its 64 MiB by hand). Run it with
   #   docker compose run --rm --no-deps clickstream-producer [--events N]
   clickstream-producer:
@@ -403,7 +403,7 @@ services:
       SPARK_REMOTE: ${SPARK_REMOTE:?add to .env, see .env.example}
       TRINO_HOST: ${TRINO_HOST:?add to .env, see .env.example}
       TRINO_PORT: ${TRINO_PORT:?add to .env, see .env.example}
-      TRINO_AUTH: ${TRINO_AUTH:?TRINO_AUTH must be none or oauth2, start the stack with make up} # oauth2 when `make up` starts governance: service-account login, HTTPS (ADR-0006 s3)
+      TRINO_AUTH: ${TRINO_AUTH:?TRINO_AUTH must be none or oauth2, start the stack with make compose-up} # oauth2 when `make compose-up` starts governance: service-account login, HTTPS (ADR-0006 s3)
       TRINO_TLS_PORT: ${CPORT_TRINO_HTTPS:?run make env}
       TRINO_CA: /etc/trino-tls/trino.pem
       KEYCLOAK_TOKEN_URL: http://keycloak:${CPORT_KEYCLOAK:?run make env}/realms/${KEYCLOAK_REALM:?add to .env, see .env.example}/protocol/openid-connect/token
@@ -664,7 +664,7 @@ services:
       retries: 30
       start_period: 90s
 
-  # on-demand metadata ingestion (ADR-0006 s4, s5): never started by `make up` (scale 0, counted as 0 by the budget guard; its
+  # on-demand metadata ingestion (ADR-0006 s4, s5): never started by `make compose-up` (scale 0, counted as 0 by the budget guard; its
   # 1 GiB is part of the governance budget). Run it with `make metadata-ingest`, which first copies the dbt manifest to
   # build/metadata/ and then runs `docker compose run --rm --no-deps openmetadata-ingestion`.
   openmetadata-ingestion:
@@ -760,7 +760,7 @@ services:
       SUPERSET_DB_PORT: ${CPORT_POSTGRES:?run make env}
       SUPERSET_DB_NAME: superset
       SUPERSET_OM_PASSWORD: ${SUPERSET_OM_PASSWORD:?run make env} # local user OpenMetadata ingests dashboards with (provider db)
-      # Keycloak login (FAB AUTH_OAUTH) when `make up` starts governance; otherwise the local admin only. The browser goes to
+      # Keycloak login (FAB AUTH_OAUTH) when `make compose-up` starts governance; otherwise the local admin only. The browser goes to
       # the public address, the server-side calls to the keycloak service (the same split as Trino, ADR-0006 s1).
       BI_SSO: ${BI_SSO:-false}
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:?add to .env, see .env.example}
@@ -810,7 +810,7 @@ services:
       start_period: 30s
 
   # `ai` profile (ADR-0008 s6, s8): chat and the rag-index one-shot, 1024 + 768 MiB. Ollama runs on the host and is not here.
-  # scripts/ai_db.sh (called by `make up`) creates the rag role and database and the vector extension.
+  # scripts/ai_db.sh (called by `make compose-up`) creates the rag role and database and the vector extension.
   chat:
     image: &ai-image lakehouse/ai:1
     build:
@@ -891,7 +891,7 @@ services:
       CPORT_POLARIS_MGMT: ${CPORT_POLARIS_MGMT:?run make env}
       CPORT_SEAWEEDFS_METRICS: ${CPORT_SEAWEEDFS_METRICS:?run make env}
       CPORT_DAGSTER_EXPORTER: ${CPORT_DAGSTER_EXPORTER:?run make env}
-      # the Trino scrape job (HTTPS, a svc-prom token) exists only when `make up` starts governance (BI_SSO)
+      # the Trino scrape job (HTTPS, a svc-prom token) exists only when `make compose-up` starts governance (BI_SSO)
       BI_SSO: ${BI_SSO:-false}
       CPORT_TRINO_HTTPS: ${CPORT_TRINO_HTTPS:?run make env}
       CPORT_KEYCLOAK: ${CPORT_KEYCLOAK:?run make env}
@@ -937,7 +937,7 @@ services:
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
-      # Keycloak login when `make up` starts governance (BI_SSO); the `roles` claim picks the Grafana role. A user without a
+      # Keycloak login when `make compose-up` starts governance (BI_SSO); the `roles` claim picks the Grafana role. A user without a
       # mapped role is refused (strict), as in Superset. Browser URLs use the public address, token and userinfo the service.
       GF_SERVER_ROOT_URL: http://localhost:${PORT_GRAFANA}
       GF_AUTH_GENERIC_OAUTH_ENABLED: ${BI_SSO:-false}

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Proves #202 against the running stack: dim_customer PII through Cube, one persona token each, REST and SQL.
 
-Expectations come from `rules.json` (the masks Trino enforces): `analyst`, `regional_analyst` and `business_user` see
-masked PII, `data_scientist` sees SHA-256 hashes. Cube only passes the values through. Needs
-`make up PROFILES=etl,governance,bi` with the M2 pipeline run. The SQL half runs `psql` inside the postgres container
-(the Cube SQL API is internal, no host port).
+Expectations come from `rules.json` (the masks Trino enforces): `analyst`, `regional_analyst` and `business_user`
+see masked PII, `data_scientist` sees SHA-256 hashes. Cube only passes the values through. Needs `make compose-up
+PROFILES=etl,governance,bi` with the M2 pipeline run. The SQL half runs `psql` inside the postgres container (the
+Cube SQL API is internal, no host port).
 Usage: uv run python -m semantic.check_pii [--env PATH]   Exit 0 = every expectation held.
 """
 

@@ -24,7 +24,7 @@ lower `--day` removes nothing. Other settings (seed, orders, start date, days) o
 differs, fail the run before anything is written.
 
 **Reset (the way to correct or rescale data):** `make reset CONFIRM=yes`, which **deletes all stack data** and `.env`,
-then load again (`make demo-m2`, or `make up PROFILES=etl` and the Dagster job). A stack loaded by M1 needs this once.
+then load again (`make demo-m2`, or `make compose-up PROFILES=etl` and the Dagster job). A stack loaded by M1 needs this once.
 
 ## Shop API
 `GET /customers` and `/products` with `page`, `page_size` (default 100, max 1000), `updated_since` (inclusive) and

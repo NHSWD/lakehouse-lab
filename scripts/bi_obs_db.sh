@@ -1,6 +1,6 @@
 #!/bin/sh
 # Idempotently create the Superset role and database and the postgres_exporter role in the core Postgres (ADR-0007 s5, s6).
-# postgres/init.sh only runs on a fresh data volume, so `make up` calls this for the `bi` and `obs` profiles and an existing
+# postgres/init.sh only runs on a fresh data volume, so `make compose-up` calls this for the `bi` and `obs` profiles and an existing
 # volume works without `make reset`. Passwords reach psql through the container environment (`\getenv`), never on a command
 # line or in a file; an existing role gets the current .env password.
 set -eu

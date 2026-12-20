@@ -1,8 +1,9 @@
 """`python -m ai.evals --replay|--live`: run the eval suite and print the report. Exit 1 below the bar (ADR-0008 s7).
 
---live (make eval-ai): the agent runs on the Ollama model against the running Cube, and the reference rows come from a
-direct Trino query on gold. It needs `make up PROFILES=ai,bi` (with Trino reachable without a login on the host port,
-or EVAL_TRINO_AUTH=oauth2 under the governance profile: the reference is read as the svc-e2e service account).
+--live (make eval-ai): the agent runs on the Ollama model against the running Cube, and the reference rows come from
+a direct Trino query on gold. It needs `make compose-up PROFILES=ai,bi` (with Trino reachable without a login on the
+host port,or EVAL_TRINO_AUTH=oauth2 under the governance profile: the reference is read as the svc-e2e service
+account).
 --replay (CI): FakeProvider-style scripted model and recorded rows, no network, no tracing.
 LangSmith: with LANGSMITH_TRACING=true and a key (opt-in, ADR-0009 s4) each case becomes a redacted trace in the
 `lakehouse-evals` project, tagged with the case id and kind. It is off otherwise and never used in replay.

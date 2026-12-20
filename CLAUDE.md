@@ -14,9 +14,8 @@ inconsistencies you found.
 - Pre-PR gate (lint + tests): `make check`. There is no typecheck target.
 - Convention check on this branch: `make conventions`
 - Merge gate: `make pr-ready PR=<n>`
-- Stack: `make doctor`, `make env`, `make up PROFILES=etl,bi`, `make smoke-core`, `make down`; hold `make stack-lock` while using Docker, `make stack-unlock` after.
-- `make reset CONFIRM=yes` deletes all stack volumes and `.env`. Run it only when the user asks.
-- `make k8s-reset CONFIRM=yes` destroys the minikube cluster and its data. Run it only when the user asks.
+- Stack: `make doctor`, `make env`, `make deps`, `make up PROFILES=etl,bi`, `make smoke PROFILES=etl,bi`, `make forward`, `make down`; hold `make stack-lock` while using Docker, `make stack-unlock` after.
+- `make reset CONFIRM=yes` destroys the minikube cluster, all data volumes and `.env`. Run it only when the user asks.
 
 ## Navigation
 - Open the file you need from this map before searching. Scope Grep with `path`/`glob` to one directory; never search

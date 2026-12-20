@@ -186,12 +186,13 @@ def check_compose(runner: Runner, info: DockerInfo) -> Result:
 
 
 def check_kustomize(runner: Runner) -> Result:
-    """Kustomize renders the optional post-render overlays of the K8s charts (ADR-0010 s3); only make k8s-* needs it."""
+    """Kustomize renders the optional post-render overlays of the K8s charts (ADR-0010 s3); only the minikube
+    targets need it."""
     fix = "brew install kustomize"
     try:
         rc, out, _ = runner(["kustomize", "version"], TIMEOUT)
     except (FileNotFoundError, subprocess.TimeoutExpired):
-        return Result("kustomize", WARN, "kustomize not found (needed by make k8s-up and the chart CI job)", fix)
+        return Result("kustomize", WARN, "kustomize not found (needed by make up and the chart CI job)", fix)
     if rc != 0 or not out.strip():
         return Result("kustomize", WARN, "kustomize is installed but `kustomize version` failed", fix)
     return Result("kustomize", PASS, f"kustomize {out.strip().splitlines()[0]}")

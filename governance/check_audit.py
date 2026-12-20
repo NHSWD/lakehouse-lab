@@ -3,8 +3,9 @@
 
 Runs marked queries as several personas and as `ai-agent` impersonating `analyst`, a failed login, then reads the
 log as `auditor`: every query is there with the real caller and the effective user, masks and filters are flagged,
-Keycloak logins (and the failed one) are there, and nobody but the auditor can read, change or drop the table.
-Needs `make up PROFILES=governance` (core is implied); the mask checks also need silver.customers (the M2 pipeline run).
+Keycloak logins (and the failed one) are there, and nobody but the auditor can read, change or drop the table. Needs
+`make compose-up PROFILES=governance` (core is implied); the mask checks also need silver.customers (the M2 pipeline
+run).
 Usage: check_audit.py [--env PATH]   Exit 0 = every expectation held.
 """
 

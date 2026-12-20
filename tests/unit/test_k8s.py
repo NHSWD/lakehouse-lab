@@ -1,5 +1,4 @@
 import json
-import os
 import re
 import socket
 import subprocess
@@ -232,7 +231,7 @@ def make(*args):
     return subprocess.run(["make", "-f", str(ROOT / "Makefile"), *args], cwd=ROOT, capture_output=True, text=True)
 
 
-@pytest.mark.parametrize("target", ["k8s-up", "k8s-forward", "k8s-smoke"])
+@pytest.mark.parametrize("target", ["up", "forward", "smoke"])
 @pytest.mark.parametrize("profiles", ["etl; echo INJECTED", "$$(echo INJECTED)", "`id`", "etl|id", "a>b"])
 def test_k8s_targets_reject_unsafe_profiles(target, profiles):
     r = make(target, f"PROFILES={profiles}")
@@ -240,27 +239,22 @@ def test_k8s_targets_reject_unsafe_profiles(target, profiles):
     assert "INJECTED" not in r.stdout.replace("echo INJECTED", "")
 
 
-def test_k8s_reset_needs_confirm():
-    r = make("k8s-reset")
-    assert r.returncode == 2 and "CONFIRM=yes" in r.stdout
-
-
 def test_k8s_targets_are_documented_and_phony():
     text = (ROOT / "Makefile").read_text()
-    phony = next(line for line in text.splitlines() if line.startswith(".PHONY"))
+    phony = next(line for line in text.splitlines() if line.startswith(".PHONY")).split()
     helptext = make("help").stdout
-    for t in ("k8s-deps", "k8s-doctor", "k8s-up", "k8s-forward", "k8s-smoke", "k8s-down", "k8s-reset"):
-        assert t in phony.split() and f"  {t} " in helptext
+    for t in ("deps", "doctor", "up", "forward", "smoke", "down", "reset"):
+        assert t in phony and f"  {t} " in helptext
+    for t in phony:
+        assert not t.startswith(("k8s-", "smoke-"))
 
 
-def test_settings_allow_only_make_k8s_targets_never_raw_kubectl_or_helm():
-    perms = json.loads((ROOT / ".claude/settings.json").read_text())["permissions"]
-    allow = perms["allow"]
-    assert not [a for a in allow if any(t in a for t in ("kubectl", "helm", "minikube", "k8s.py"))]
-    k8s_allows = [a for a in allow if "make k8s-" in a]
-    assert k8s_allows and not [a for a in k8s_allows if "*" in a or ":" in a]
-    assert "Bash(make k8s-reset)" not in allow, "k8s-reset destroys the cluster and stays a prompt"
-    assert os.path.exists(ROOT / "Makefile")
+def test_settings_allow_only_make_targets_never_raw_kubectl_or_helm():
+    allow = json.loads((ROOT / ".claude/settings.json").read_text())["permissions"]["allow"]
+    assert not [a for a in allow if any(t in a for t in ("kubectl", "helm", "minikube", "k8s", "smoke-"))]
+    assert {f"Bash(make {t})" for t in ("deps", "up", "forward", "smoke", "down")} <= set(allow)
+    assert "Bash(make reset)" not in allow, "reset destroys the cluster and stays a prompt"
+    assert "Bash(make doctor)" not in allow
 
 
 @pytest.mark.parametrize(("docker", "expected"), [((0, "4\n"), 4), ((0, "64\n"), 8), ((1, ""), 8), ((0, "0\n"), 8)])

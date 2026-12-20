@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -76,13 +77,14 @@ def test_stack_lock_is_shared_across_worktrees(tmp_path):
 
 @pytest.mark.parametrize("profiles", ["etl; echo INJECTED", "$$(echo INJECTED)", "`id`", "a|b", "a>b", "'x'"])
 def test_up_rejects_unsafe_profiles(profiles):
-    r = make("up", f"PROFILES={profiles}")
-    assert r.returncode == 2
-    assert "invalid PROFILES" in r.stdout
+    for target in ("up", "compose-up"):
+        r = make(target, f"PROFILES={profiles}")
+        assert r.returncode == 2
+        assert "invalid PROFILES" in r.stdout
 
 
 def test_up_runs_budget_py_from_the_makefile_directory(tmp_path):
-    r = make("-n", "up", "PROFILES=etl", cwd=tmp_path)
+    r = make("-n", "compose-up", "PROFILES=etl", cwd=tmp_path)
     assert f'python3 -I "{ROOT / "scripts" / "budget.py"}"' in r.stdout
     assert "-I scripts/budget.py" not in r.stdout
 
@@ -123,13 +125,13 @@ def test_compose_env_files_is_not_in_the_environment_of_generic_recipes(tmp_path
     names = {line.split("=", 1)[0] for line in r.stdout.splitlines()}
     assert "COMPOSE_ENV_FILES" not in names
     assert "LAKEHOUSE_ENV_FILE" in names  # the one deliberate export (secrets path override)
-    assert "COMPOSE_ENV_FILES" in make("-n", "up", "PROFILES=etl").stdout  # but the compose recipes do set it
+    assert "COMPOSE_ENV_FILES" in make("-n", "compose-up", "PROFILES=etl").stdout  # but the compose recipes do set it
 
 
 def test_generic_env_file_variable_does_not_redirect_secrets(tmp_path):
     good = tmp_path / "good.env"
     r = subprocess.run(
-        ["make", "-f", str(ROOT / "Makefile"), "up", "PROFILES=core", f"LAKEHOUSE_ENV_FILE={good}"]
+        ["make", "-f", str(ROOT / "Makefile"), "compose-up", "PROFILES=core", f"LAKEHOUSE_ENV_FILE={good}"]
         + ["COMPOSE_FILE_ABS=/nonexistent/x.yml"],
         cwd=ROOT,
         capture_output=True,
@@ -150,16 +152,48 @@ def test_reset_refuses_without_confirmation(tmp_path):
         assert env.read_text() == "X=1\n"
 
 
-def test_reset_recipe_uses_the_env_file_and_removes_it_only_after_down(tmp_path):
-    r = make("-n", "reset", "CONFIRM=yes", f"LAKEHOUSE_ENV_FILE={tmp_path / '.env'}")
-    assert 'COMPOSE_ENV_FILES="$LAKEHOUSE_ENV_FILE" docker compose' in r.stdout
-    assert "down -v && rm -f" in r.stdout
+def test_reset_recipe_removes_volumes_then_cluster_then_env(tmp_path):
+    out = make("-n", "reset", "CONFIRM=yes", f"LAKEHOUSE_ENV_FILE={tmp_path / '.env'}").stdout
+    assert 'COMPOSE_ENV_FILES="$LAKEHOUSE_ENV_FILE" docker compose' in out
+    assert out.index("down -v") < out.index('k8s.py" reset') < out.index('rm -f "$LAKEHOUSE_ENV_FILE"')
+
+
+@pytest.mark.parametrize(("docker_rc", "cluster_rc"), [(1, 0), (0, 1), (0, 0)])
+def test_reset_keeps_env_when_a_step_fails(tmp_path, docker_rc, cluster_rc):
+    """Runs the real recipe against stubs: a fake `docker` first on PATH, a fake K8S_PY and no compose file."""
+    docker = tmp_path / "docker"
+    docker.write_text(f"#!/bin/sh\nexit {docker_rc}\n")
+    docker.chmod(0o755)
+    k8s = tmp_path / "k8s.py"
+    k8s.write_text(f"raise SystemExit({cluster_rc})\n")
+    env = tmp_path / ".env"
+    env.write_text("X=1\n")
+    r = subprocess.run(
+        ["make", "-f", str(ROOT / "Makefile"), "reset", "CONFIRM=yes", f"LAKEHOUSE_ENV_FILE={env}", f"K8S_PY={k8s}"]
+        + ["COMPOSE_FILE_ABS=/nonexistent/x.yml"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+    )
+    failed = bool(docker_rc or cluster_rc)
+    assert (r.returncode != 0) == failed, r.stderr
+    assert env.exists() == failed
+
+
+def test_doctor_json_output_stays_valid_with_the_cluster_checks(tmp_path):
+    k8s = tmp_path / "k8s.py"
+    k8s.write_text("print('k8s doctor: ok')\n")
+    r = make("-s", "doctor", "DOCTOR_ARGS=--json", f"K8S_PY={k8s}")
+    json.loads(r.stdout)
+    assert "k8s doctor: ok" in r.stderr
 
 
 def test_up_generates_env_at_the_overridden_path_only(tmp_path):
     env = tmp_path / ".env"
     before = _root_env_state()
-    r = make("up", "PROFILES=core", f"LAKEHOUSE_ENV_FILE={env}", "COMPOSE_FILE_ABS=/nonexistent/docker-compose.yml")
+    r = make(
+        "compose-up", "PROFILES=core", f"LAKEHOUSE_ENV_FILE={env}", "COMPOSE_FILE_ABS=/nonexistent/docker-compose.yml"
+    )
     assert r.returncode != 0  # guard refuses the missing compose file; docker is never reached
     assert env.exists() and oct(env.stat().st_mode & 0o777) == "0o600"
     assert _root_env_state() == before
@@ -175,7 +209,7 @@ def test_update_pr_rejects_non_digit_pr(pr):
 def test_demo_m2_starts_etl_then_runs_the_demo():
     r = make("-n", "demo-m2", "ORDERS=1000")
     assert r.returncode == 0
-    assert "profiles=etl" in r.stdout and "tests.e2e.demo_m2" in r.stdout
+    assert "compose-up PROFILES" in r.stdout and "tests.e2e.demo_m2" in r.stdout
     assert r.stdout.index("profiles=etl") < r.stdout.index("tests.e2e.demo_m2")
     assert '--orders "$ORDERS"' in r.stdout
 
@@ -184,7 +218,7 @@ def test_demo_m2_keeps_governance_when_trino_runs_in_oauth2_mode():
     """#167: demo-m2 must not restart Trino with TRINO_AUTH=none under a running governance profile."""
     out = make("-n", "demo-m2").stdout
     assert "authentication.type=oauth2" in out and "profiles=etl,governance" in out
-    assert out.index("authentication.type=oauth2") < out.index('up PROFILES="$profiles"')
+    assert out.index("authentication.type=oauth2") < out.index('compose-up PROFILES="$profiles"')
 
 
 def test_demo_m2_is_listed_in_help():
