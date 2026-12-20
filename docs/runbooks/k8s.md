@@ -26,7 +26,7 @@ ports: `uv run python -m tests.e2e.verify_m4` (and `verify_m5`, `verify_m6`).
 ## Encryption of Secrets
 Creating the cluster writes the etcd encryption key to `~/.minikube/files/var/lib/minikube/certs/lakehouse-encryption.yaml`
 (under `MINIKUBE_HOME` if set), the only host copy. It survives `make down` and `minikube stop`; `make reset` removes it,
-`minikube delete` alone does not. minikube copies that tree into every profile on the machine. `make smoke` checks that
+`minikube delete` alone does not, and the next new cluster then reuses the key. minikube copies that tree into every profile on the machine. `make smoke` checks that
 the stored Secrets are ciphertext.
 
 ## M6 demo
