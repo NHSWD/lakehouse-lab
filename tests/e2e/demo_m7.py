@@ -1,12 +1,12 @@
-"""`make demo-m6`: the M2 to M5 checks on a new minikube cluster (issue #235, M6.md).
+"""`make demo-m7`: the M2 to M6 checks and the OpenMetadata ingestion on a new minikube cluster (issue #267, M7.md).
 
 1. `make up` with all six profiles on a new cluster, `make smoke`, port forwards, the pipeline through Dagster
 2. verify_m2 (reconciliation, dropped file, maintenance), verify_m3 (gates), verify_m4 (with the obs checks against
    `kubectl top`), verify_m5 and the live eval
 3. verify_m6 (gold, metrics, per-persona access and audit); a pod over a namespace quota must be refused; requests,
-   limits and peaks go to build/m6-demo-report.md; `make down`
+   limits and peaks go to build/m7-demo-report.md; `make down`
 
-Clean state: no minikube cluster (`make reset CONFIRM=yes`, which also deletes the Compose volumes and `.env`).
+Clean state: no minikube cluster (`make reset CONFIRM=yes`, which also removes `.env`).
 `--resume` skips the clean-state check and the pipeline and reuses the running cluster (for reruns). Needs the stack
 lock and Ollama. Exit 0 = every check passed, 1 = a check or a step failed.
 """
@@ -28,7 +28,7 @@ from tests.e2e import demo_m2, demo_m3, demo_m4, demo_m5, stack
 from tests.e2e.demo_m2 import Check, DemoError
 
 ROOT = Path(__file__).resolve().parents[2]
-REPORT = ROOT / "build" / "m6-demo-report.md"
+REPORT = ROOT / "build" / "m7-demo-report.md"
 K8S_PROFILES = "etl,governance,bi,ai,obs"
 
 
@@ -65,8 +65,8 @@ def require_clean(run=k8s.run) -> None:
     rc, out, _ = run(["minikube", "profile", "list", "-o", "json"], None, 120)
     found = json.loads(out) if out.strip().startswith("{") else {}
     if any(p.get("Name") == k8s.CONTEXT for group in found.values() for p in group or []):
-        hint = "make reset CONFIRM=yes (also deletes the Compose volumes and .env)"
-        raise DemoError(f"a minikube cluster exists; demo-m6 starts from a clean state: {hint}")
+        hint = "make reset CONFIRM=yes (also removes .env)"
+        raise DemoError(f"a minikube cluster exists; demo-m7 starts from a clean state: {hint}")
 
 
 def run_pipeline(env: dict, orders: int, days: int, events: int) -> tuple[list[Check], list]:
@@ -176,6 +176,7 @@ def k8s_side(orders: int, days: int, events: int, resume: bool, skip_eval: bool,
     checks: list[Check] = []
     if not list((ROOT / "deploy" / "k8s" / "core" / "charts").glob("*.tgz")):
         sh("make", "deps")
+    sh(sys.executable, "-I", "scripts/k8s.py", "budget")
     sh("make", "up", f"PROFILES={K8S_PROFILES}", timeout=5400)
     sh("make", "smoke", f"PROFILES={K8S_PROFILES}")
     env = gen_env.read_values(env_file.read_text())
@@ -187,6 +188,7 @@ def k8s_side(orders: int, days: int, events: int, resume: bool, skip_eval: bool,
                 checks += found
                 checks += [(f"verify_m2: {n}", ok, d) for n, ok, d in maintenance(env, ids)]
                 checks += [(f"verify_m3: {n}", ok, d) for n, ok, d in demo_m3.gate_checks(demo_m3.verify("gate"))]
+            checks += [(f"metadata: {n}", ok, d) for n, ok, d in demo_m3.metadata_checks()]
             checks += script_check("verify_m4", "tests.e2e.verify_m4")
             # its default audit window ends when it starts, before the queries it makes itself
             window = f"{int(time.time())},{int(time.time()) + 7200}"
@@ -207,7 +209,7 @@ def k8s_side(orders: int, days: int, events: int, resume: bool, skip_eval: bool,
 
 
 def render(checks: list[Check], orders: int, memory: list[str], summary: dict | None) -> str:
-    lines = [f"# M6 demo report ({orders} orders)", "", "## Checks", "", "| result | check | detail |"]
+    lines = [f"# M7 demo report ({orders} orders)", "", "## Checks", "", "| result | check | detail |"]
     lines.append("|---|---|---|")
     lines += [f"| {demo_m2.result(ok)} | {name} | {detail} |" for name, ok, detail in checks]
     if summary:
@@ -228,16 +230,16 @@ def demo(orders: int, days: int, events: int, resume: bool, skip_eval: bool, kee
     REPORT.write_text(text)
     print(text)
     if failed := demo_m2.failures(checks):
-        print(f"demo-m6 FAILED: {', '.join(failed)}", file=sys.stderr)
+        print(f"demo-m7 FAILED: {', '.join(failed)}", file=sys.stderr)
         return 1
-    print(demo_m2.passed("demo-m6", checks, REPORT))
+    print(demo_m2.passed("demo-m7", checks, REPORT))
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     os.environ.setdefault("TRINO_AUTH", "oauth2")
     os.environ.setdefault("BI_SSO", "true")
-    p = argparse.ArgumentParser(description="Run and verify the M6 demo.")
+    p = argparse.ArgumentParser(description="Run and verify the M7 demo.")
     p.add_argument("--orders", type=int, default=gen.DEFAULT_ORDERS)
     p.add_argument("--days", type=int, default=demo_m2.DEFAULT_DAYS, help="simulated days after the history")
     p.add_argument("--resume", action="store_true", help="rerun the checks on the running cluster")
@@ -252,7 +254,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return demo(a.orders, a.days, events, a.resume, a.skip_eval, a.keep)
     except (DemoError, stack.StackError, k8s.Refused, OSError, subprocess.TimeoutExpired, KeyError) as e:
-        print(f"demo-m6 FAILED: {e!r}", file=sys.stderr)
+        print(f"demo-m7 FAILED: {e!r}", file=sys.stderr)
         return 1
 
 

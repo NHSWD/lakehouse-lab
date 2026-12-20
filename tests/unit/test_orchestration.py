@@ -5,19 +5,9 @@ verifies the graph live."""
 import re
 from pathlib import Path
 
-from ingestion import landing
-from spark import bronze, clickstream
-
 ROOT = Path(__file__).resolve().parents[2]
 DAGSTER = ROOT / "deploy" / "images" / "dagster"
 DAGSTER_CONFIG = ROOT / "deploy" / "config" / "dagster"
-COMPOSE = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
-
-
-def test_the_container_gets_every_variable_the_assets_read():
-    service = COMPOSE.split("\n  dagster-daemon:\n", 1)[1].split("\n  dagster-webserver:\n", 1)[0]
-    for name in {*landing.S3_ENV, *bronze.REQUIRED_ENV, *clickstream.REQUIRED_ENV}:
-        assert f"      {name}: " in service, name
 
 
 def test_the_image_copies_every_part_of_the_code_location():
@@ -50,13 +40,6 @@ BUILD_CONTEXT_RULES = [
 def test_the_build_context_admits_only_the_expected_files():
     lines = (DAGSTER / "Dockerfile.dockerignore").read_text().splitlines()
     assert [r for r in lines if r and not r.startswith("#")] == BUILD_CONTEXT_RULES
-
-
-def test_the_daemon_waits_for_the_shop_api_and_knows_where_it_is():
-    service = COMPOSE.split("\n  dagster-daemon:\n", 1)[1].split("\n  dagster-webserver:\n", 1)[0]
-    assert "      SHOP_API_URL: ${SHOP_API_URL:?" in service
-    assert "      RUNTIME__DLTHUB_TELEMETRY: ${RUNTIME__DLTHUB_TELEMETRY:?" in service
-    assert re.search(r"      shop-api:\n        condition: service_healthy", service)
 
 
 def test_the_image_locks_dlt_and_the_dagster_integration():

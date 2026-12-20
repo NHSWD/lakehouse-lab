@@ -5,7 +5,7 @@ Every check is a pure function of injected inputs (subprocess runner, socket fac
 so unit tests need no Docker. See docs/research/0001-make-doctor.md.
 
 Ports are those of deploy/ports.toml, replaced by any `PORT_<NAME>` set in the env file or the shell
-(the shell wins, as in Docker Compose).
+(the shell wins).
 
 Exit codes: 0 no FAIL (WARN allowed unless --strict), 1 any FAIL (or WARN with --strict), 2 usage/internal error.
 """
@@ -39,7 +39,6 @@ RAM_K8S_MIN_GIB = 21
 RAM_K8S_MAX_GIB = 22.5
 HOST_RAM_MIN_GIB = 31  # a "32 GB" Mac reports slightly less
 
-COMPOSE_PROJECT = "lakehouse"  # `name:` in deploy/compose/docker-compose.yml
 DEFAULT_PROFILE = "core"
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PORTS_FILE = ROOT / "deploy" / "ports.toml"
@@ -153,36 +152,6 @@ def check_docker_daemon(info: DockerInfo) -> Result:
     d = info.data or {}
     ctx = (d.get("ClientInfo") or {}).get("Context", "?")
     return Result("docker_daemon", PASS, f"docker daemon reachable ({d.get('ServerVersion', '?')}, ctx {ctx})")
-
-
-def check_compose(runner: Runner, info: DockerInfo) -> Result:
-    if not info.ok:
-        return Result(
-            "docker_compose", FAIL, "cannot check compose: docker unavailable", "fix the docker checks above first"
-        )
-    try:
-        rc, out, err = runner(["docker", "compose", "version", "--short"], TIMEOUT)
-    except (FileNotFoundError, subprocess.TimeoutExpired) as e:
-        return Result("docker_compose", FAIL, f"docker compose not usable: {e}", "install the Docker Compose v2 plugin")
-    version = out.strip().lstrip("v")
-    if rc != 0 or not version:
-        return Result(
-            "docker_compose", FAIL, f"docker compose v2 missing: {err.strip()}", "install the Docker Compose v2 plugin"
-        )
-    try:
-        major = int(version.split(".")[0])
-    except ValueError:
-        return Result(
-            "docker_compose",
-            WARN,
-            f"unrecognised compose version {version!r}",
-            "ensure Docker Compose v2+ is installed",
-        )
-    if major < 2:
-        return Result(
-            "docker_compose", FAIL, f"docker compose {version} is too old (need v2+)", "upgrade Docker Desktop"
-        )
-    return Result("docker_compose", PASS, f"docker compose {version}")
 
 
 def check_kustomize(runner: Runner) -> Result:
@@ -347,25 +316,12 @@ def port_owner(port: int, runner: Runner) -> str:
     return f"{cols[0]} (pid {cols[1]})" if len(cols) > 1 else ""
 
 
-def stack_running(runner: Runner, info: DockerInfo) -> bool:
-    if not info.ok:
-        return False
-    try:
-        rc, out, _ = runner(
-            ["docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={COMPOSE_PROJECT}"], TIMEOUT
-        )
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        return False
-    return rc == 0 and bool(out.strip())
-
-
 def check_ports(
     ports: dict[str, int],
     profile: str,
     factory: SocketFactory,
     runner: Runner,
     has_ipv6: bool,
-    stack_up: bool = False,
 ) -> Result:
     busy: list[tuple[str, int]] = []
     unknown: list[tuple[str, int]] = []
@@ -375,8 +331,6 @@ def check_ports(
             busy.append((name, port))
         elif state == "unknown":
             unknown.append((name, port))
-    if busy and stack_up:
-        return Result("ports", PASS, f"profile {profile}: ports in use by the running {COMPOSE_PROJECT} stack")
     if busy:
         desc = ", ".join(f"{n}:{p} {port_owner(p, runner)}".strip() for n, p in busy)
         return Result(
@@ -566,11 +520,10 @@ def run_checks(
     results = [
         check_docker_cli(info),
         check_docker_daemon(info),
-        check_compose(runner, info),
         check_kustomize(runner),
         check_arch(plat, info),
         check_ram(plat, info),
-        check_ports(ports, profile, factory, runner, has_ipv6, stack_running(runner, info)),
+        check_ports(ports, profile, factory, runner, has_ipv6),
     ]
     if ollama is not None:  # only for the ai profile
         port, models, fetch = ollama

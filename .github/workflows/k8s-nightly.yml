@@ -1,5 +1,6 @@
-# Nightly: boots `core` on a real cluster and runs the K8s smoke (ADR-0010 s10). The cluster is minikube because
-# scripts/k8s.py refuses any other context; this runs the exact path of `make up`, so the job tests the tool too.
+# Nightly (ADR-0010 s10, ADR-0011 s7): boots `core` on a real cluster and smokes it, then runs demo-m2 and demo-m3 on
+# the same cluster (ORDERS=1000). The cluster is minikube because scripts/k8s.py refuses any other context; this runs
+# the exact path of `make up`, so the job tests the tool too. It replaces the Compose e2e-slice nightly (#278).
 name: k8s-nightly
 
 on:
@@ -13,7 +14,7 @@ permissions:
 jobs:
   k8s-core:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 150
     env:
       MINIKUBE_VERSION: v1.39.0
       KUBERNETES_VERSION: v1.37.0
@@ -35,13 +36,28 @@ jobs:
           echo "$(cat "$d/kubectl.sha256")  $d/kubectl" | sha256sum -c -
           sudo install "$d/kubectl" /usr/local/bin/kubectl
           kubectl version --client
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
       - run: make deps
       - name: Boot core (budget guard, images built and loaded)
         run: make up PROFILES=core
       - name: Smoke
         run: make smoke PROFILES=core
+      - name: demo-m2 (etl, two simulated days through Dagster)
+        run: make demo-m2 ORDERS=1000
+      - name: demo-m3 (etl and governance: personas, masks, audit, gates, lineage)
+        run: make demo-m3 ORDERS=1000
       - name: Cluster state on failure
         if: failure()
         run: |
           kubectl --context minikube get pods -A || true
           kubectl --context minikube -n lakehouse-core describe pods | tail -80 || true
+      - name: Demo reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-reports
+          path: build/*.md
+          if-no-files-found: ignore

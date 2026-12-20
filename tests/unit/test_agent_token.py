@@ -14,20 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CUBE = ROOT / "deploy" / "config" / "cube"
 REALM = json.loads((ROOT / "deploy" / "config" / "keycloak" / "realm.json").read_text())
 RULES = json.loads(rules.RULES_PATH.read_text())
-COMPOSE = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
 AGENT_PERSONAS = ("analyst", "regional_analyst", "data_scientist", "business_user")
 EXAMPLE = (ROOT / ".env.example").read_text()
-
-
-def test_cube_wires_the_check_and_the_tag_only_from_the_validated_claim():
-    cube = (CUBE / "cube.js").read_text()
-    assert "  checkAuth,\n" in cube and 'require("jsonwebtoken")' in cube and "agent_token" not in cube
-    tag = 'securityContext?.agent === AGENT ? { source: "cube-rest", headers: { "X-Trino-Client-Tags": AGENT } }'
-    assert tag in cube
-    assert cube.count("securityContext?.agent") >= 3  # both ids carry the agent, and the driver tag reads it
-    service = COMPOSE.split("\n  cube:\n", 1)[1].split("\n  superset", 1)[0]
-    assert "AI_AGENT_JWT_SECRET: ${AI_AGENT_JWT_SECRET:?run make env}" in service
-    assert "agent_token" not in service
 
 
 def test_python_agent_personas_match_cube_js():
@@ -47,23 +35,6 @@ def test_the_agent_allow_list_matches_the_bi_personas_without_the_engineer_and_t
     assert set(sql_personas) - {"data_engineer"} == set(AGENT_PERSONAS)
     assert set(AGENT_PERSONAS) == set(rules.BI_PERSONAS) - {rules.ENGINEER}
     assert rules.AUDITOR not in AGENT_PERSONAS
-
-
-def test_chat_client_maps_realm_roles_to_the_agent_personas():
-    clients = {c["clientId"]: c for c in REALM["clients"]}
-    chat = clients["chat"]
-    assert chat["secret"] == "${KEYCLOAK_CLIENT_CHAT_SECRET}" and chat["standardFlowEnabled"]
-    assert not chat.get("directAccessGrantsEnabled") and not chat.get("serviceAccountsEnabled")
-    assert chat["redirectUris"] == ["http://localhost:${PORT_CHAT}/oauth2callback"]  # Streamlit OIDC, loopback
-    (m,) = chat["protocolMappers"]
-    assert m["protocolMapper"] == "oidc-usermodel-realm-role-mapper" and m["config"]["claim.name"] == "roles"
-    assert all("audience" not in x["protocolMapper"] for x in chat["protocolMappers"])  # never a Trino login
-    persona_roles = {r["name"] for r in REALM["roles"]["realm"] if r["name"].startswith("chat-")}
-    assert persona_roles == {f"chat-{p}" for p in AGENT_PERSONAS}
-    users = {u["username"]: set(u.get("realmRoles", [])) for u in REALM["users"]}
-    for p in rules.PERSONAS:  # each persona has its own chat role, and `auditor` and `data_engineer` have none
-        assert {r for r in users[p] if r.startswith("chat-")} == ({f"chat-{p}"} if p in AGENT_PERSONAS else set()), p
-    assert "KEYCLOAK_CLIENT_CHAT_SECRET: ${KEYCLOAK_CLIENT_CHAT_SECRET:?run make env}" in COMPOSE
 
 
 def first_match(user: str, schema: str, table: str):

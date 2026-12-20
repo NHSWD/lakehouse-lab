@@ -124,7 +124,9 @@ def cluster_budget(profiles: list[str]) -> budget.Report:
         for service, limit in on_stack("limits").items()
         if stack.SERVICES.get(service) in profiles
     }
-    return budget.Report(list(profiles), per_service, [], int(table.limit_gib * budget.GIB), table)
+    return budget.Report(
+        list(profiles), per_service, [], int(sum(table.profiles[p] for p in profiles) * budget.GIB), table
+    )
 
 
 class DemoError(Exception):
@@ -406,8 +408,8 @@ def memory_report(peak: dict[str, int], after: dict[str, int], rendered: budget.
     budgets = sum(table.profiles[p] for p in rendered.profiles)
     lines += [
         "",
-        f"M3 headroom: `core+etl+governance` budgets add up to {budgets + governance:g} of the {table.limit_gib:g} GiB "
-        "cap "
+        f"M3 headroom: `core+etl+governance` budgets add up to {budgets + governance:g} GiB of quota "
+        "(sum of the namespace quotas) "
         f"(core+etl {budgets:g} + governance {governance:g}). Observed core+etl peak is {used_total:.2f} GiB, "
         f"so shrinking limits to the measurements would free {budgets - used_total:.2f} GiB for governance.",
     ]

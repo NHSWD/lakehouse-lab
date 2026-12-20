@@ -120,7 +120,7 @@ def rest_values(env: dict, persona: str, cube: str) -> list:
     return [body["data"][0][f"{cube}.{m}"] for m in measures]
 
 
-def backend() -> stack.Compose | stack.K8s:
+def backend() -> stack.K8s:
     return stack.backend(("core", "etl", "governance", "bi", "obs"), {"TRINO_AUTH": "oauth2"})
 
 
@@ -271,13 +271,11 @@ def ram(env: dict) -> None:
     names = {c["Name"].split("/")[-1]: c["Service"] for c in backend().ps()}
     shown = {}
     for r in prom(env, per_service):
-        # cAdvisor's Compose label; the Kubernetes dashboard groups by pod
-        labels = r["metric"]
-        service = labels.get("container_label_com_docker_compose_service") or names.get(labels.get("pod"))
+        service = names.get(r["metric"].get("pod"))  # the dashboard groups by pod
         if service:
             shown[service] = float(r["value"][1])
     shown_total = float(prom(env, total)[0]["value"][1])
-    deadline = time.monotonic() + (K8S_TOP_LAG if os.environ.get("STACK") == "k8s" else 0)
+    deadline = time.monotonic() + K8S_TOP_LAG
     samples.append(docker_stats())
     while time.monotonic() < deadline:
         time.sleep(5)

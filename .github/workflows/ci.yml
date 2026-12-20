@@ -23,22 +23,12 @@ jobs:
       - run: uv sync --frozen
       - run: make check  # same entry point as a fresh local checkout (no .env present)
 
-  budget-smoke:
+  budget-smoke: # the name is a required check of `make pr-ready`
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: RAM budget of every documented profile combination (ADR-0002)
-        env:
-          COMPOSE_ENV_FILES: ${{ github.workspace }}/.env
-          TRINO_AUTH: none # compose has no default; the budget is the same in both modes
-        run: |
-          f=deploy/compose/docker-compose.yml
-          python3 -I scripts/gen_env.py  # compose requires the secret variables to render
-          if [ ! -f "$f" ]; then
-            echo "no real compose file yet (services land in M1): using the test fixture"
-            f=tests/fixtures/compose/docker-compose.yml
-          fi
-          python3 -I scripts/budget.py --compose-file "$f" smoke
+      - name: memory budget of every documented profile combination (ADR-0002, ADR-0010 s7)
+        run: python3 -I scripts/k8s.py budget
 
   k8s-charts: # ADR-0010 s10: lint, template, kubeconform and the drift test; the nightly kind job is separate
     runs-on: ubuntu-latest
@@ -82,5 +72,5 @@ jobs:
               | kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.37.0 -
           done
           for k in deploy/k8s/*/kustomize; do [ -d "$k" ] && kustomize build "$k" >/dev/null; done; true
-      - name: drift test (images, memory limits and ports against docker-compose.yml)
+      - name: drift test (images, memory limits and ports of the charts)
         run: uv run pytest tests/unit/test_k8s_drift.py -q

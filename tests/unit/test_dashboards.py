@@ -1,9 +1,7 @@
 """Dashboards as code and the pipeline exporter (issue #182, ADR-0007 s6). No Docker needed."""
 
-import importlib.util
 import json
 import re
-import tomllib
 from pathlib import Path
 
 import trino
@@ -13,9 +11,7 @@ from prometheus_client import CollectorRegistry, generate_latest
 from orchestration import exporter
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPOSE_DIR = ROOT / "deploy" / "compose"
 CONFIG_DIR = ROOT / "deploy" / "config"
-SERVICES = yaml.safe_load((COMPOSE_DIR / "docker-compose.yml").read_text())["services"]
 ASSETS = CONFIG_DIR / "superset" / "assets"
 GRAFANA = CONFIG_DIR / "grafana"
 CUBES = {
@@ -50,18 +46,6 @@ def test_superset_assets_refer_to_each_other_and_to_the_cube_models():
     nodes = [n for b in boards for n in b["position"].values() if isinstance(n, dict)]
     placed = [n["meta"]["uuid"] for n in nodes if n.get("type") == "CHART"]
     assert sorted(placed) == sorted(charts)
-
-
-def test_superset_import_fills_the_port_and_superset_init_runs_it():
-    spec = importlib.util.spec_from_file_location("import_assets", CONFIG_DIR / "superset" / "import_assets.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    files = module.contents(ASSETS, {"CPORT_CUBE_SQL": "1234"})
-    assert "@cube:1234/cube" in files[module.DATABASE_FILE] and "metadata.yaml" in files
-    assert not any("${" in text for text in files.values())
-    init = SERVICES["superset-init"]
-    assert "python /app/import_assets.py" in str(init["command"])
-    assert "../config/superset/assets:/app/assets:ro" in init["volumes"]
 
 
 def render(*sources) -> str:
@@ -160,17 +144,6 @@ def dashboards() -> dict[str, dict]:
     return {p.stem: json.loads(p.read_text()) for p in (GRAFANA / "dashboards").glob("*.json")}
 
 
-def test_four_grafana_dashboards_are_provisioned_and_use_the_datasource():
-    boards = dashboards()
-    assert sorted(boards) == ["containers", "dagster-health", "query-engines", "storage-catalog"]
-    for uid, board in boards.items():
-        assert board["uid"] == uid and board["panels"]
-        for p in board["panels"]:
-            assert {p["datasource"]["uid"], *(t["datasource"]["uid"] for t in p["targets"])} == {"prometheus"}
-    provider = yaml.safe_load((GRAFANA / "provisioning" / "dashboards" / "repository.yml").read_text())["providers"][0]
-    assert f"../config/grafana/dashboards:{provider['options']['path']}:ro" in SERVICES["grafana"]["volumes"]
-
-
 def test_dashboards_query_only_metrics_the_exporter_and_the_trino_job_provide():
     exprs = [t["expr"] for b in dashboards().values() for p in b["panels"] for t in p["targets"]]
     assert {m for e in exprs for m in re.findall(r"lakehouse_\w+", e)} <= set(exporter.HELP)
@@ -178,24 +151,3 @@ def test_dashboards_query_only_metrics_the_exporter_and_the_trino_job_provide():
     keep = re.compile(fragment[0]["metric_relabel_configs"][0]["regex"])
     used = {m for e in exprs for m in re.findall(r"trino_\w+", e)}
     assert used and all(keep.fullmatch(m) for m in used), used
-
-
-def test_container_dashboard_matches_the_budgets_and_the_profiles():
-    budgets = tomllib.loads((ROOT / "deploy" / "budgets.toml").read_text())["profiles"]
-    panel = next(p for p in dashboards()["containers"]["panels"] if "profile budget" in p["title"])
-    assert {t["legendFormat"] for t in panel["targets"]} <= set(budgets)
-    for t in panel["targets"]:
-        profile = t["legendFormat"]
-        members = {n for n, s in SERVICES.items() if s["profiles"] == [profile] and s.get("restart") != "no"}
-        assert set(re.search(r'compose_service=~"([^"]+)"', t["expr"]).group(1).split("|")) == members, profile
-        assert f"({budgets[profile]} * 1073741824)" in t["expr"]
-    with_services = {s["profiles"][0] for s in SERVICES.values() if s.get("restart") != "no"}
-    assert {t["legendFormat"] for t in panel["targets"]} == with_services
-
-
-def test_trino_scrape_job_logs_in_as_svc_prom_over_https():
-    prom = SERVICES["prometheus"]
-    assert "../config/prometheus/trino.yml.tmpl" in str(prom["volumes"]) and "BI_SSO" in prom["environment"]
-    fragment = (CONFIG_DIR / "prometheus" / "trino.yml.tmpl").read_text()
-    assert "scheme: https" in fragment and "client_id: svc-prom" in fragment and "insecure_skip_verify" not in fragment
-    assert "client_secret:" not in fragment  # the secret comes from a file written at start

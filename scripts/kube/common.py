@@ -9,7 +9,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 CONTEXT = "minikube"
-COMPOSE_PREFIX = "lakehouse-"  # Compose project name; the minikube node container is not matched
 NODE = "minikube"
 KUBERNETES_VERSION = "v1.37.0"  # also pinned in ci.yml and k8s-nightly.yml (tests/unit/test_k8s.py)
 RENAMED = {

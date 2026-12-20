@@ -9,7 +9,7 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
-from .common import GIB, JOBS, RENAMED, SERVICES, Refused, ns
+from .common import GIB, JOBS, RENAMED, SERVICES, Refused, normalize_profiles, ns
 
 SECRET_KEY_RE = re.compile(r"(SECRET|PASSWORD|TOKEN|_KEY)(_|$)")
 DB_SCRIPTS = {  # profile -> script whose heredoc SQL bootstraps the roles and databases (single source)
@@ -63,16 +63,35 @@ def render_limitrange(profile: str, budgets: dict) -> dict:
     }
 
 
+def budget_need(profiles: Sequence[str], budgets: dict) -> float:
+    k = budgets["k8s"]
+    return sum(k["requests"][p] for p in profiles) + k["control_plane_gib"]
+
+
 def budget_guard(profiles: Sequence[str], budgets: dict, mem_total_bytes: int) -> None:
     """sum(requests) + control plane <= MemTotal - margin (ADR-0010 s7); minikube reports the VM as allocatable."""
     k = budgets["k8s"]
-    need = sum(k["requests"][p] for p in profiles) + k["control_plane_gib"]
+    need = budget_need(profiles, budgets)
     have = mem_total_bytes / GIB - k["margin_gib"]
     if need > have:
         raise Refused(
             f"memory requests {need:.2f} GiB (incl. control plane) exceed {have:.2f} GiB "
             f"(MemTotal {mem_total_bytes / GIB:.2f} GiB - margin {k['margin_gib']} GiB); start fewer profiles"
         )
+
+
+def budget_static(budgets: dict) -> list[tuple[str, bool, str]]:
+    """The guard of `make up` on every `[[combination]]`, with the Docker VM's MemTotal from `[k8s] mem_total_gib`."""
+    k = budgets["k8s"]
+    have = k["mem_total_gib"] - k["margin_gib"]
+    rows = []
+    for combo in budgets.get("combination", []):
+        profiles = normalize_profiles(",".join(combo["profiles"]))
+        need = budget_need(profiles, budgets)
+        quota = sum(budgets["profiles"][p] for p in profiles)
+        detail = f"{'+'.join(profiles)}: requests {need:.2f} of {have:.2f} GiB, quota {quota:g} GiB"
+        rows.append((combo["name"], need <= have, detail))
+    return rows
 
 
 def is_secret_key(name: str) -> bool:

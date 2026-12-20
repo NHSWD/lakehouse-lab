@@ -190,7 +190,8 @@ def memory_report(peak: dict[str, int], after: dict[str, int], rendered: budget.
         lines.append(f"| {profile} | {used / budget.GIB:.2f} | {limits / budget.GIB:.2f} | {cap:g} | {verdict} |")
     lines += [
         "",
-        f"Sum of memory limits {rendered.total / budget.GIB:.2f} GiB of the {rendered.table.limit_gib:g} GiB cap; "
+        f"Sum of memory limits {rendered.total / budget.GIB:.2f} GiB of {rendered.limit_bytes / budget.GIB:g} GiB "
+        "of quota; "
         f"sum of the profile peaks {peaks:.2f} GiB (peaks of different services need not coincide).",
     ]
     return lines
