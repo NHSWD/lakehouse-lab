@@ -48,7 +48,7 @@ make demo-m1
 ## Look around
 Dagster http://127.0.0.1:3010, Spark UI http://127.0.0.1:4040, Trino on 127.0.0.1:8090:
 ```sh
-kubectl --context minikube -n lakehouse-core exec -it deploy/trino -- trino
+kubectl --context minikube -n lakehouse-core exec -it deploy/trino-coordinator -- trino
 ```
 
 ## When it fails
