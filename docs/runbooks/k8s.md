@@ -23,6 +23,11 @@ make stack-unlock
 The verify scripts take `STACK=k8s` and, with `governance` and `bi`, `TRINO_AUTH=oauth2 BI_SSO=true`, against the forwarded
 ports: `uv run python -m tests.e2e.verify_m4` (and `verify_m5`, `verify_m6`).
 
+## Image pulls and step times
+`make up` prints `step <name>: <seconds>s` for the start, the image builds and loads, each release, the final wait and the
+total. A new cluster pulls up to 4 images at a time (a kubelet drop-in that `minikube start` reads, see
+`scripts/kube/kubelet.py`). A cluster created before that keeps pulling one at a time until it is recreated.
+
 ## Encryption of Secrets
 Creating the cluster writes the etcd encryption key to `~/.minikube/files/var/lib/minikube/certs/lakehouse-encryption.yaml`
 (under `MINIKUBE_HOME` if set), the only host copy. It survives `make down` and `minikube stop`; `make reset` removes it,

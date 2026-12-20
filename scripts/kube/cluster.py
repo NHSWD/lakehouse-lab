@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
-from . import encryption
+from . import encryption, kubelet
 from .common import COMPOSE_PREFIX, CONTEXT, NODE, ROOT, SUPPORTED, Refused, Runner, ns, require_minikube, run
 from .images import Images
 from .objects import Objects
@@ -23,6 +25,16 @@ from .render import (
     render_quota,
     repo_config,
 )
+
+
+@contextmanager
+def step(name: str) -> Iterator[None]:
+    """Print how long a step of `up` took, also when it fails."""
+    began = time.monotonic()
+    try:
+        yield
+    finally:
+        print(f"step {name}: {time.monotonic() - began:.0f}s", flush=True)
 
 
 class Cluster(Images, Objects):
@@ -126,8 +138,9 @@ class Cluster(Images, Objects):
         if rc == 0 and out.strip() == "Running":
             return
         create = not (encryption.minikube_home() / "profiles" / CONTEXT / "config.json").exists()
-        if create:  # an existing cluster keeps the flag it was created with, and its key
+        if create:  # an existing cluster keeps the flags it was created with: passing any here would drop the others
             encryption.write_key()
+            kubelet.write_config()
         cpus = self.node_cpus()
         print(f"starting minikube (docker driver, {cpus} cpus)")
         self.minikube(
@@ -137,7 +150,7 @@ class Cluster(Images, Objects):
             "--memory=no-limit",
             "--kubernetes-version=v1.35.1",
             "--wait=all",
-            *([encryption.EXTRA_CONFIG] if create else []),
+            *([encryption.EXTRA_CONFIG, kubelet.EXTRA_CONFIG] if create else []),
             timeout=1200,
         )
 
@@ -153,8 +166,14 @@ class Cluster(Images, Objects):
         self.minikube("addons", "enable", "metrics-server", timeout=300)
 
     def up(self, profiles: Sequence[str]) -> None:
-        self.start_minikube()
-        self.enable_metrics()
+        with step("total"):
+            self._up(profiles)
+        print("up: " + ", ".join(profiles))
+
+    def _up(self, profiles: Sequence[str]) -> None:
+        with step("start"):
+            self.start_minikube()
+            self.enable_metrics()
         self.guard()
         if not self.secrets_encrypted():
             print(
@@ -170,7 +189,8 @@ class Cluster(Images, Objects):
                 for o in (render_namespace(p), render_quota(p, self.budgets), render_limitrange(p, self.budgets))
             ]
         )
-        changed = self.sync_images(profiles)
+        with step("images"):
+            changed = self.sync_images(profiles)
         self.apply(*self.config_objects(profiles))
         self.apply(*[render_alias(n, o, p) for p, names in alias_map(profiles).items() for n, o in names.items()])
         catalog = self.root / "deploy/config/trino/catalog/catalog.properties.tmpl"
@@ -195,24 +215,25 @@ class Cluster(Images, Objects):
                     ("http-event-listener\\.properties", t / "http-event-listener.properties"),
                 ):
                     args += ["--set-file", f"trino.coordinator.additionalConfigFiles.{key}={src}"]
-            if p == "core":
-                self.pin_recreate()  # before: an upgrade would otherwise surge a second pod past the namespace quota
-            existed = bool(changed) and bool(self.helm("list", "-n", ns(p), "-q").strip())
-            self.helm(*args)
-            if p == "core":
-                self.pin_recreate()
-            if changed and existed:  # a new release starts its pods on the images loaded above
-                self.restart_pods(ns(p), changed)
-        self.kubectl(
-            "-n",
-            ns("core"),
-            "wait",
-            "--for=condition=complete",
-            "job/polaris-bootstrap",
-            "job/polaris-catalog-init",
-            "--timeout=10m",
-        )
-        print("up: " + ", ".join(profiles))
+            with step(f"release lh-{p}"):
+                if p == "core":
+                    self.pin_recreate()  # before: an upgrade would otherwise surge a pod past the namespace quota
+                existed = bool(changed) and bool(self.helm("list", "-n", ns(p), "-q").strip())
+                self.helm(*args)
+                if p == "core":
+                    self.pin_recreate()
+                if changed and existed:  # a new release starts its pods on the images loaded above
+                    self.restart_pods(ns(p), changed)
+        with step("final wait"):
+            self.kubectl(
+                "-n",
+                ns("core"),
+                "wait",
+                "--for=condition=complete",
+                "job/polaris-bootstrap",
+                "job/polaris-catalog-init",
+                "--timeout=10m",
+            )
 
     def deps(self) -> None:
         charts = [self.root / "deploy/k8s" / p / "Chart.yaml" for p in SUPPORTED]
@@ -267,6 +288,7 @@ class Cluster(Images, Objects):
             raise Refused("refusing: this deletes the minikube cluster and all its data; rerun with CONFIRM=yes")
         self.minikube("delete")
         encryption.key_path().unlink(missing_ok=True)  # `minikube delete` leaves ~/.minikube/files alone
+        kubelet.config_path().unlink(missing_ok=True)
         if self.state.exists():
             self.state.unlink()
         print("reset: minikube cluster and its etcd encryption key deleted")
