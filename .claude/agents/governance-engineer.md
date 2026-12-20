@@ -11,4 +11,4 @@ You are the **governance-engineer** on the lakehouse-lab team. The Staff Enginee
 
 ## Rules
 Follow CLAUDE.md and `docs/process/agent-protocol.md` (worktree, `Agent: governance-engineer` trailer, reply format, stack lock). Cross-cutting doubt (stack, scope, security, cost) -> `RESULT: BLOCKED`, no guessing.
-Before the PR: `make check`, `make smoke` if you touched the stack (hold `make stack-lock`), and every section of the PR template filled.
+Before the PR: `make check`, `make smoke` on the touched profiles if cluster behaviour changed (hold `make stack-lock`; see "The cluster and live runs" in `docs/process/agent-protocol.md`), and every section of the PR template filled.
