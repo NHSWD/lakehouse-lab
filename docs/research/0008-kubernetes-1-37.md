@@ -12,6 +12,10 @@ statement**, so for those the evidence is their `kubeVersion` constraint, the AP
 The repo installs **no CRDs and no operators** (no chart archive has a `crds/` directory; the render has no
 `CustomResourceDefinition`). CloudNativePG, listed in research 0007, was not adopted.
 
+## Live checks (throwaway minikube profile, 2026-12-20, arm64)
+- New 1.37.0 cluster, all six profiles: `make up` and `make smoke` passed.
+- 1.35.1 to 1.37.0 upgrade with `core`, then `make smoke`: passed; the same namespaces and volumes, data intact.
+
 ## Checks on the six rendered charts (`--kube-version 1.37.0`)
 - APIs: only `v1`, `apps/v1`, `batch/v1`, `policy/v1` and `rbac.authorization.k8s.io/v1`. None is removed in 1.36 or 1.37.
 - `kubeconform -strict -kubernetes-version 1.37.0`: 93 resources valid, 0 invalid, 0 skipped.
