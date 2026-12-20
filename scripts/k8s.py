@@ -24,6 +24,7 @@ from kube.common import (  # noqa: E402, F401
     CONTEXT,
     GIB,
     JOBS,
+    KUBERNETES_VERSION,
     MIB,
     NODE,
     NS_PREFIX,

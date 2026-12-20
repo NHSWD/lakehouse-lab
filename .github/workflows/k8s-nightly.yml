@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 45
     env:
       MINIKUBE_VERSION: v1.39.0
-      KUBERNETES_VERSION: v1.35.1
+      KUBERNETES_VERSION: v1.37.0
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4

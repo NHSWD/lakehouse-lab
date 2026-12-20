@@ -23,6 +23,33 @@ make stack-unlock
 The verify scripts take `STACK=k8s` and, with `governance` and `bi`, `TRINO_AUTH=oauth2 BI_SSO=true`, against the forwarded
 ports: `uv run python -m tests.e2e.verify_m4` (and `verify_m5`, `verify_m6`).
 
+## Kubernetes version
+`KUBERNETES_VERSION` in `scripts/kube/common.py` (v1.37.0, ADR-0012). A new cluster gets it. An existing cluster is upgraded
+in place, keeping its data, encryption key and kubelet settings, when `make up` starts it. Do not run `minikube start` with
+a newer version by hand: minikube then resets the cluster and all Kubernetes objects are lost (ADR-0012). A running cluster
+is not touched, so stop it first:
+```sh
+minikube stop                                # also ends make forward
+make up PROFILES=etl,governance,bi,ai,obs    # the profiles you had installed
+minikube profile list                        # VERSION shows the new one
+```
+Before the new version starts, `make up` copies the etcd data inside the node to `/var/lib/minikube/etcd.pre-<new>-<time>`
+and, afterwards, checks that the namespaces are the same. If it refuses with `lost these namespaces`, minikube reset the
+cluster: do not run `make reset` (the volumes are still there). Restore the copy it names:
+```sh
+minikube ssh                                   # the rest runs inside the node
+sudo mkdir /root/manifests
+sudo mv /etc/kubernetes/manifests/*.yaml /root/manifests/
+while pgrep -x etcd; do sleep 1; done
+sudo mv /var/lib/minikube/etcd /var/lib/minikube/etcd.lost
+sudo cp -a /var/lib/minikube/etcd.pre-<new>-<time> /var/lib/minikube/etcd
+sudo sh -c 'mv /root/manifests/*.yaml /etc/kubernetes/manifests/'
+exit
+make up PROFILES=etl,governance,bi,ai,obs      # checks the namespaces again
+```
+The copies stay until you delete them.
+minikube cannot downgrade: going back means `make reset CONFIRM=yes` (destroys all data).
+
 ## Image pulls and step times
 `make up` prints `step <name>: <seconds>s` for the start, the image builds and loads, each release, the final wait and the
 total. A new cluster pulls up to 4 images at a time (a kubelet drop-in that `minikube start` reads, see
