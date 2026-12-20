@@ -164,6 +164,9 @@ class Cluster(Images, Objects):
                 self.pin_recreate()
             if changed:
                 self.kubectl("-n", ns(p), "rollout", "restart", "deployment,statefulset")
+                # `up` must not return while the old pods are being replaced: a port forward would find none running
+                for name in self.kubectl("-n", ns(p), "get", "deployment,statefulset", "-o", "name").split():
+                    self.kubectl("-n", ns(p), "rollout", "status", name, "--timeout=10m")
         self.kubectl(
             "-n",
             ns("core"),

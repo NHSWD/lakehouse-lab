@@ -315,6 +315,8 @@ def test_up_restarts_deployments_and_statefulsets_when_an_image_changed(tmp_path
 
     def fake(argv, stdin, timeout):
         calls.append(list(argv))
+        if "get" in argv and "deployment,statefulset" in argv:
+            return 0, "deployment.apps/trino-coordinator\nstatefulset.apps/postgres\n", ""
         return 0, "Running" if "status" in argv else "", ""
 
     env = tmp_path / ".env"
@@ -330,7 +332,11 @@ def test_up_restarts_deployments_and_statefulsets_when_an_image_changed(tmp_path
     monkeypatch.setattr(Path, "is_dir", lambda self: True)
     c.up(["core"])
     restarts = [a[a.index("rollout") :] for a in calls if "rollout" in a]
-    assert restarts == [["rollout", "restart", "deployment,statefulset"]]
+    assert restarts == [
+        ["rollout", "restart", "deployment,statefulset"],
+        ["rollout", "status", "deployment.apps/trino-coordinator", "--timeout=10m"],
+        ["rollout", "status", "statefulset.apps/postgres", "--timeout=10m"],
+    ]
 
 
 @pytest.mark.parametrize(
