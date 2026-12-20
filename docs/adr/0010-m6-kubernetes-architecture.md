@@ -212,5 +212,7 @@ the guard is within 10% of the VM.
 
 ## M7 amendment (2026-12-20, #262)
 
-- **Etcd encryption at rest (section 5) is not implemented.** `scripts/k8s.py` configures no encryption provider, so Secrets are
-  stored unencrypted in etcd. The fix is decided in #263 and planned for M7 PR2.
+- **Etcd encryption at rest (section 5)** was missing at M6 close-out. Implemented in #281 (decision #263): `scripts/k8s.py`
+  writes an `aescbc` key when it creates the cluster and starts the apiserver with it. The only host copy is
+  `~/.minikube/files/var/lib/minikube/certs/lakehouse-encryption.yaml` (mode 0600), which minikube copies into the nodes of
+  every profile on the machine. No key rotation. A cluster created earlier stays unencrypted: `up` warns, `smoke` fails.
