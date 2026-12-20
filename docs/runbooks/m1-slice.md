@@ -41,7 +41,7 @@ reported, not a failure: more than 15% over budget calls for an ADR-0002 amendme
 ## Clean state
 This **deletes all lakehouse data** (volumes `lakehouse_*`) and keeps `.env`:
 ```sh
-make reset CONFIRM=yes   # deletes the minikube cluster, the Compose volumes and .env
+make reset CONFIRM=yes   # deletes the minikube cluster, the data volumes and .env
 make demo-m1
 ```
 

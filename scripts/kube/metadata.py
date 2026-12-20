@@ -15,7 +15,7 @@ MANIFEST = "/opt/dagster/code/transform/target/manifest.json"  # written by `dbt
 
 class Metadata:
     def ingest_job(self) -> str:
-        """The Job as YAML. The chart holds it disabled, so `make up` never starts it (scale 0 under Compose)."""
+        """The Job as YAML. The chart holds it disabled, so `make up` never starts it."""
         chart = self.root / "deploy" / "k8s" / "governance"
         if not (chart / "charts").is_dir():
             raise Refused("chart dependencies are missing: run make deps")

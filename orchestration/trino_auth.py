@@ -1,7 +1,8 @@
 """Trino access for the code-location container (ADR-0006 s3, issue #148).
 
 Without the `governance` profile Trino has no authentication (TRINO_AUTH=none) and clients use plain HTTP as before.
-With it (TRINO_AUTH=oauth2, set by `make compose-up`) every client logs in to Keycloak with its own service account
+With it (TRINO_AUTH=oauth2, set when `governance` is installed) every client logs in to Keycloak with its own
+service account
 (client credentials, secret from `.env`) and talks HTTPS with the generated certificate, verified. Stdlib plus
 `trino`.
 """

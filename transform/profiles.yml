@@ -1,6 +1,6 @@
 # No secrets here. Trino holds the Polaris and S3 credentials itself. Without governance it has no authentication
 # (method none); with it (TRINO_AUTH=oauth2) orchestration/trino_auth.py sets the JWT of the svc-dbt service account.
-# Everything that differs between environments comes from the environment (.env through Compose).
+# Everything that differs between environments comes from the environment (.env through the chart).
 lakehouse:
   target: trino
   outputs:

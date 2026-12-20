@@ -1,5 +1,5 @@
 # Mounted as /etc/trino/catalog/${POLARIS_CATALOG}.properties (the file name is Trino's catalog name).
-# Values are read from the container environment (${ENV:...}), which Compose fills from .env. No vended credentials (ADR-0003 s4).
+# Values are read from the container environment (${ENV:...}), which the chart fills from .env. No vended credentials (ADR-0003 s4).
 connector.name=iceberg
 iceberg.catalog.type=rest
 iceberg.rest-catalog.uri=${ENV:POLARIS_URL}/api/catalog

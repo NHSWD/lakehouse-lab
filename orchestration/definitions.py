@@ -3,7 +3,7 @@ assets -> bronze_customers/products, bronze_clickstream (ADR-0005). Schedules: `
 (both start stopped); a freshness policy on the streaming asset.
 
 Runs in the Dagster code-location container. Everything environment-specific comes from the environment (.env through
-Compose). The dbt manifest must exist before this module is imported (entrypoint-code.sh runs `dbt parse`).
+the chart). The dbt manifest must exist before this module is imported (entrypoint-code.sh runs `dbt parse`).
 """
 
 import os

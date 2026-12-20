@@ -1,13 +1,12 @@
 # Runbook: the stack on Kubernetes (M6)
 
-The six Compose profiles as Helm releases on a one-node minikube cluster, and the check that both answer the same.
+The six profiles as Helm releases on a one-node minikube cluster.
 Design: `docs/adr/0010-m6-kubernetes-architecture.md`; plan: `docs/milestones/M6.md`.
 
 ## Prerequisites
 - Docker Desktop VM of 22 GiB (ADR-0010 s7; `[k8s] vm_gib` in `deploy/budgets.toml`), 20 GB free on its disk, 8 CPUs.
 - `minikube`, `kubectl`, `helm`, `kustomize`, `uv`; free host ports of `deploy/ports.toml`.
 - Ollama on the host with the two models of `.env` (profile `ai`).
-- No running Compose stack: Compose and minikube share the Docker VM. `make doctor` fails otherwise.
 
 ## Run
 ```sh
@@ -63,7 +62,7 @@ the stored Secrets are ciphertext.
 
 ## M6 demo
 ```sh
-make reset CONFIRM=yes    # clean state: deletes the cluster, the Compose volumes and .env
+make reset CONFIRM=yes    # clean state: deletes the cluster, the data volumes and .env
 make demo-m6             # ORDERS=1000 changes the scale (default 10000)
 ```
 In order:
@@ -138,7 +137,7 @@ Node `minikube`: 21.48 GiB memory, `kubectl top node` at the end: 13032Mi used (
 | total | 13.00 | | 19.81 | | 11.86 |
 
 ### Parity output
-Historical: taken while the Compose side of demo-m6 still existed (removed in #278).
+Historical (M6): taken while the Compose side of demo-m6 still existed; Compose was removed in M7.
 
 `build/m6-parity.md` of that run. Checksums leave out `_ingested_at` and `_source_file` (the file name holds the dlt load id, a
 timestamp).
@@ -245,7 +244,7 @@ timestamp).
 | Symptom | Cause and fix |
 |---|---|
 | `up` warns `created without encryption at rest`, or `smoke` fails on it | the cluster predates the encryption: `make reset CONFIRM=yes` (destroys data and `.env`) |
-| `a minikube cluster exists` | `make reset CONFIRM=yes` (deletes the cluster, the Compose volumes and `.env`) |
+| `a minikube cluster exists` | `make reset CONFIRM=yes` (deletes the cluster, the data volumes and `.env`) |
 | `error: Metrics API not available` | metrics-server is off: `make up` enables it |
 | `bronze = landing` or `every delivery` fails | the volumes hold an earlier run; start from a clean state |
 | `password authentication failed` in a bootstrap Job | the Postgres volume keeps an earlier `.env`: `make reset CONFIRM=yes` |

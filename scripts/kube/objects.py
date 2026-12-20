@@ -181,7 +181,7 @@ class Objects:
                     "/tmp/svc-prom.secret", "/etc/prom-secrets/svc-prom.secret"
                 )
             dash = {f.name: f.read_text() for f in sorted((conf / "grafana/dashboards").glob("*.json"))}
-            dash.pop("containers.json")  # the cAdvisor docker-label series do not exist here: the Kubernetes variant
+            # the containers dashboard is the Kubernetes one: kubelet cAdvisor series per pod
             dash["containers.json"] = txt(root / "deploy/k8s/obs/dashboards/containers-k8s.json")
             realm = values["KEYCLOAK_REALM"]
             objs += [

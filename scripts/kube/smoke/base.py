@@ -71,7 +71,7 @@ class SmokeBase:
         return json.loads(self.get(url, data=data, headers={"Content-Type": "application/json", **(headers or {})}))
 
     def check_script(self, name: str) -> None:
-        """One of governance/check_*.py, run on the host against the forwarded ports, as the Compose smoke does."""
+        """One of governance/check_*.py, run on the host against the forwarded ports."""
         script = self.c.root / "governance" / name
         rc, out, err = self.c.run([sys.executable, "-I", str(script), "--env", self.c.env_file()], None, 900)
         print(out, end="")

@@ -3,7 +3,7 @@
 # (docs/runbooks/m5.md) x 1.25 rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
 # Upstream charts: prometheus (server only, config from the ConfigMap lh-obs-prometheus-config that scripts/k8s.py renders from
 # deploy/k8s/obs/prometheus.yml.tmpl and, with governance, deploy/config/prometheus/trino.yml.tmpl), grafana (dashboards from the
-# ConfigMap grafana-dashboards, the ADR-0010 s9 Kubernetes variant of containers.json) and prometheus-postgres-exporter.
+# ConfigMap grafana-dashboards, containers.json is deploy/k8s/obs/dashboards/containers-k8s.json, ADR-0010 s9) and prometheus-postgres-exporter.
 # Own template: dagster-exporter. cAdvisor is dropped: the kubelet already serves the same series (ADR-0010 s9).
 
 

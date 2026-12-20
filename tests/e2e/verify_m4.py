@@ -246,7 +246,7 @@ def grafana(env: dict) -> None:
 
 
 def docker_stats() -> dict[str, int]:
-    """compose service -> bytes in use, for the running containers of the project."""
+    """service -> bytes in use, for the running containers of the project."""
     running = backend()
     return running.memory({c["Name"]: c["Service"] for c in running.ps()})
 

@@ -1,5 +1,5 @@
 """Measurements for `make demo-m3` that need the code-location container (`python - <mode>` through
-`docker compose exec dagster-daemon`): the dbt contract and the test gate (ADR-0006 s6).
+`kubectl exec deploy/dagster-daemon`): the dbt contract and the test gate (ADR-0006 s6).
 
 Works on a throw-away copy of the dbt project and prints what dbt reported as one JSON line; demo_m3.py judges it.
 dbt runs with the `svc-dbt` token (`orchestration.trino_auth`), so it is the same path Dagster takes. Module level is

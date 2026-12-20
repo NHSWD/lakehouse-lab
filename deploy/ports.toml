@@ -1,5 +1,5 @@
 # Single source of truth for host ports, read by scripts/doctor.py,
-# scripts/gen_env.py (compose .env) and scripts/k8s.py.
+# scripts/gen_env.py (.env) and scripts/k8s.py.
 # Mapping decided in ADR-0002 section 5, one table per profile. Services whose ADR is still pending are left out (see comments).
 # `[host_native.<profile>]` lists ports owned by host processes outside Docker (e.g. Ollama): doctor never probes them,
 # so a running host service is not reported as a conflict. They still count for the no-duplicates unit test.
@@ -44,7 +44,7 @@ grafana = 3030
 [host_native.ai]
 ollama = 11434
 
-# Container-side ports (what the process listens on inside the container), one source for the Compose files, the
+# Container-side ports (what the process listens on inside the container), one source for the charts, the
 # entrypoints and Trino. Generated into `.env` as `CPORT_<NAME>`; doctor never probes them. Every port this repo
 # publishes, probes or references across services is listed; the image-internal ones are in [container_internal].
 [container]
@@ -63,7 +63,7 @@ dagster-grpc = 4000 # also literal in deploy/config/dagster/workspace.yaml (no e
 shop-api = 8000
 redpanda-kafka = 9092
 jupyterlab = 8888
-postgres = 5432 # Postgres inside the Compose network (clients of the core database)
+postgres = 5432 # Postgres inside the cluster (clients of the core database)
 keycloak = 8080
 oauth2-proxy = 4180
 openmetadata = 8585
@@ -80,8 +80,8 @@ seaweedfs-metrics = 9327 # internal only (`weed server -metricsPort`)
 dagster-exporter = 9400 # internal only
 chat = 8501 # ADR-0008 s6
 
-# Ports of the images that cannot be changed (or that no other service chooses): they stay literal in the Compose files
-# and configs, are not generated into `.env`, and tests/unit/test_compose_ports.py allows exactly these literals.
+# Ports of the images that cannot be changed (or that no other service chooses): they stay literal in the chart files
+# and configs, are not generated into `.env`,.
 [container_internal]
 postgres = 5432
 opensearch = 9200

@@ -4,7 +4,7 @@
 Sends one Cube REST query with an agent token and one without the agent claim, then reads the audit log as the
 `auditor`: the first row has client_tags `ai-agent`, source `cube-rest`, user_name = the persona and principal
 `service-account-svc-cube`, the second has no tag. The token checks themselves are in smoke_bi.sh (checkAuth).
-Needs `make compose-up PROFILES=governance,bi` (core is implied).
+Needs `make up PROFILES=governance,bi` (core is implied).
 Usage: check_agent_token.py [--env PATH]   Exit 0 = every expectation held.
 """
 

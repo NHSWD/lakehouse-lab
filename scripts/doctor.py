@@ -246,7 +246,7 @@ def check_ram(plat: PlatformInfo, info: DockerInfo) -> Result:
         res = Result(
             "ram",
             PASS,
-            f"Docker VM has {gib:.1f} GiB, the Kubernetes size (ADR-0010); the full Compose profile sets need 26 GB",
+            f"Docker VM has {gib:.1f} GiB, the Kubernetes size (ADR-0010); the full profile set needs 26 GB",
         )
     elif gib < RAM_PASS_MIN_GIB:
         res = Result(

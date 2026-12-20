@@ -20,10 +20,10 @@ inconsistencies you found.
 ## Navigation
 - Open the file you need from this map before searching. Scope Grep with `path`/`glob` to one directory; never search
   `.venv/`, `build/`, `transform/target/`, `transform/logs/` or `uv.lock`.
-- `deploy/compose/` services and profiles · `deploy/ports.toml` host and container (`CPORT_*`) ports · `deploy/budgets.toml` RAM
+- `deploy/k8s/` Helm charts per profile · `deploy/config/` service config · `deploy/ports.toml` host and container (`CPORT_*`) ports · `deploy/budgets.toml` RAM
 - `transform/models/` dbt bronze/silver/gold · `ingestion/` · `orchestration/` Dagster · `governance/` · `spark/`
 - `scripts/` tooling behind the Makefile · `tests/unit/` (the only pytest testpath) · `tests/e2e/`
-- Hub files most changes touch: `Makefile`, `deploy/compose/docker-compose.yml`, `deploy/ports.toml`, `scripts/gen_env.py`.
+- Hub files most changes touch: `Makefile`, `scripts/k8s.py` (and `scripts/kube/`), `deploy/ports.toml`, `scripts/gen_env.py`.
 
 ## Per-task workflow
 Use the `task-flow` skill (`.claude/skills/task-flow/SKILL.md`). Path-specific rules are in `.claude/rules/`.

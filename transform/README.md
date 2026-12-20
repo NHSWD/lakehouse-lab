@@ -30,11 +30,11 @@ The Dagster dbt assets run this project (`orchestration/README.md`). To run only
 `bronze.orders`, from the repo root:
 
 ```sh
-COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.yml --profile core --profile etl \
-  exec -T -w /opt/dagster/code/transform dagster-daemon dbt build --profiles-dir .
+kubectl --context minikube -n lakehouse-etl exec deploy/dagster-daemon -- \
+  sh -c 'cd /opt/dagster/code/transform && dbt build --profiles-dir .'
 ```
 
-The project is baked into the image; run `make compose-up PROFILES=etl` again after changing it.
+The project is baked into the image; run `make up PROFILES=etl` again after changing it.
 
 ## Reconciliation and its limit
 For a clean load, `silver.orders` rows = `rows_written - duplicates_injected - invalid_injected` of the landing manifest.

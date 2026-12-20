@@ -1,5 +1,5 @@
 #!/bin/sh
-# Renders spark-defaults.conf from the container environment (Compose, from .env) into a tmpfs, then runs the Spark
+# Renders spark-defaults.conf from the container environment (the chart, from .env) into a tmpfs, then runs the Spark
 # Connect server in the foreground. Secrets never appear on a command line or in an image (ADR-0003 s4).
 set -eu
 umask 077
