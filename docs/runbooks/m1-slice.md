@@ -7,14 +7,15 @@ The path: orders generator -> landing bucket -> Spark `bronze.orders` -> dbt `si
 Trino and DuckDB read the gold tables through Polaris. Profiles `core` + `etl`, a 14 GiB `mem_limit` budget (ADR-0002).
 
 ## Prerequisites
-Docker Desktop with at least 26 GiB of VM memory, `uv`, free host ports. Check with `make doctor DOCTOR_ARGS="--profile etl"`.
+Docker Desktop, minikube, `kubectl`, Helm and `uv`; `make deps` once for the chart dependencies. Check the tools and the Docker VM
+with `make doctor`. Stop `make forward` first: the demo opens its own port forwards on the same host ports.
 
 ## Run
 ```sh
 make sync            # once
 make stack-lock      # only if agents or other worktrees share this machine
-make demo-m1         # creates .env if absent, starts core+etl, runs the slice, verifies it
-make compose-down            # keeps the data
+make demo-m1         # `make up` for core+etl on minikube, then runs the slice, verifies it
+make down                # removes the releases, keeps the data
 make stack-unlock
 ```
 `make demo-m1 ORDERS=1000` changes the scale (default 10000, at most 1000000). Seed, date range and 30 `days` are fixed,
@@ -34,21 +35,20 @@ The report is printed and written to `build/m2-demo-report.md`. A failed check g
 | gold | both gold tables add up to silver |
 | Trino = DuckDB | the same gold query returns identical rows in both engines |
 
-Memory is sampled with `docker stats` during and after the run and compared with the ADR-0002 profile budgets. It is
+Memory is sampled with `kubectl top` during and after the run and compared with the ADR-0002 profile budgets. It is
 reported, not a failure: more than 15% over budget calls for an ADR-0002 amendment.
 
 ## Clean state
 This **deletes all lakehouse data** (volumes `lakehouse_*`) and keeps `.env`:
 ```sh
-COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.yml --profile '*' down -v
+make reset CONFIRM=yes   # deletes the minikube cluster, the Compose volumes and .env
 make demo-m1
 ```
-`make reset CONFIRM=yes` does the same and also deletes `.env` and the minikube cluster.
 
 ## Look around
 Dagster http://127.0.0.1:3010, Spark UI http://127.0.0.1:4040, Trino on 127.0.0.1:8090:
 ```sh
-COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.yml --profile core exec trino trino
+kubectl --context minikube -n lakehouse-core exec -it deploy/trino -- trino
 ```
 
 ## When it fails
@@ -58,8 +58,7 @@ COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.ym
 | Dagster run fails with `landing is immutable` | the bucket holds other data (other `ORDERS`, or loaded by M1); start from a clean state |
 | `silver = rows_written - duplicates - invalid` fails after `--day N` | the demo expects the history only (day 0); start from a clean state |
 | `password authentication failed` on start | volumes were created with another `.env`; restore it or start from a clean state |
-| Dagster run ends with `FAILURE` | open the run in the Dagster UI; `docker compose ... logs dagster-daemon spark` |
-| `make compose-up` refuses | over the 24 GiB budget, or a port is taken; see the message and `make doctor` |
+| Dagster run ends with `FAILURE` | open the run in the Dagster UI; `kubectl logs` of dagster-daemon spark |
+| `make up` refuses | over the 24 GiB budget, or a port is taken; see the message and `make doctor` |
 
-CI runs the same demo at 1000 orders nightly in the non-required `e2e-slice` workflow (amd64); it can also be started by
-hand from the Actions tab.
+The nightly `e2e-slice` workflow is paused until #267 (CI on minikube); run the demo locally.

@@ -1,4 +1,4 @@
-"""`make demo-m3`: the M3 governance demo on a running `etl` + `governance` stack, judged against the M3 criteria.
+"""`make demo-m3`: the M3 governance demo on minikube (`etl` + `governance`), judged against the M3 criteria.
 
 1. run the M2 pipeline through Dagster for the history and two simulated days, now with Trino behind Keycloak and
    TLS, and reconcile every source (the same checks as `make demo-m2`: every client works through its service account)
@@ -6,12 +6,13 @@
    hashed and denied results, `ai-agent` running as `analyst`, a Polaris denial
 3. the Dagster and JupyterLab proxies redirect to the Keycloak login
 4. the audit log holds those queries with the persona's identity (governance/check_audit.py)
-5. ingest the metadata and check the PII tags and the landing-to-gold lineage in OpenMetadata
+5. OpenMetadata PII tags and lineage: reported as skipped, there is no ingestion on Kubernetes until #266
 6. break a gold contract and a silver test in a copy of the dbt project: the build stops (tests/e2e/verify_m3.py)
-7. report: `docker stats` against ADR-0002 (reported, never a failure), written to stdout and build/m3-demo-report.md
+7. report: `kubectl top` against ADR-0002 (reported, never a failure), written to stdout and build/m3-demo-report.md
 
-Needs the stack up (`make compose-up PROFILES=etl,governance`, which the Makefile target does) and COMPOSE_ENV_FILES
-at .env. Stdlib only on the host. Exit 0 = every check passed, 1 = a check or a run failed.
+Needs `make up PROFILES=etl,governance` (the Makefile target runs it) and LAKEHOUSE_ENV_FILE at .env; the port
+forwards are opened for the length of the run. Stdlib only on the host.
+Exit 0 = every check passed, 1 = a check or a run failed.
 """
 
 from __future__ import annotations
@@ -30,13 +31,14 @@ from pathlib import Path
 from ingestion import clickstream as clicks
 from ingestion import orders as gen
 from scripts import budget, gen_env
-from tests.e2e import demo_m2
+from tests.e2e import demo_m2, stack
 from tests.e2e.demo_m2 import Check, DemoError
 
 ROOT = Path(__file__).resolve().parents[2]
 VERIFY = ROOT / "tests" / "e2e" / "verify_m3.py"
 REPORT = ROOT / "build" / "m3-demo-report.md"
 PROFILES = ["core", "etl", "governance"]
+SKIPPED_METADATA = "skipped: no OpenMetadata ingestion on Kubernetes until #266"
 LINE = re.compile(r"^(ok|FAIL): (.*)$")
 # M3 acceptance criteria -> a line printed by the governance check scripts (an `ok:` line containing the text)
 PERSONA_CRITERIA = (
@@ -153,11 +155,11 @@ def memory_report(peak: dict[str, int], after: dict[str, int], rendered: budget.
     def mib(b: int) -> str:
         return f"{b / 2**20:.0f}"
 
-    lines = ["| service | profile | after run MiB | peak MiB | mem_limit MiB |", "|---|---|---|---|---|"]
+    lines = ["| service | profile | after run MiB | peak MiB | limit MiB |", "|---|---|---|---|---|"]
     for svc, (profile, limit, _) in sorted(rendered.per_service.items(), key=lambda i: (i[1][0], i[0])):
         if svc in after:  # one-shot jobs have exited
             lines.append(f"| {svc} | {profile} | {mib(after[svc])} | {mib(peak.get(svc, 0))} | {mib(limit)} |")
-    lines += ["", "| profile | peak GiB | mem_limit sum GiB | ADR-0002 budget GiB | verdict |", "|---|---|---|---|---|"]
+    lines += ["", "| profile | peak GiB | limit sum GiB | ADR-0002 budget GiB | verdict |", "|---|---|---|---|---|"]
     peaks = 0.0
     for profile in rendered.profiles:
         used = sum(b for s, b in peak.items() if s in rendered.per_service and rendered.per_service[s][0] == profile)
@@ -168,7 +170,7 @@ def memory_report(peak: dict[str, int], after: dict[str, int], rendered: budget.
         lines.append(f"| {profile} | {used / budget.GIB:.2f} | {limits / budget.GIB:.2f} | {cap:g} | {verdict} |")
     lines += [
         "",
-        f"Sum of `mem_limit` {rendered.total / budget.GIB:.2f} GiB of the {rendered.table.limit_gib:g} GiB cap; "
+        f"Sum of memory limits {rendered.total / budget.GIB:.2f} GiB of the {rendered.table.limit_gib:g} GiB cap; "
         f"sum of the profile peaks {peaks:.2f} GiB (peaks of different services need not coincide).",
     ]
     return lines
@@ -203,8 +205,8 @@ def render(orders: int, runs: list[tuple[str, tuple[str, float]]], checks: list[
     lines = [f"# M3 demo report ({orders} orders)", ""]
     lines += [f"- {label}: Dagster run `{run_id}`, {seconds:.0f}s" for label, (run_id, seconds) in runs]
     lines += ["", "## Checks", "", "| result | check | detail |", "|---|---|---|"]
-    lines += [f"| {'PASS' if ok else 'FAIL'} | {name} | {detail} |" for name, ok, detail in checks]
-    lines += ["", "## Memory (`docker stats`) vs ADR-0002", "", *memory, ""]
+    lines += [f"| {demo_m2.result(ok)} | {name} | {detail} |" for name, ok, detail in checks]
+    lines += ["", "## Memory (`kubectl top`) vs ADR-0002", "", *memory, ""]
     return "\n".join(lines)
 
 
@@ -215,15 +217,14 @@ def verify(*args: str) -> dict:
 
 
 def demo(orders: int, days: int, events: int) -> int:
-    demo_m2.PROFILES[:] = PROFILES
-    env_file = Path(os.environ.get("COMPOSE_ENV_FILES", ROOT / ".env"))
+    env_file = demo_m2.env_path()
     env = gen_env.read_values(env_file.read_text())
     default = gen_env.load_ports(ROOT / "deploy" / "ports.toml")["CPORT_DAGSTER"]
     cport = env.get("CPORT_DAGSTER") or default
     url = f"http://{demo_m2.on_stack('address', 'dagster-webserver', cport)}/graphql"
     ps = demo_m2.on_stack("ps")
     ids = {c["Name"]: c["Service"] for c in ps}
-    rendered = budget.check("etl,governance", budget.load_table(), demo_m2.COMPOSE, budget.subprocess_runner)
+    rendered = demo_m2.cluster_budget(PROFILES)
     unhealthy = sorted(c["Service"] for c in ps if c.get("Health") not in ("healthy", ""))
     checks: list[Check] = [
         (
@@ -232,7 +233,7 @@ def demo(orders: int, days: int, events: int) -> int:
             f"unhealthy: {unhealthy}" if unhealthy else f"{len(ps)} services",
         ),
         (
-            "budget guard: mem_limit of core+etl+governance within the cap (ADR-0002)",
+            "budget guard: memory limits of core+etl+governance within the cap (ADR-0002)",
             rendered.ok,
             f"{rendered.total / budget.GIB:.2f} of {rendered.limit_bytes / budget.GIB:.0f} GiB",
         ),
@@ -268,20 +269,7 @@ def demo(orders: int, days: int, events: int) -> int:
         lines = parse_lines(out)
         checks += [script_checks("audit log", code, lines, out), *criteria("", lines, AUDIT_CRITERIA)]
 
-        code, out = run_script(["sh", str(ROOT / "scripts" / "metadata_ingest.sh")])
-        if code == 0:
-            ingested = demo_m2.on_stack(
-                "run", "openmetadata-ingestion", "--verify", options=("-T",), timeout=SCRIPT_TIMEOUT
-            )
-            code, out = ingested.returncode, ingested.stdout + ingested.stderr
-        print(out[-2000:], flush=True)
-        checks.append(
-            (
-                "OpenMetadata: PII tags and landing-to-gold lineage",
-                code == 0,
-                "ingested and verified" if code == 0 else out.strip()[-300:],
-            )
-        )
+        checks.append(("OpenMetadata: PII tags and landing-to-gold lineage", None, SKIPPED_METADATA))
         checks += gate_checks(verify("gate"))
 
     after = demo_m2.sample(ids)
@@ -290,7 +278,7 @@ def demo(orders: int, days: int, events: int) -> int:
     REPORT.parent.mkdir(exist_ok=True)
     REPORT.write_text(text)
     print(text)
-    failed = [name for name, ok, _ in checks if not ok]
+    failed = demo_m2.failures(checks)
     if failed:
         print(f"demo-m3 FAILED: {', '.join(failed)}", file=sys.stderr)
         if any("bronze = landing" in f or "every delivery" in f for f in failed):
@@ -299,12 +287,12 @@ def demo(orders: int, days: int, events: int) -> int:
                 file=sys.stderr,
             )
         return 1
-    print(f"demo-m3 passed; report: {REPORT}")
+    print(demo_m2.passed("demo-m3", checks, REPORT))
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    os.environ.setdefault("TRINO_AUTH", "oauth2")  # compose requires it; the demo runs on the governance stack
+    os.environ.setdefault("TRINO_AUTH", "oauth2")  # the verify scripts read it; Trino asks for a login under governance
     p = argparse.ArgumentParser(description="Run and verify the M3 governance demo.")
     p.add_argument("--orders", type=int, default=gen.DEFAULT_ORDERS)
     p.add_argument(
@@ -320,8 +308,9 @@ def main(argv: list[str] | None = None) -> int:
     if not 1 <= events <= clicks.MAX_EVENTS:
         p.error(f"--events must be in 1..{clicks.MAX_EVENTS}")
     try:
-        return demo(a.orders, a.days, events)
-    except (DemoError, budget.UsageError, OSError, subprocess.TimeoutExpired, KeyError) as e:
+        with stack.forwarded(PROFILES):
+            return demo(a.orders, a.days, events)
+    except (DemoError, stack.StackError, budget.UsageError, OSError, subprocess.TimeoutExpired, KeyError) as e:
         print(f"demo-m3 FAILED: {e!r}", file=sys.stderr)
         return 1
 

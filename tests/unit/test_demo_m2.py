@@ -297,3 +297,18 @@ def test_expected_products_are_the_valid_ones():
         ]
     )
     assert got == {"P1": ("Pan", "kitchen", Decimal("9.50"))}
+
+
+def test_a_skipped_check_is_never_reported_as_passed():
+    checks = [("a", True, ""), ("b", None, "skipped"), ("c", False, "")]
+    assert [demo_m2.result(ok) for _, ok, _ in checks] == ["PASS", "SKIP", "FAIL"]
+    assert demo_m2.failures(checks) == ["c"]
+    assert "1 check(s) skipped, not passed" in demo_m2.passed("demo-m3", checks[:2], "r.md")
+
+
+def test_cluster_budget_judges_the_pod_limits_of_the_demo_profiles(monkeypatch):
+    limits = {"trino": budget.GIB, "keycloak": budget.GIB, "unknown": 1}
+    monkeypatch.setattr(demo_m2, "on_stack", lambda method: limits)
+    report = demo_m2.cluster_budget(["core", "etl"])
+    assert report.ok and report.total == budget.GIB
+    assert report.per_service == {"trino": ("core", budget.GIB, 1)}

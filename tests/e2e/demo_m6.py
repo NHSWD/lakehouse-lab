@@ -1,18 +1,14 @@
-"""`make demo-m6`: the same pipeline on Compose and on Kubernetes, then the parity check (issue #235, M6.md).
+"""`make demo-m6`: the M2 to M5 checks on a new minikube cluster (issue #235, M6.md).
 
-1. compose: `make compose-up` etl+governance+bi+ai as the Compose project `lakehouse-m6` (its own, fresh volumes),
-   run the pipeline through Dagster, `verify_m6 snapshot compose`, remove that project with its volumes
-2. k8s: `make up` with all six profiles on a new minikube cluster, `make smoke`, port-forwards,
-   the same pipeline
-3. verify_m2 (reconciliation, dropped file, maintenance), verify_m3 (gates), verify_m4 (with the obs checks against
-   `kubectl top`), verify_m5 and the live eval, all with STACK=k8s
-4. `verify_m6 snapshot k8s` and `compare`; a pod over a namespace quota must be refused; requests, limits and
-   peaks go to build/m6-demo-report.md; `make down`
+1. `make up` with all six profiles on a new cluster, `make smoke`, port forwards, the pipeline through Dagster
+2. verify_m2 (reconciliation, dropped file, maintenance), verify_m3 (gates), verify_m4 (with the obs checks against
+   `kubectl top`), verify_m5 and the live eval
+3. verify_m6 (gold, metrics, per-persona access and audit); a pod over a namespace quota must be refused; requests,
+   limits and peaks go to build/m6-demo-report.md; `make down`
 
-Clean state: no minikube cluster (`make reset CONFIRM=yes`, which also deletes the Compose volumes and `.env`) and
-no running Compose stack. The demo itself does not touch the `lakehouse` project's volumes. `--from k8s` reuses
-build/m6-snapshot-compose.json and the running cluster (for reruns). Needs the stack lock and Ollama. Exit 0 = every
-check passed, 1 = a check or a step failed.
+Clean state: no minikube cluster (`make reset CONFIRM=yes`, which also deletes the Compose volumes and `.env`).
+`--resume` skips the clean-state check and the pipeline and reuses the running cluster (for reruns). Needs the stack
+lock and Ollama. Exit 0 = every check passed, 1 = a check or a step failed.
 """
 
 from __future__ import annotations
@@ -20,7 +16,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import signal
 import subprocess
 import sys
 import time
@@ -29,13 +24,11 @@ from pathlib import Path
 from ingestion import clickstream as clicks
 from ingestion import orders as gen
 from scripts import budget, gen_env, k8s
-from tests.e2e import demo_m2, demo_m3, demo_m4, demo_m5, stack, verify_m6
+from tests.e2e import demo_m2, demo_m3, demo_m4, demo_m5, stack
 from tests.e2e.demo_m2 import Check, DemoError
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORT = ROOT / "build" / "m6-demo-report.md"
-PROJECT = "lakehouse-m6"  # only this Compose project is ever removed with its volumes
-COMPOSE_PROFILES = "etl,governance,bi,ai"
 K8S_PROFILES = "etl,governance,bi,ai,obs"
 
 
@@ -77,44 +70,8 @@ def require_clean(run=k8s.run) -> None:
 
 
 def run_pipeline(env: dict, orders: int, days: int, events: int) -> tuple[list[Check], list]:
-    demo_m2.PROFILES[:] = ["*"]
     ids = {c["Name"]: c["Service"] for c in demo_m2.on_stack("ps")}
     return demo_m4.pipeline(env, ids, orders, days, events)
-
-
-def compose_side(orders: int, days: int, events: int) -> list[Check]:
-    os.environ["STACK"] = "compose"
-    os.environ["COMPOSE_PROJECT_NAME"] = PROJECT
-    down = ["docker", "compose", "-p", PROJECT, "-f", str(stack.COMPOSE), "--profile", "*", "down", "-v"]
-    env_file = os.environ["LAKEHOUSE_ENV_FILE"]
-    if Path(env_file).exists():  # leftovers of an earlier run of this demo
-        sh(*down)
-    try:
-        sh("make", "compose-up", f"PROFILES={COMPOSE_PROFILES}")
-        env = gen_env.read_values(Path(env_file).read_text())
-        checks, _ = run_pipeline(env, orders, days, events)
-        checks = [(f"compose: {name}", ok, detail) for name, ok, detail in checks]
-        checks += script_check("verify_m6 snapshot compose", "tests.e2e.verify_m6", "snapshot", "compose")
-    finally:
-        sh(*down, check=False)
-        del os.environ["COMPOSE_PROJECT_NAME"]
-    return checks
-
-
-class Forward:
-    """`make forward` in the background, in its own process group so that all its kubectl children end with it."""
-
-    def __enter__(self) -> Forward:
-        argv = [sys.executable, "-I", str(ROOT / "scripts" / "k8s.py"), "forward", "--profiles", K8S_PROFILES]
-        self.p = subprocess.Popen(argv, cwd=ROOT, stdout=subprocess.DEVNULL, start_new_session=True)
-        time.sleep(10)
-        if self.p.poll() is not None:
-            raise DemoError("the port-forwards did not start")
-        return self
-
-    def __exit__(self, *exc) -> None:
-        os.killpg(self.p.pid, signal.SIGTERM)
-        self.p.wait(timeout=30)
 
 
 def pod_resources() -> dict[str, tuple[str, int, int]]:
@@ -128,17 +85,11 @@ def pod_resources() -> dict[str, tuple[str, int, int]]:
         meta = pod["metadata"]
         if service := names.get(f"{meta['namespace']}/{meta['name']}"):
             res = [c.get("resources", {}) for c in pod["spec"]["containers"]]
-            req, lim = (sum(quantity(r.get(k, {}).get("memory", "0")) for r in res) for k in ("requests", "limits"))
+            req, lim = (
+                sum(stack.quantity(r.get(k, {}).get("memory", "0")) for r in res) for k in ("requests", "limits")
+            )
             out[service] = (meta["namespace"], req, lim)
     return out
-
-
-def quantity(value: str) -> int:
-    units = {"Ki": 2**10, "Mi": 2**20, "Gi": 2**30, "K": 10**3, "M": 10**6, "G": 10**9}
-    for suffix, factor in units.items():
-        if value.endswith(suffix):
-            return int(float(value[: -len(suffix)]) * factor)
-    return int(value)
 
 
 def memory_tables(res: dict[str, tuple[str, int, int]], peak: dict[str, int], budgets: dict) -> list[str]:
@@ -176,7 +127,7 @@ def quota_checks(budgets: dict, kubectl) -> list[Check]:
             checks.append((f"quota {profile}", False, p.stderr.strip()[-200:]))
             continue
         status = json.loads(p.stdout)["status"]
-        hard, used = (quantity(status[k]["limits.memory"]) for k in ("hard", "used"))
+        hard, used = (stack.quantity(status[k]["limits.memory"]) for k in ("hard", "used"))
         want = int(budgets["profiles"][profile] * budget.GIB)
         over = f"{hard // 2**20 + 1}Mi"
         pod = {
@@ -221,7 +172,6 @@ def maintenance(env: dict, ids: dict[str, str]) -> list[Check]:
 
 
 def k8s_side(orders: int, days: int, events: int, resume: bool, skip_eval: bool, keep: bool):
-    os.environ["STACK"] = "k8s"
     env_file = Path(os.environ["LAKEHOUSE_ENV_FILE"])
     checks: list[Check] = []
     if not list((ROOT / "deploy" / "k8s" / "core" / "charts").glob("*.tgz")):
@@ -229,13 +179,12 @@ def k8s_side(orders: int, days: int, events: int, resume: bool, skip_eval: bool,
     sh("make", "up", f"PROFILES={K8S_PROFILES}", timeout=5400)
     sh("make", "smoke", f"PROFILES={K8S_PROFILES}")
     env = gen_env.read_values(env_file.read_text())
-    with Forward():
-        demo_m2.PROFILES[:] = ["*"]
+    with stack.forwarded(K8S_PROFILES.split(",")):
         ids = {c["Name"]: c["Service"] for c in demo_m2.on_stack("ps")}
         with demo_m3.Watcher(ids) as watch:
             if not resume:
                 found, _ = run_pipeline(env, orders, days, events)
-                checks += [(f"k8s: {name}", ok, detail) for name, ok, detail in found]
+                checks += found
                 checks += [(f"verify_m2: {n}", ok, d) for n, ok, d in maintenance(env, ids)]
                 checks += [(f"verify_m3: {n}", ok, d) for n, ok, d in demo_m3.gate_checks(demo_m3.verify("gate"))]
             checks += script_check("verify_m4", "tests.e2e.verify_m4")
@@ -246,8 +195,7 @@ def k8s_side(orders: int, days: int, events: int, resume: bool, skip_eval: bool,
             if not skip_eval:
                 check, summary = demo_m5.eval_check(env_file)
                 checks.append(check)
-            checks += script_check("verify_m6 snapshot k8s", "tests.e2e.verify_m6", "snapshot", "k8s")
-        checks += script_check("verify_m6 compare", "tests.e2e.verify_m6", "compare")
+            checks += script_check("verify_m6", "tests.e2e.verify_m6")
         checks += quota_checks(k8s.Cluster().budgets, stack.backend(()).kubectl)
         res = pod_resources()
         after = demo_m2.sample(ids)
@@ -261,34 +209,28 @@ def k8s_side(orders: int, days: int, events: int, resume: bool, skip_eval: bool,
 def render(checks: list[Check], orders: int, memory: list[str], summary: dict | None) -> str:
     lines = [f"# M6 demo report ({orders} orders)", "", "## Checks", "", "| result | check | detail |"]
     lines.append("|---|---|---|")
-    lines += [f"| {'PASS' if ok else 'FAIL'} | {name} | {detail} |" for name, ok, detail in checks]
+    lines += [f"| {demo_m2.result(ok)} | {name} | {detail} |" for name, ok, detail in checks]
     if summary:
-        lines += ["", "## Eval scores on Kubernetes", "", demo_m5.summary_line(summary), ""]
+        lines += ["", "## Eval scores", "", demo_m5.summary_line(summary), ""]
         lines += [f"- failed: {f}" for f in summary["failed"]] or ["- no failed case"]
-    lines += ["", "## Memory (`kubectl top`) on Kubernetes", "", *memory]
+    lines += ["", "## Memory (`kubectl top`)", "", *memory]
     return "\n".join(lines) + "\n"
 
 
 def demo(orders: int, days: int, events: int, resume: bool, skip_eval: bool, keep: bool) -> int:
-    env_file = Path(os.environ.get("LAKEHOUSE_ENV_FILE") or ROOT / ".env").resolve()
-    os.environ["LAKEHOUSE_ENV_FILE"] = os.environ["COMPOSE_ENV_FILES"] = str(env_file)
-    checks: list[Check] = []
+    os.environ["LAKEHOUSE_ENV_FILE"] = str(demo_m2.env_path())
     if not resume:
         require_clean()
         sh("make", "doctor", "DOCTOR_ARGS=--profile ai")
-        checks += compose_side(orders, days, events)
-        if not all(ok for _, ok, _ in checks):
-            raise DemoError(f"the Compose side failed: {[n for n, ok, _ in checks if not ok]}")
-    found, memory, summary = k8s_side(orders, days, events, resume, skip_eval, keep)
-    checks += found
+    checks, memory, summary = k8s_side(orders, days, events, resume, skip_eval, keep)
     text = render(checks, orders, memory, summary)
     REPORT.parent.mkdir(exist_ok=True)
     REPORT.write_text(text)
     print(text)
-    if failed := [name for name, ok, _ in checks if not ok]:
+    if failed := demo_m2.failures(checks):
         print(f"demo-m6 FAILED: {', '.join(failed)}", file=sys.stderr)
         return 1
-    print(f"demo-m6 passed; report: {REPORT}; parity: {verify_m6.OUT / 'm6-parity.md'}")
+    print(demo_m2.passed("demo-m6", checks, REPORT))
     return 0
 
 
@@ -298,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Run and verify the M6 demo.")
     p.add_argument("--orders", type=int, default=gen.DEFAULT_ORDERS)
     p.add_argument("--days", type=int, default=demo_m2.DEFAULT_DAYS, help="simulated days after the history")
-    p.add_argument("--from", dest="start", choices=("start", "k8s"), default="start", help="k8s: rerun the checks")
+    p.add_argument("--resume", action="store_true", help="rerun the checks on the running cluster")
     p.add_argument("--skip-eval", action="store_true", help="leave out the live eval (not for the milestone run)")
     p.add_argument("--keep", action="store_true", help="leave the releases installed")
     a = p.parse_args(argv)
@@ -308,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
         p.error("--days must be in 1..30")
     events = min(clicks.DEFAULT_EVENTS, a.orders * demo_m2.EVENTS_PER_ORDER)
     try:
-        return demo(a.orders, a.days, events, a.start == "k8s", a.skip_eval, a.keep)
+        return demo(a.orders, a.days, events, a.resume, a.skip_eval, a.keep)
     except (DemoError, stack.StackError, k8s.Refused, OSError, subprocess.TimeoutExpired, KeyError) as e:
         print(f"demo-m6 FAILED: {e!r}", file=sys.stderr)
         return 1
