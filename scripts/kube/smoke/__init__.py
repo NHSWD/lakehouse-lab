@@ -6,9 +6,10 @@ from .core import CoreSmoke
 from .etl import EtlSmoke
 from .governance import GovernanceSmoke
 from .obs import ObsSmoke
+from .security import SecuritySmoke
 
 
-class Smoke(CoreSmoke, EtlSmoke, GovernanceSmoke, BiSmoke, AiSmoke, ObsSmoke):
+class Smoke(CoreSmoke, EtlSmoke, GovernanceSmoke, BiSmoke, AiSmoke, ObsSmoke, SecuritySmoke):
     pass
 
 

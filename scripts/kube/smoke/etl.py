@@ -7,6 +7,31 @@ import os
 from ..common import ns
 from .base import SmokeBase
 
+# only the generate -> bronze -> silver -> gold chain is pinned; extra assets (e.g. iceberg_maintenance) are allowed
+ASSETS = {
+    "generated_orders": [],
+    "landing_files": ["generated_orders"],
+    "bronze_orders": ["landing_files"],
+    "bronze_order_items": ["landing_files"],
+    "dlt_shop_customers": [],
+    "dlt_shop_products": [],
+    "bronze_customers": ["dlt_shop_customers"],
+    "bronze_products": ["dlt_shop_products"],
+    "bronze_clickstream": [],
+    "silver/orders": ["bronze_orders"],
+    "silver/order_items": ["bronze_order_items"],
+    "silver/customers": ["bronze_customers"],
+    "silver/products": ["bronze_products"],
+    "silver/clickstream": ["bronze_clickstream"],
+    "gold/daily_revenue": ["silver/orders"],
+    "gold/orders_by_status": ["silver/orders"],
+    "gold/dim_customer": ["silver/customers"],
+    "gold/dim_product": ["silver/products"],
+    "gold/dim_date": ["silver/clickstream", "silver/orders"],
+    "gold/fct_order_items": ["gold/dim_customer", "silver/order_items", "silver/orders"],
+    "gold/fct_page_views": ["gold/dim_customer", "silver/clickstream"],
+}
+
 
 class EtlSmoke(SmokeBase):
     def etl(self) -> None:
@@ -20,18 +45,9 @@ class EtlSmoke(SmokeBase):
             "--timeout=300s",
         )
         self.ok("etl deployments and redpanda ready")
-        self.sh("etl", "deploy/spark", "curl -sf http://localhost:4040/api/v1/applications >/dev/null")
+        self.get(self.url("spark-ui", "/api/v1/applications"))
         self.ok("Spark UI answers")
-        graphql = (
-            "import json, urllib.request as u\n"
-            "q = {'query': '{ workspaceOrError { ... on Workspace { locationEntries { name '\n"
-            "'locationOrLoadError { __typename } } } } }'}\n"
-            "h = {'Content-Type': 'application/json'}\n"
-            "r = u.urlopen(u.Request('http://dagster-webserver:3000/graphql', json.dumps(q).encode(), h), timeout=20)\n"
-            "body = r.read().decode()\nassert 'RepositoryLocation' in body, body\nprint('loaded')\n"
-        )
-        self.sh("etl", "deploy/dagster-daemon", graphql, python=True)
-        self.ok("Dagster loaded the code location")
+        self.dagster()
         self.sh("etl", "deploy/dagster-daemon", "dbt --version >/dev/null")
         self.ok("dbt runs in the code-location pod")
         self.sh(
@@ -70,17 +86,7 @@ class EtlSmoke(SmokeBase):
         if got != "ping":
             self.fail(f"Redpanda returned {got!r}")
         self.ok("Redpanda produce and consume on the advertised broker address")
-        jup = (
-            "import os, urllib.error, urllib.request as u\n"
-            "def code(path, tok=None):\n    h = {'Authorization': 'token ' + tok} if tok else {}\n"
-            "    try:\n        req = u.Request('http://localhost:8888/' + path, headers=h)\n"
-            "        return u.urlopen(req, timeout=10).status\n"
-            "    except urllib.error.HTTPError as e:\n        return e.code\n"
-            "assert code('api/contents') == 403\nassert code('api/contents', 'wrong') == 403\n"
-            "assert code('api/contents', os.environ['JUPYTER_TOKEN']) == 200\n"
-        )
-        self.sh("etl", "deploy/jupyterlab", jup, python=True)
-        self.ok("JupyterLab refuses requests without the token and serves them with it")
+        self.jupyter_token()
         clients = (
             "import json, os, duckdb, trino, urllib.parse, urllib.request\nfrom pyspark.sql import SparkSession\nenv = os.environ\n"  # noqa: E501
             "duckdb.connect().execute('LOAD httpfs; LOAD iceberg; LOAD avro')\n"
@@ -100,3 +106,37 @@ class EtlSmoke(SmokeBase):
         )  # noqa: E501
         self.sh("etl", "deploy/jupyterlab", clients, python=True)
         self.ok("DuckDB extensions, Trino and Spark Connect work in JupyterLab")
+
+    def dagster(self) -> None:
+        url = self.url("dagster", "/graphql")
+        query = "{ workspaceOrError { ... on Workspace { locationEntries { locationOrLoadError { __typename } } } } }"
+        entries = self.get_json(url, {"query": query})["data"]["workspaceOrError"]["locationEntries"]
+        if "RepositoryLocation" not in [(e["locationOrLoadError"] or {}).get("__typename") for e in entries]:
+            self.fail(f"Dagster code location not loaded: {entries}")
+        self.ok("Dagster loaded the code location")
+        query = "{ assetNodes { assetKey { path } dependencyKeys { path } } }"
+        got = {
+            "/".join(n["assetKey"]["path"]): sorted("/".join(d["path"]) for d in n["dependencyKeys"])
+            for n in self.get_json(url, {"query": query})["data"]["assetNodes"]
+        }
+        if bad := {k: got.get(k) for k, v in ASSETS.items() if got.get(k) != v}:
+            self.fail(f"asset graph differs (key: got): {bad}")
+        self.ok("asset graph generate -> bronze -> silver -> gold is loaded")
+
+    def jupyter_token(self) -> None:
+        def code(path: str, token: str | None = None) -> int:
+            headers = {"Authorization": f"token {token}"} if token else {}
+            return self.http(self.url("jupyterlab", path), headers=headers, follow=False)[0]
+
+        for path, token, want in (
+            ("/api/status", None, 403),
+            ("/api/contents", None, 403),
+            ("/api/kernels", None, 403),
+            ("/api/contents", "wrong", 403),
+            ("/lab", None, 302),
+            ("/api/contents", self.env["JUPYTER_TOKEN"], 200),
+        ):
+            got = code(path, token)
+            if got != want:
+                self.fail(f"JupyterLab {path}: HTTP {got}, want {want}")
+        self.ok("JupyterLab refuses requests without the token and serves them with it")

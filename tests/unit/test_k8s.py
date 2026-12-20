@@ -1,10 +1,12 @@
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from unittest import mock
 
 import pytest
 import yaml
@@ -12,6 +14,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import k8s  # noqa: E402
+from kube import forward  # noqa: E402
+from kube.smoke.security import secret_readers  # noqa: E402
 
 BUDGETS = tomllib.loads((ROOT / "deploy" / "budgets.toml").read_text())
 GIB = 2**30
@@ -310,3 +314,94 @@ def test_up_enables_metrics_server_for_kubectl_top():
 
 def test_the_driver_neither_runs_compose_nor_reads_the_compose_directory():
     assert not re.search(r'deploy/compose|"compose"|docker compose', driver_source())
+
+
+def test_up_restarts_deployments_and_statefulsets_when_an_image_changed(tmp_path, monkeypatch):
+    calls = []
+
+    def fake(argv, stdin, timeout):
+        calls.append(list(argv))
+        return 0, "Running" if "status" in argv else "", ""
+
+    env = tmp_path / ".env"
+    env.write_text("POLARIS_CATALOG=lakehouse\n")
+    monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
+    c = k8s.Cluster(runner=fake)
+    for name in ("guard", "apply", "pin_recreate"):
+        monkeypatch.setattr(c, name, lambda *a: None)
+    monkeypatch.setattr(c, "mem_total", lambda: 64 * GIB)
+    monkeypatch.setattr(c, "sync_images", lambda profiles: ["lakehouse/superset:6.1.0"])
+    monkeypatch.setattr(c, "config_objects", lambda profiles: [])
+    monkeypatch.setattr(c, "trino_config", lambda src, values: src)
+    monkeypatch.setattr(Path, "is_dir", lambda self: True)
+    c.up(["core"])
+    restarts = [a[a.index("rollout") :] for a in calls if "rollout" in a]
+    assert restarts == [["rollout", "restart", "deployment,statefulset"]]
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "secrets    []    []    [get list]",
+        "secrets    []    [lakehouse-secrets]    [get]",
+        "secrets.*    []    []    [watch]",
+        "*.*    []    []    [*]",
+    ],
+)
+def test_a_rule_that_reads_secrets_is_found(row):
+    assert secret_readers("Resources   Non-Resource URLs   Resource Names   Verbs\n" + row) == [row]
+
+
+def test_rules_that_do_not_read_secrets_are_ignored():
+    rows = (
+        "selfsubjectreviews.authentication.k8s.io    []    []    [create]\n"
+        "configmaps    []    []    [get list]\n"
+        "secrets    []    []    [create]\n"
+        "    [/api/*]    []    [get]"
+    )
+    assert secret_readers(rows) == []
+
+
+def smoke(tmp_path, monkeypatch, answers):
+    """A Smoke whose kubectl answers by substring of the command."""
+    env = tmp_path / ".env"
+    env.write_text("")
+    monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
+
+    def fake(argv, stdin, timeout):
+        line = " ".join(argv)
+        return 0, next(out for key, out in answers.items() if key in line), ""
+
+    return k8s.Smoke(k8s.Cluster(runner=fake), ["core"])
+
+
+def objects(*items):
+    return json.dumps({"items": list(items)})
+
+
+def test_smoke_fails_when_a_service_account_can_read_secrets(tmp_path, monkeypatch):
+    sa = {"metadata": {"namespace": "lakehouse-core", "name": "default"}}
+    answers = {
+        "get ns": objects({"metadata": {"name": "kube-system"}}),
+        "get serviceaccounts": objects(sa),
+        "can-i": "selfsubjectreviews  []  []  [create]\nsecrets  []  []  [get]\n",
+    }
+    with pytest.raises(k8s.Refused, match="can read secrets in kube-system"):
+        smoke(tmp_path, monkeypatch, answers).no_secret_access()
+
+
+def test_smoke_fails_on_a_service_published_outside_the_cluster(tmp_path, monkeypatch):
+    svc = {"metadata": {"namespace": "lakehouse-ai", "name": "chat"}, "spec": {"type": "NodePort"}}
+    answers = {"get services": objects(svc), "get pods": objects()}
+    with pytest.raises(k8s.Refused, match="service chat"):
+        smoke(tmp_path, monkeypatch, answers).not_published()
+
+
+def test_forwarding_refuses_a_port_that_already_answers():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        plan = [("lakehouse-core", "trino", s.getsockname()[1], 8080)]
+        with mock.patch.object(forward, "forward_plan", return_value=plan), pytest.raises(k8s.Refused, match="in use"):
+            with forward.forwarding(k8s.Cluster(), ["core"]):
+                pass

@@ -15,8 +15,8 @@ make stack-lock                                  # only if agents or other workt
 make k8s-doctor
 make k8s-deps                                    # once: the pinned upstream chart archives
 make k8s-up PROFILES=etl,governance,bi,ai,obs    # core is always included; writes .env if absent
+make k8s-smoke PROFILES=etl,governance,bi,ai,obs     # opens its own port-forwards: stop k8s-forward first
 make k8s-forward PROFILES=etl,governance,bi,ai,obs   # foreground, in its own terminal
-make k8s-smoke PROFILES=etl,governance,bi,ai,obs
 make k8s-down                                    # uninstalls the releases, keeps the data volumes and the cluster
 make stack-unlock
 ```

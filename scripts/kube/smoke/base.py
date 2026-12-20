@@ -2,18 +2,81 @@
 
 from __future__ import annotations
 
+import json
+import ssl
+import sys
+import tomllib
+import urllib.error
+import urllib.request
 from collections.abc import Sequence
 from pathlib import Path
 
 from ..cluster import Cluster
 from ..common import Refused, ns
+from ..forward import forwarding
 from ..render import read_env
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
 
 
 class SmokeBase:
     def __init__(self, c: Cluster, profiles: Sequence[str]):
         self.c, self.profiles = c, profiles
-        self.env = read_env(Path(c.env_file()))
+        self.env = read_env(Path(self.c.env_file()))
+        self.host_ports = {
+            name: port
+            for group in tomllib.loads((c.root / "deploy" / "ports.toml").read_text())["profiles"].values()
+            for name, port in group.items()
+        }
+
+    def url(self, name: str, path: str = "", scheme: str = "http") -> str:
+        """A forwarded host port of deploy/ports.toml."""
+        return f"{scheme}://localhost:{self.host_ports[name]}{path}"
+
+    def http(
+        self,
+        url: str,
+        *,
+        data: bytes | None = None,
+        headers: dict | None = None,
+        cafile: str | None = None,
+        follow: bool = True,
+    ) -> tuple[int, str, str]:
+        """(status, Location header, body) of a request from the host; an HTTP error status is a result."""
+        handlers: list = [] if follow else [NoRedirect()]
+        if cafile:
+            handlers.append(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=cafile)))
+        req = urllib.request.Request(url, data=data, headers=headers or {})
+        try:
+            with urllib.request.build_opener(*handlers).open(req, timeout=30) as r:
+                return r.status, r.headers.get("Location", ""), r.read().decode(errors="replace")
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers.get("Location", ""), e.read().decode(errors="replace")
+        except OSError as e:
+            self.fail(f"{url}: {e}")
+            return 0, "", ""
+
+    def get(self, url: str, **kwargs) -> str:
+        """Body of a request that must answer 200."""
+        status, _, body = self.http(url, **kwargs)
+        if status != 200:
+            self.fail(f"{url}: HTTP {status}")
+        return body
+
+    def get_json(self, url: str, payload: dict | None = None, headers: dict | None = None):
+        data = None if payload is None else json.dumps(payload).encode()
+        return json.loads(self.get(url, data=data, headers={"Content-Type": "application/json", **(headers or {})}))
+
+    def check_script(self, name: str) -> None:
+        """One of governance/check_*.py, run on the host against the forwarded ports, as the Compose smoke does."""
+        script = self.c.root / "governance" / name
+        rc, out, err = self.c.run([sys.executable, "-I", str(script), "--env", self.c.env_file()], None, 900)
+        print(out, end="")
+        if rc:
+            self.fail(f"{name}: {err.strip()[-400:]}")
 
     def ok(self, msg: str) -> None:
         print(f"ok: {msg}")
@@ -72,10 +135,11 @@ class SmokeBase:
 
     def run_all(self) -> None:
         self.c.guard()
-        self.core()
-        if "etl" in self.profiles:
-            self.etl()
-        for name in ("governance", "bi", "ai", "obs"):
-            if name in self.profiles:
-                getattr(self, name)()
+        with forwarding(self.c, self.profiles):
+            self.core()
+            for name in ("etl", "governance", "bi", "ai", "obs"):
+                if name in self.profiles:
+                    getattr(self, name)()
+        self.not_published()
+        self.no_secret_access()
         print("k8s smoke passed: " + ", ".join(self.profiles))

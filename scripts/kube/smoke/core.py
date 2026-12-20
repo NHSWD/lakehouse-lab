@@ -30,6 +30,7 @@ class CoreSmoke(SmokeBase):
             "--timeout=300s",
         )
         self.ok("polaris-bootstrap and polaris-catalog-init completed")
+        self.buckets()
         cat = self.env["POLARIS_CATALOG"]
         sch = f"smoke_{os.getpid()}"
         self.trino(f"CREATE SCHEMA {cat}.{sch}")
@@ -45,3 +46,17 @@ class CoreSmoke(SmokeBase):
             if f'"{s}"' not in shown.splitlines():
                 self.fail(f"namespace {s} missing")
         self.ok("namespaces bronze, silver, gold; table dropped with purge")
+
+    def buckets(self) -> None:
+        """The buckets of catalog-init, asked from the host with the generated key (curl signs; keys go via stdin)."""
+        config = (
+            f'user = "{self.env["S3_ACCESS_KEY"]}:{self.env["S3_SECRET_KEY"]}"\n'
+            f'aws-sigv4 = "aws:amz:{self.env["S3_REGION"]}:s3"\n'
+        )
+        for bucket in (self.env["S3_BUCKET_LANDING"], self.env["S3_BUCKET_WAREHOUSE"]):
+            url = self.url("seaweedfs-s3", f"/{bucket}")
+            argv = ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-I", "-K", "-", url]
+            _, code, _ = self.c.run(argv, config, 60)
+            if code.strip() != "200":
+                self.fail(f"bucket {bucket}: HTTP {code.strip() or 'no answer'}")
+            self.ok(f"bucket {bucket} exists")
