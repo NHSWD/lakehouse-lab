@@ -1,12 +1,12 @@
 #!/bin/sh
-# Smoke test for the `governance` profile (ADR-0006, issue #145). Needs `make up PROFILES=etl,governance` (core is implied;
+# Smoke test for the `governance` profile (ADR-0006, issue #145). Needs `make compose-up PROFILES=etl,governance` (core is implied;
 # the Dagster and Jupyter proxy checks need etl). Exit 0 = pass.
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 F="$ROOT/deploy/compose/docker-compose.yml"
 COMPOSE_ENV_FILES="${COMPOSE_ENV_FILES:-$ROOT/.env}"
 export COMPOSE_ENV_FILES
-export TRINO_AUTH="${TRINO_AUTH:-oauth2}" # compose requires it; only `make up` picks the mode (exec/ps never recreate)
+export TRINO_AUTH="${TRINO_AUTH:-oauth2}" # compose requires it; only `make compose-up` picks the mode (exec/ps never recreate)
 dc() { docker compose -f "$F" --profile core --profile etl --profile governance "$@"; }
 fail() { echo "FAIL: $*" >&2; dc ps -a >&2 || true; exit 1; }
 set -a; . "$COMPOSE_ENV_FILES"; set +a

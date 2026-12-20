@@ -144,7 +144,7 @@ workloads:
       timeoutSeconds: 8
       failureThreshold: 30
 
-  clickstream-producer: # one-shot, never started by make k8s-up (enabled: false); run it with --set workloads.clickstream-producer.enabled=true
+  clickstream-producer: # one-shot, never started by make up (enabled: false); run it with --set workloads.clickstream-producer.enabled=true
     enabled: false
     kind: Job
     image: lakehouse/dagster:1.13.33

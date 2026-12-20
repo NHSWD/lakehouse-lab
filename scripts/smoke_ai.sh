@@ -1,12 +1,12 @@
 #!/bin/sh
-# Smoke test for the `ai` profile (ADR-0008, issue #209). Needs `make up PROFILES=ai` (core is implied). Exit 0 = pass.
+# Smoke test for the `ai` profile (ADR-0008, issue #209). Needs `make compose-up PROFILES=ai` (core is implied). Exit 0 = pass.
 # Ollama runs on the host and is checked last: SMOKE_AI_OLLAMA=skip skips it (CI has no model).
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 F="$ROOT/deploy/compose/docker-compose.yml"
 COMPOSE_ENV_FILES="${COMPOSE_ENV_FILES:-$ROOT/.env}"
 export COMPOSE_ENV_FILES
-export TRINO_AUTH="${TRINO_AUTH:-none}" BI_SSO="${BI_SSO:-false}" # compose requires them; only `make up` picks the mode
+export TRINO_AUTH="${TRINO_AUTH:-none}" BI_SSO="${BI_SSO:-false}" # compose requires them; only `make compose-up` picks the mode
 dc() { docker compose -f "$F" --profile core --profile ai "$@"; }
 fail() { echo "FAIL: $*" >&2; dc ps -a >&2 || true; exit 1; }
 set -a; . "$COMPOSE_ENV_FILES"; set +a

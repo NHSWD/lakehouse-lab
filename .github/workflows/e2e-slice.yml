@@ -47,7 +47,7 @@ jobs:
         run: docker compose -f deploy/compose/docker-compose.yml --profile '*' logs --no-color --tail 200
       - name: Tear down
         if: always()
-        run: make down
+        run: make compose-down
 
   e2e-slice-m3:
     runs-on: ubuntu-latest
@@ -72,7 +72,7 @@ jobs:
         run: docker compose -f deploy/compose/docker-compose.yml --profile '*' logs --no-color --tail 200
       - name: Tear down
         if: always()
-        run: make down
+        run: make compose-down
 
   e2e-slice-m4:
     runs-on: ubuntu-latest
@@ -99,4 +99,4 @@ jobs:
         run: docker compose -f deploy/compose/docker-compose.yml --profile '*' logs --no-color --tail 200
       - name: Tear down
         if: always()
-        run: make down
+        run: make compose-down

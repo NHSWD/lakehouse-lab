@@ -191,7 +191,7 @@ def check_kustomize(runner: Runner) -> Result:
     try:
         rc, out, _ = runner(["kustomize", "version"], TIMEOUT)
     except (FileNotFoundError, subprocess.TimeoutExpired):
-        return Result("kustomize", WARN, "kustomize not found (needed by make k8s-up and the chart CI job)", fix)
+        return Result("kustomize", WARN, "kustomize not found (needed by make up and the chart CI job)", fix)
     if rc != 0 or not out.strip():
         return Result("kustomize", WARN, "kustomize is installed but `kustomize version` failed", fix)
     return Result("kustomize", PASS, f"kustomize {out.strip().splitlines()[0]}")

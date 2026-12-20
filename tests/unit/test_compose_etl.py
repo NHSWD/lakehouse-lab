@@ -1,7 +1,6 @@
 """Static checks of the `etl` profile (issue #35, ADR-0002, ADR-0003). No Docker needed."""
 
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -126,11 +125,8 @@ def test_shell_scripts_parse(script):
     assert subprocess.run(["sh", "-n", str(ROOT / script)], capture_output=True).returncode == 0
 
 
-@pytest.mark.skipif(not shutil.which("make"), reason="needs make")
-def test_smoke_etl_target_passes_the_env_file():
-    r = subprocess.run(["make", "-n", "smoke-etl"], cwd=ROOT, capture_output=True, text=True, check=True)
-    assert 'COMPOSE_ENV_FILES="$LAKEHOUSE_ENV_FILE" sh' in r.stdout
-    assert "scripts/smoke_etl.sh" in r.stdout
+def test_smoke_etl_script_reads_the_root_env_file():
+    assert 'COMPOSE_ENV_FILES="${COMPOSE_ENV_FILES:-$ROOT/.env}"' in (ROOT / "scripts/smoke_etl.sh").read_text()
 
 
 def test_the_producer_is_never_started_by_make_up_and_stays_in_the_budget():

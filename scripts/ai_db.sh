@@ -1,6 +1,6 @@
 #!/bin/sh
 # Idempotently create the `rag` role and database with the pgvector extension in the core Postgres (ADR-0008 s5).
-# postgres/init.sh only runs on a fresh data volume, so `make up` calls this for the `ai` profile and an existing volume
+# postgres/init.sh only runs on a fresh data volume, so `make compose-up` calls this for the `ai` profile and an existing volume
 # works without `make reset`. CREATE EXTENSION needs a superuser, so it runs here and not in the least-privilege rag-index
 # one-shot (deviation from ADR-0008 s5, which names rag-index). The password reaches psql through the container environment.
 set -eu

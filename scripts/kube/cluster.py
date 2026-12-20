@@ -140,7 +140,7 @@ class Cluster(Images, Objects):
         for p in profiles:
             chart = self.root / "deploy" / "k8s" / p
             if not (chart / "charts").is_dir():
-                raise Refused("chart dependencies are missing: run make k8s-deps")
+                raise Refused("chart dependencies are missing: run make deps")
             args = ["upgrade", "--install", f"lh-{p}", str(chart), "-n", ns(p), "--wait", "--timeout", "20m"]
             if p == "core":
                 args += ["--set-file", f"trino.catalogs.{values['POLARIS_CATALOG']}={catalog}"]
@@ -239,7 +239,7 @@ class Cluster(Images, Objects):
                 problems.append(f"{tool} is not installed")
         rc, out, _ = self.run(["docker", "ps", "--format", "{{.Names}}"], None, 30)
         if rc == 0 and any(n.startswith(COMPOSE_PREFIX) for n in out.split()):
-            problems.append("Compose stack containers are running; run make down first (ports and RAM)")
+            problems.append("Compose stack containers are running; run make compose-down first (ports and RAM)")
         rc, out, _ = self.run(["docker", "run", "--rm", "alpine:3", "df", "-k", "/"], None, 120)
         if rc == 0:
             try:

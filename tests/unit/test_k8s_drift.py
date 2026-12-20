@@ -1,7 +1,7 @@
 """Drift test (ADR-0011 s3): chart values hold images, limits and ports. Image tags are checked against IMAGES in
 scripts/k8s.py and the Dockerfile FROM lines, container ports against deploy/ports.toml and limits against
-deploy/budgets.toml. The rendered checks need helm and the fetched chart archives (`make k8s-deps`); they are skipped
-without them, so a plain `make check` stays offline. The CI chart job runs them after `make k8s-deps`."""
+deploy/budgets.toml. The rendered checks need helm and the fetched chart archives (`make deps`); they are skipped
+without them, so a plain `make check` stays offline. The CI chart job runs them after `make deps`."""
 
 import re
 import shutil
@@ -68,7 +68,7 @@ CHARTS = ("core", "etl", "governance", "bi", "ai", "obs")
 
 needs_charts = pytest.mark.skipif(
     not shutil.which("helm") or not all(list((K8S / c / "charts").glob("*.tgz")) for c in CHARTS),
-    reason="needs helm and `make k8s-deps`",
+    reason="needs helm and `make deps`",
 )
 
 

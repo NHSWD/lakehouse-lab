@@ -65,7 +65,7 @@ def normalize_profiles(raw: str) -> list[str]:
 def require_minikube(contexts: Sequence[str], nodes: Sequence[str]) -> None:
     """The only guard that matters for safety: nothing runs against a cluster that is not the local minikube."""
     if CONTEXT not in contexts:
-        raise Refused(f"kubectl context {CONTEXT!r} does not exist (run make k8s-up to start minikube)")
+        raise Refused(f"kubectl context {CONTEXT!r} does not exist (run make up to start minikube)")
     if list(nodes) != [NODE]:
         raise Refused(f"context {CONTEXT!r} points at nodes {list(nodes)}, expected exactly [{NODE!r}]; refusing")
 

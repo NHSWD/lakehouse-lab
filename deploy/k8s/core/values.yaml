@@ -106,7 +106,7 @@ seaweedfs: # chrislusf/seaweedfs 4.57 as in Compose, all-in-one (master, volume,
     data:
       type: persistentVolumeClaim
       size: 5Gi
-      annotations: {helm.sh/resource-policy: keep} # make k8s-down keeps it, as it keeps the Postgres volume Polaris points into it
+      annotations: {helm.sh/resource-policy: keep} # make down keeps it, as it keeps the Postgres volume Polaris points into it
     affinity: ""
     podSecurityContext: {enabled: true, fsGroup: 1000}
     resources:

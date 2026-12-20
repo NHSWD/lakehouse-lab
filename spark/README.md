@@ -14,7 +14,7 @@ Duplicates and invalid rows are kept; cleaning is silver's job (dbt).
 
 ## Run by hand
 The Dagster asset `bronze_orders` runs this job (`orchestration/README.md`). To run only this step, with the stack up
-(`make up PROFILES=etl`), from the repo root:
+(`make compose-up PROFILES=etl`), from the repo root:
 
 ```sh
 # 1. generate the landing files from the host (credentials and bucket from .env; S3 is published on 127.0.0.1:8333)

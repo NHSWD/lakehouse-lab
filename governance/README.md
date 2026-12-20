@@ -29,7 +29,7 @@ effective persona, `agent_account` is set when they differ (`ai-agent` running a
 `analyst`, agent_account `ai-agent`); `masked` and `filtered` say whether a mask or row filter applied; `tables` is JSON with the
 columns read and the expressions; `state` is `FINISHED`/`FAILED` for a query and the Keycloak event type for a login
 (`LOGIN`, `LOGIN_ERROR`, `LOGOUT`, `CLIENT_LOGIN`, `CLIENT_LOGIN_ERROR`; `principal` is the username).
-`python3 governance/check_audit.py` proves it end to end (also run by `make smoke-governance`).
+`python3 governance/check_audit.py` proves it end to end (also run by `sh scripts/smoke_governance.sh`).
 Decisions the ADR left to G3:
 - **Keycloak route:** the admin events API, polled every 5 s with the writer's own client (no extra container or SPI). Keycloak 26.8 needs
   the `kc-admin-api` client scope on a service account that calls the admin API; without it the call is a 401.
@@ -39,8 +39,8 @@ Decisions the ADR left to G3:
 - **Trust:** the receiver checks a bearer secret (`AUDIT_INGEST_TOKEN`), the port is not published.
 
 ## Metadata ingestion and lineage (issue #147, ADR-0006 s4, s5)
-`make metadata-ingest` (needs `make up PROFILES=etl,governance` and a pipeline run) copies the dbt manifest out of the Dagster
-container and runs the one-shot `openmetadata-ingestion` container (`ingest.py`, scale 0 so `make up` never starts it):
+`make metadata-ingest` (needs `make compose-up PROFILES=etl,governance` and a pipeline run) copies the dbt manifest out of the Dagster
+container and runs the one-shot `openmetadata-ingestion` container (`ingest.py`, scale 0 so `make compose-up` never starts it):
 - Trino (as `svc-e2e`, HTTPS, verified certificate): tables and columns of bronze, silver and gold.
 - dbt: descriptions, tests, the source -> silver -> gold lineage and the `pii` tags (classification `dbtTags`). The tags come from
   `tags: [pii]` beside `meta: {pii: true}` in the dbt files; a unit test keeps the two lists equal.
@@ -60,7 +60,7 @@ only for that) to the generated one. The UI is on loopback only; its own basic a
   `svc-superset` is not created (ADR-0007 s2: Superset reaches Trino only through Cube).
 - **Role mapping:** data_engineer -> Superset Admin, Grafana admin; analyst, regional_analyst, data_scientist -> Superset Alpha, Grafana Viewer;
   business_user -> Superset Gamma only; auditor -> Grafana Viewer, no Superset account. Superset (`superset_config.py`, `AUTH_ROLES_MAPPING`) and
-  Grafana (`GF_AUTH_GENERIC_OAUTH_*`, strict role path) refuse a user with no mapped role. SSO is on when `make up` starts `governance`
+  Grafana (`GF_AUTH_GENERIC_OAUTH_*`, strict role path) refuse a user with no mapped role. SSO is on when `make compose-up` starts `governance`
   (`BI_SSO=true`); without it only the local Superset admin and the Grafana admin log in.
 - **Cube -> Trino:** `deploy/config/cube/cube.js` `driverFactory` opens the connection as `svc-cube` (Bearer, refreshed a minute before
   expiry) with the Trino user set to the persona. `rules.json` lets `service-account-svc-cube` impersonate only `BI_PERSONAS` (not the auditor,

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run the OpenMetadata ingestion (governance/ingest.py, issue #147). Needs `make up PROFILES=etl,governance`; the Trino tables
+# Run the OpenMetadata ingestion (governance/ingest.py, issue #147). Needs `make compose-up PROFILES=etl,governance`; the Trino tables
 # and the dbt manifest exist after the pipeline ran (`make demo-m2`). Copies the manifest the Dagster code location parsed
 # to build/metadata/manifest.json (the ingestion container reads it from there), then runs the one-shot container.
 set -eu

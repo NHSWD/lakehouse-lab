@@ -46,7 +46,7 @@ EVAL_TIMEOUT = 4 * 3600
 def profiles(services: set[str], requested: str = DEFAULT_PROFILES) -> list[str]:
     """The profiles the demo judges: all of etl, governance, bi and ai are required (the chat needs the gold tables)."""
     if missing := [s for s in NEEDED if s not in services]:
-        raise DemoError(f"not running: {missing}; start with make up PROFILES={requested}")
+        raise DemoError(f"not running: {missing}; start with make compose-up PROFILES={requested}")
     if set(requested.split(",")) != set(DEFAULT_PROFILES.split(",")):
         raise DemoError(f"demo-m5 judges PROFILES={DEFAULT_PROFILES}, not {requested}")
     return ALL
@@ -201,7 +201,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--days", type=int, default=demo_m2.DEFAULT_DAYS, help="simulated days after the history")
     p.add_argument("--skip-pipeline", action="store_true", help="judge the data already there")
     p.add_argument("--skip-eval", action="store_true", help="leave out the live eval (an hour on a 7B model)")
-    p.add_argument("--profiles", default=os.environ.get("PROFILES") or DEFAULT_PROFILES, help="what `make up` started")
+    p.add_argument(
+        "--profiles", default=os.environ.get("PROFILES") or DEFAULT_PROFILES, help="what `make compose-up` started"
+    )
     a = p.parse_args(argv)
     if not 1 <= a.orders <= gen.MAX_ORDERS:
         p.error(f"--orders must be in 1..{gen.MAX_ORDERS}")

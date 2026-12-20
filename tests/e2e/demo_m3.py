@@ -10,8 +10,8 @@
 6. break a gold contract and a silver test in a copy of the dbt project: the build stops (tests/e2e/verify_m3.py)
 7. report: `docker stats` against ADR-0002 (reported, never a failure), written to stdout and build/m3-demo-report.md
 
-Needs the stack up (`make up PROFILES=etl,governance`, which the Makefile target does) and COMPOSE_ENV_FILES at .env.
-Stdlib only on the host. Exit 0 = every check passed, 1 = a check or a run failed.
+Needs the stack up (`make compose-up PROFILES=etl,governance`, which the Makefile target does) and COMPOSE_ENV_FILES
+at .env. Stdlib only on the host. Exit 0 = every check passed, 1 = a check or a run failed.
 """
 
 from __future__ import annotations
