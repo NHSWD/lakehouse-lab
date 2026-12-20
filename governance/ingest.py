@@ -1,6 +1,6 @@
 """Metadata ingestion into OpenMetadata and the landing edges of the lineage (issue #147, ADR-0006 s4, s5).
 
-Runs inside the `openmetadata-ingestion` one-shot container (`make metadata-ingest`), not on the host:
+Runs inside the `openmetadata-ingestion` Job (`make metadata-ingest`), not on the host:
   1. Trino   -> tables and columns of bronze, silver and gold (the star schema), read as `svc-e2e` over HTTPS
   2. dbt     -> descriptions, tests, table lineage (source -> silver -> gold) and the `pii` tags (a classification)
   3. Dagster -> the pipelines and their tasks
@@ -334,7 +334,7 @@ def main(env=os.environ) -> int:
     api = env.get("OPENMETADATA_API", "http://openmetadata-server:8585/api")
     manifest = env.get("DBT_MANIFEST", "/data/manifest.json")
     if not Path(manifest).is_file():
-        print(f"no {manifest}: run `make metadata-ingest`, which copies it from the Dagster container", file=sys.stderr)
+        print(f"no {manifest}: run `make metadata-ingest`, which copies it from the Dagster pod", file=sys.stderr)
         return 2
     wait_for(f"{api}/v1/system/version")
     jwt = om_token(api, env)

@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None, cluster: Cluster | None = None) -> int:
     for name in ("up", "smoke", "forward"):
         sub.add_parser(name).add_argument("--profiles", default="core")
     sub.choices["up"].add_argument("--keep-governance", action="store_true", help="add governance if it is installed")
-    for name in ("doctor", "deps", "down", "reset"):
+    for name in ("doctor", "deps", "down", "reset", "metadata-ingest"):
         sub.add_parser(name)
     a = ap.parse_args(argv)
     c = cluster or Cluster()
@@ -93,6 +93,8 @@ def main(argv: list[str] | None = None, cluster: Cluster | None = None) -> int:
             Smoke(c, normalize_profiles(a.profiles)).run_all()
         elif a.cmd == "forward":
             return forward(c, normalize_profiles(a.profiles))
+        elif a.cmd == "metadata-ingest":
+            c.metadata_ingest()
         elif a.cmd == "down":
             c.down()
         elif a.cmd == "reset":

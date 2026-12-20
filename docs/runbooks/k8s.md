@@ -75,8 +75,13 @@ In order:
 After a failed check, `uv run python -m tests.e2e.demo_m6 --resume` repeats the checks against the existing cluster
 (`--keep` leaves the releases installed, `--skip-eval` leaves out the eval).
 
-Not covered on Kubernetes: the OpenMetadata ingestion (`scripts/metadata_ingest.sh` and `openmetadata-ingestion` are Compose
-only; the image has no workload in the charts), so the catalog is empty there. `verify_m2` to `verify_m5` do not need it.
+`demo-m6` does not fill the catalog (`verify_m2` to `verify_m5` do not need it); run `make metadata-ingest` for that.
+
+## OpenMetadata ingestion: `make metadata-ingest`
+Needs `etl` and `governance` installed and a pipeline run (`make demo-m2`). It renders the `openmetadata-ingestion` Job (disabled in the
+governance chart, so `make up` never starts it), copies `governance/ingest.py` and the dbt manifest of the Dagster pod into ConfigMaps,
+replaces the previous Job, waits for it and prints its log. Superset dashboards are ingested when `bi` is installed. A failed run
+keeps its pod: `kubectl -n lakehouse-governance logs job/openmetadata-ingestion`. `make smoke` verifies tags and lineage once it ran.
 
 ## Measured results
 2026-12-20, M1 Max, 10000 orders, all six profiles, `qwen2.5:7b` on the host. One `make demo-m6` run from a clean state passed

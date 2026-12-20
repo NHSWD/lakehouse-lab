@@ -103,7 +103,7 @@ class GovernanceSmoke(SmokeBase):
             "h = {'Authorization': 'Bearer ' + g['om_token'](api)}\n"
             "try:\n    g['request']('GET', api + '/v1/services/databaseServices/name/' + g['TRINO_SERVICE'], headers=h)\n"  # noqa: E501
             "except RuntimeError as e:\n    if 'HTTP 404' not in str(e):\n        raise\n"
-            "    print('skip: metadata checks (no ingested Trino service; ingestion on Kubernetes is issue #266)')\n"
+            "    print('skip: metadata checks (no ingested Trino service; run make demo-m2, make metadata-ingest)')\n"
             "else:\n    sys.exit(g['verify']())\n"
         )
         print(self.py("governance", "deploy/audit-writer", code), end="")

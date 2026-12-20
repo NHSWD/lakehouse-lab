@@ -6,7 +6,7 @@
    hashed and denied results, `ai-agent` running as `analyst`, a Polaris denial
 3. the Dagster and JupyterLab proxies redirect to the Keycloak login
 4. the audit log holds those queries with the persona's identity (governance/check_audit.py)
-5. OpenMetadata PII tags and lineage: reported as skipped, there is no ingestion on Kubernetes until #266
+5. `make metadata-ingest`, then the PII tags and the landing-to-gold lineage in OpenMetadata
 6. break a gold contract and a silver test in a copy of the dbt project: the build stops (tests/e2e/verify_m3.py)
 7. report: `kubectl top` against ADR-0002 (reported, never a failure), written to stdout and build/m3-demo-report.md
 
@@ -38,7 +38,13 @@ ROOT = Path(__file__).resolve().parents[2]
 VERIFY = ROOT / "tests" / "e2e" / "verify_m3.py"
 REPORT = ROOT / "build" / "m3-demo-report.md"
 PROFILES = ["core", "etl", "governance"]
-SKIPPED_METADATA = "skipped: no OpenMetadata ingestion on Kubernetes until #266"
+K8S_PY = ROOT / "scripts" / "k8s.py"
+INGEST = ROOT / "governance" / "ingest.py"
+# criterion -> a line printed by `governance/ingest.py --verify`
+METADATA_CRITERIA = (
+    ("OpenMetadata: PII tags on silver.customers", "pii classification on silver.customers"),
+    ("OpenMetadata: lineage landing -> gold", "lineage landing -> bronze -> silver -> gold"),
+)
 LINE = re.compile(r"^(ok|FAIL): (.*)$")
 # M3 acceptance criteria -> a line printed by the governance check scripts (an `ok:` line containing the text)
 PERSONA_CRITERIA = (
@@ -122,6 +128,20 @@ def sso(env: dict[str, str]) -> list[Check]:
         login = fetch_status(location)[0] if location.startswith("http") else 0
         checks.append(sso_check(name, status, location, login, issuer))
     return checks
+
+
+def metadata_checks(wanted: tuple[tuple[str, str], ...] = METADATA_CRITERIA) -> list[Check]:
+    """`make metadata-ingest`, then `ingest.py --verify` in the audit-writer pod, which reaches OpenMetadata."""
+    code, out = run_script([sys.executable, str(K8S_PY), "metadata-ingest"])
+    print(out, flush=True)
+    if code:
+        return [("OpenMetadata: metadata ingestion", False, (out.strip().splitlines() or ["no output"])[-1])]
+    args = ("audit-writer", "python", "-", "--verify")
+    p = demo_m2.on_stack("exec", *args, stdin=INGEST.read_text(), timeout=600)
+    out = p.stdout + p.stderr
+    print(out, flush=True)
+    lines = parse_lines(out)
+    return [script_checks("metadata", p.returncode, lines, out), *criteria("", lines, wanted)]
 
 
 def gate_checks(res: dict) -> list[Check]:
@@ -269,7 +289,7 @@ def demo(orders: int, days: int, events: int) -> int:
         lines = parse_lines(out)
         checks += [script_checks("audit log", code, lines, out), *criteria("", lines, AUDIT_CRITERIA)]
 
-        checks.append(("OpenMetadata: PII tags and landing-to-gold lineage", None, SKIPPED_METADATA))
+        checks += metadata_checks()
         checks += gate_checks(verify("gate"))
 
     after = demo_m2.sample(ids)

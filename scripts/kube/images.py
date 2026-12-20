@@ -12,6 +12,11 @@ IMAGES = {  # tag -> (build context, dockerfile), relative to the repo root; the
     "lakehouse/spark:4.1.4-iceberg1.12.0": ("deploy/images/spark", "deploy/images/spark/Dockerfile", "etl"),
     "lakehouse/dagster:1.13.33": (".", "deploy/images/dagster/Dockerfile", "etl"),
     "lakehouse/jupyterlab:4.6.7": ("deploy/images/jupyter", "deploy/images/jupyter/Dockerfile", "etl"),
+    "lakehouse/openmetadata-ingestion:2.1.1.0": (
+        "deploy/images/openmetadata-ingestion",
+        "deploy/images/openmetadata-ingestion/Dockerfile",
+        "governance",
+    ),
     "lakehouse/superset:6.1.0": ("deploy/images/superset", "deploy/images/superset/Dockerfile", "bi"),
     "lakehouse/ai:1": ("deploy/images/ai", "deploy/images/ai/Dockerfile", "ai"),
     "lakehouse/dagster-exporter:0.1.0": (

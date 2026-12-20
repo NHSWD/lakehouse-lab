@@ -39,16 +39,16 @@ Decisions the ADR left to G3:
 - **Trust:** the receiver checks a bearer secret (`AUDIT_INGEST_TOKEN`), the port is not published.
 
 ## Metadata ingestion and lineage (issue #147, ADR-0006 s4, s5)
-`make metadata-ingest` (needs `make compose-up PROFILES=etl,governance` and a pipeline run) copies the dbt manifest out of the Dagster
-container and runs the one-shot `openmetadata-ingestion` container (`ingest.py`, scale 0 so `make compose-up` never starts it):
+`make metadata-ingest` (needs `make up PROFILES=etl,governance` and a pipeline run) copies the dbt manifest out of the Dagster
+pod and runs the `openmetadata-ingestion` Job (`ingest.py`; disabled in the governance chart so `make up` never starts it):
 - Trino (as `svc-e2e`, HTTPS, verified certificate): tables and columns of bronze, silver and gold.
 - dbt: descriptions, tests, the source -> silver -> gold lineage and the `pii` tags (classification `dbtTags`). The tags come from
   `tags: [pii]` beside `meta: {pii: true}` in the dbt files; a unit test keeps the two lists equal.
 - Dagster: pipelines and tasks (the connector gives no table edges).
 - Landing: the landing bucket, shop API and Redpanda topic as `landing.*` containers with edges into the bronze tables. No tool
   reports these (Spark and dlt emit no lineage; Spark OpenLineage is out of scope), so `ingest.py` writes them, mirroring `LANDING`.
-Result: landing -> bronze -> silver -> gold in the OpenMetadata UI (port 8585). `python -m governance.ingest --verify` (run through
-`smoke-governance`) checks the PII tags and the upstream of `gold.fct_order_items`.
+Result: landing -> bronze -> silver -> gold in the OpenMetadata UI (port 8585). `python -m governance.ingest --verify` (run by
+`make smoke` once the ingestion ran) checks the PII tags and the upstream of `gold.fct_order_items`.
 The ingestion signs in as the OpenMetadata admin with the generated `OPENMETADATA_ADMIN_PASSWORD`. OpenMetadata has no setting
 for the initial password, so on a fresh server the first run rotates the product's initial one (`INITIAL_ADMIN_PASSWORD`, used
 only for that) to the generated one. The UI is on loopback only; its own basic auth is the documented M3 gap.

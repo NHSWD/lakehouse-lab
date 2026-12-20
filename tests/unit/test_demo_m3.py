@@ -151,8 +151,26 @@ def test_rejects_bad_scale():
     assert p.returncode == 2
 
 
-def test_the_catalog_checks_of_m3_and_m4_are_skipped_until_266():
-    name, ok, detail = demo_m4.metadata_checks()
-    assert ok is None and "#266" in detail
-    assert "| SKIP |" in demo_m3.render(1, [], [(name, ok, detail)], [])
-    assert "PASS" not in demo_m3.render(1, [], [(name, ok, detail)], [])
+def fake_metadata(monkeypatch, ingest_code=0, out="ok: pii classification on silver.customers: []\n"):
+    out += "ok: lineage landing -> bronze -> silver -> gold.fct_order_items\n"
+    out += "ok: 2 Superset dashboard(s) trace to gold\n"
+    calls = []
+    monkeypatch.setattr(demo_m3, "run_script", lambda args: calls.append(args) or (ingest_code, "log\nboom\n"))
+    done = subprocess.CompletedProcess([], 0, out, "")
+    monkeypatch.setattr(demo_m3.demo_m2, "on_stack", lambda *a, **k: calls.append(a) or done)
+    return calls
+
+
+def test_the_catalog_checks_ingest_first_and_then_verify(monkeypatch):
+    calls = fake_metadata(monkeypatch)
+    for checks in (demo_m3.metadata_checks(), demo_m4.metadata_checks()):
+        assert all(ok for _, ok, _ in checks), checks
+    assert calls[0][-1] == "metadata-ingest" and calls[1][-1] == "--verify"
+
+
+def test_the_catalog_checks_fail_when_the_ingestion_or_a_line_is_missing(monkeypatch):
+    calls = fake_metadata(monkeypatch, ingest_code=1)
+    ((_, ok, detail),) = demo_m3.metadata_checks()
+    assert not ok and detail == "boom" and len(calls) == 1
+    fake_metadata(monkeypatch, out="")
+    assert [ok for _, ok, _ in demo_m3.metadata_checks()] == [True, False, True]
