@@ -32,23 +32,15 @@ make reset CONFIRM=yes       # deletes the cluster, the Compose volumes and .env
 RAM budget of `deploy/budgets.toml` (ADR-0002). `PROFILES` accepts only `a-z 0-9 , space -`.
 Like `make pr-ready PR=...`, `make up PROFILES=...` carries an argument, so it is not in the permission allow list and prompts.
 
-### Compose (demos only)
-
-The demos below still run on Docker Compose: they start it with `make compose-up PROFILES=...`, and `make compose-down` stops
-it (data volumes are kept). Do not run Compose and minikube at the same time: they share the Docker VM and the host ports.
-`compose-up` runs `scripts/budget.py`, which renders the config (`docker compose config --format json`), sums `mem_limit` of the
-selected services and refuses, with a per-profile breakdown, when the sum exceeds 24 GiB or when any service has no `mem_limit`
-or is not in exactly one profile (ADR-0002). The documented combinations in `deploy/budgets.toml` are checked in CI by
-`python3 scripts/budget.py smoke`, which also validates every service of every profile (`--profile '*'`) so a misspelled profile
-is caught. Limits are multiplied by replicas (`scale` / `deploy.replicas`).
-
 ### Change a host port
 
-`deploy/ports.toml` holds the project defaults; `make forward` reads that file. To move a port of the Compose stack on your
-machine, edit its `PORT_<NAME>` line in `.env` (e.g. `PORT_TRINO` for the `trino` entry) and run `make compose-up`; Compose,
-`make doctor` and the Compose smoke scripts follow it. `make compose-up` and `make env` add the port variables (and
-`JUPYTER_TOKEN`) a `.env` lacks and keep the ones it has, so to take a changed default, delete that line from `.env`. Settings
-that carry a host address, such as `S3_ENDPOINT` for host runs, are changed separately.
+`deploy/ports.toml` holds the project defaults; `make forward` and the demos' port forwards read that file.
+
+## Demos on minikube
+
+`make demo-m1` to `make demo-m6` run on minikube: each installs its profiles with `make up` and opens its own port
+forwards, so stop `make forward` first. They need empty bronze and topic (see the runbooks). The OpenMetadata checks of
+demo-m3 and demo-m4 are skipped until #266.
 
 ## M2 demo: `make demo-m2`
 

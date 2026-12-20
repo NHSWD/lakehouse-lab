@@ -1,24 +1,20 @@
 #!/usr/bin/env python3
-"""M6 parity between the Compose and the Kubernetes stack (issue #235, docs/milestones/M6.md).
+"""M6 checks of what the cluster answers after the pipeline ran (issue #235, docs/milestones/M6.md).
 
-snapshot compose|k8s  what the running stack answers, after the same pipeline ran on it:
-                      writes build/m6-snapshot-<stack>.json
-                      gold    row count and order-insensitive checksum of every gold table (Trino)
-                      metrics every governed metric per persona (Cube REST)
-                      access  count and checksum of dim_customer and fct_order_items as each persona reads them in Trino
-                              (masks and row filters); the auditor is refused
-                      audit   who the audit log names for Cube's queries: persona, svc-cube, ai-agent
-compare               the two snapshots are equal; writes build/m6-parity.md
+gold    every gold table has a row count and a checksum (Trino)
+metrics every governed metric per persona answers (Cube REST)
+access  dim_customer and fct_order_items as each persona reads them in Trino: the regional analyst sees only some
+        rows and the auditor is refused
+audit   the audit log names every persona, svc-cube and ai-agent for Cube's queries
 
-Needs `etl`, `governance`, `bi` and `ai` up (on k8s with `make forward`) and the pipeline run.
+Needs `etl`, `governance`, `bi` and `ai` installed, the port forwards and the pipeline run.
 Prints `ok:` / `FAIL:` lines; exit 0 = every check held.
-Usage: python -m tests.e2e.verify_m6 snapshot compose|k8s [--env PATH] | compare
+Usage: python -m tests.e2e.verify_m6 [--env PATH]
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import time
 from pathlib import Path
@@ -28,8 +24,6 @@ from tests.e2e import verify_m4, verify_m5
 from tests.e2e.verify_m4 import METRICS, PERSONAS, expect
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "build"
-STACKS = ("compose", "k8s")
 GOLD = (
     "daily_revenue",
     "dim_customer",
@@ -45,7 +39,6 @@ TRINO_PERSONAS = ("data_engineer", "analyst", "regional_analyst", "data_scientis
 CHAT_PERSONAS = verify_m5.CHAT_PERSONAS
 SVC_CUBE = "service-account-svc-cube"
 AGENT_TAG = "ai-agent"
-SECTIONS = ("gold", "metrics", "access", "audit")
 # when this stack ran the load: _ingested_at, and the dlt load id (a timestamp) in the name of the landing file
 LOAD_COLUMNS = {"_ingested_at", "_source_file"}
 
@@ -128,90 +121,27 @@ def audit(env: dict) -> list[str]:
     return lines
 
 
-def path(stack: str) -> Path:
-    return OUT / f"m6-snapshot-{stack}.json"
-
-
-def snapshot(stack: str, env: dict) -> None:
-    os.environ["STACK"] = stack
-    state: dict = {"stack": stack}
+def check(env: dict) -> None:
+    state: dict = {}
     for name, take in (("gold", gold), ("metrics", metrics), ("access", access), ("audit", audit)):
         try:
             state[name] = take(env)
         except Exception as e:  # noqa: BLE001 - report it and take the remaining sections
-            expect(f"snapshot {stack}: {name}", False, repr(e))
+            expect(f"{name}: answered", False, repr(e))
             continue
-        expect(f"snapshot {stack}: {name} ({len(state[name])} entries)", bool(state[name]))
+        expect(f"{name}: answered ({len(state[name])} entries)", bool(state[name]))
     if "access" in state:
         access_checks(state["access"])
     if "audit" in state:
         expect("audit: every persona, svc-cube and ai-agent are named", audit_complete(state["audit"]), state["audit"])
-    OUT.mkdir(exist_ok=True)
-    path(stack).write_text(json.dumps(state, indent=1, sort_keys=True) + "\n")
-
-
-def equal(a: object, b: object) -> bool:
-    """Numbers (Cube answers strings) within verify_m4.RELATIVE, everything else exactly."""
-    if isinstance(a, str) and isinstance(b, str):
-        try:
-            return verify_m4.same([a, b])
-        except ValueError:
-            return a == b
-    return a == b
-
-
-def differences(left: dict, right: dict) -> dict[str, list[str]]:
-    """section -> keys that differ or are on one side only; an absent or empty section is a difference."""
-    out = {}
-    for section in SECTIONS:
-        a, b = left.get(section), right.get(section)
-        if not a or not b:
-            out[section] = ["(section missing)"]
-        elif isinstance(a, list):
-            out[section] = sorted(set(a) ^ set(b))
-        else:
-            out[section] = sorted(k for k in a.keys() | b.keys() if not equal(a.get(k), b.get(k)))
-    return out
-
-
-def report(left: dict, right: dict, diff: dict) -> str:
-    def cell(value: object) -> str:
-        return f"{value['rows']} rows, {value['checksum']}" if isinstance(value, dict) else str(value)
-
-    lines = ["# M6 parity: Compose vs Kubernetes", "", "| section | result | entries |", "|---|---|---|"]
-    lines += [f"| {s} | {'DIFFERENT' if diff[s] else 'equal'} | {len(left.get(s, []))} |" for s in SECTIONS]
-    for section in SECTIONS:
-        a, b = left.get(section) or {}, right.get(section) or {}
-        lines += ["", f"## {section}", "", "| entry | compose | k8s |", "|---|---|---|"]
-        if isinstance(a, list):
-            lines += [f"| {x} | {'yes' if x in a else 'no'} | {'yes' if x in b else 'no'} |" for x in sorted({*a, *b})]
-        else:
-            lines += [f"| {k} | {cell(a.get(k))} | {cell(b.get(k))} |" for k in sorted({*a, *b})]
-    return "\n".join(lines) + "\n"
-
-
-def compare() -> None:
-    left, right = (json.loads(path(s).read_text()) for s in STACKS)
-    diff = differences(left, right)
-    for section, keys in diff.items():
-        expect(f"parity: {section} is the same on Compose and Kubernetes", not keys, keys[:20])
-    (OUT / "m6-parity.md").write_text(report(left, right, diff))
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("action", choices=("snapshot", "compare"))
-    ap.add_argument("stack", nargs="?", choices=STACKS)
     ap.add_argument("--env", default=os.environ.get("LAKEHOUSE_ENV_FILE", str(ROOT / ".env")))
     args = ap.parse_args(argv)
-    if (args.action == "snapshot") != bool(args.stack):
-        ap.error("snapshot needs compose or k8s; compare takes no stack")
     verify_m4.failures.clear()
-    if args.action == "compare":
-        compare()
-    else:
-        os.environ.setdefault("COMPOSE_ENV_FILES", args.env)
-        snapshot(args.stack, read_values(Path(args.env).read_text()))
+    check(read_values(Path(args.env).read_text()))
     return 1 if verify_m4.failures else 0
 
 

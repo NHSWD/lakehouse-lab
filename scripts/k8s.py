@@ -38,7 +38,7 @@ from kube.common import (  # noqa: E402, F401
     require_minikube,
     run,
 )
-from kube.forward import CONTAINER_KEY, FORWARDS, forward, forward_plan  # noqa: E402, F401
+from kube.forward import CONTAINER_KEY, FORWARDS, forward, forward_plan, forwarding  # noqa: E402, F401
 from kube.images import IMAGES  # noqa: E402, F401
 from kube.render import (  # noqa: E402, F401
     DB_SCRIPTS,

@@ -21,23 +21,21 @@ make down                                    # uninstalls the releases, keeps th
 make stack-unlock
 ```
 The verify scripts take `STACK=k8s` and, with `governance` and `bi`, `TRINO_AUTH=oauth2 BI_SSO=true`, against the forwarded
-ports: `uv run python -m tests.e2e.verify_m4` (and `verify_m5`, `verify_m6 snapshot k8s`).
+ports: `uv run python -m tests.e2e.verify_m4` (and `verify_m5`, `verify_m6`).
 
 ## M6 demo
 ```sh
 make reset CONFIRM=yes    # clean state: deletes the cluster, the Compose volumes and .env
-make demo-m6                  # ORDERS=1000 changes the scale (default 10000)
+make demo-m6             # ORDERS=1000 changes the scale (default 10000)
 ```
 In order:
-1. Compose `etl,governance,bi,ai` as the Compose project `lakehouse-m6` with its own empty volumes: pipeline, `verify_m6
-   snapshot compose`, then `down -v` of that project only. The volumes of the usual `lakehouse` project are not touched.
-2. `make up` with all six profiles, `make smoke`, port-forwards, the same pipeline through Dagster.
-3. With `STACK=k8s`: the `verify_m2` checks (reconciliation, dropped file, maintenance), the `verify_m3` gate, `verify_m4`
-   (including Grafana and the RAM panels against `kubectl top`), `verify_m5`, `make eval-ai`'s live suite, `verify_m6 snapshot k8s`.
-4. `verify_m6 compare` (`build/m6-parity.md`), the report `build/m6-demo-report.md`, `make down`.
+1. `make up` with all six profiles, `make smoke`, port-forwards, the same pipeline through Dagster.
+2. With `STACK=k8s`: the `verify_m2` checks (reconciliation, dropped file, maintenance), the `verify_m3` gate, `verify_m4`
+   (including Grafana and the RAM panels against `kubectl top`), `verify_m5`, `make eval-ai`'s live suite, `verify_m6`.
+3. The report `build/m6-demo-report.md`, `make down`.
 
-After a failed check on the Kubernetes side, `uv run python -m tests.e2e.demo_m6 --from k8s` repeats steps 2 to 4 against the
-existing cluster and keeps the Compose snapshot (`--keep` leaves the releases installed, `--skip-eval` leaves out the eval).
+After a failed check, `uv run python -m tests.e2e.demo_m6 --resume` repeats the checks against the existing cluster
+(`--keep` leaves the releases installed, `--skip-eval` leaves out the eval).
 
 Not covered on Kubernetes: the OpenMetadata ingestion (`scripts/metadata_ingest.sh` and `openmetadata-ingestion` are Compose
 only; the image has no workload in the charts), so the catalog is empty there. `verify_m2` to `verify_m5` do not need it.
@@ -97,6 +95,8 @@ Node `minikube`: 21.48 GiB memory, `kubectl top node` at the end: 13032Mi used (
 | total | 13.00 | | 19.81 | | 11.86 |
 
 ### Parity output
+Historical: taken while the Compose side of demo-m6 still existed (removed in #278).
+
 `build/m6-parity.md` of that run. Checksums leave out `_ingested_at` and `_source_file` (the file name holds the dlt load id, a
 timestamp).
 

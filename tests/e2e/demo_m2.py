@@ -1,8 +1,8 @@
-"""`make demo-m2`: run the M2 pipeline through Dagster on a running `etl` stack and judge the result.
+"""`make demo-m2`: run the M2 pipeline through Dagster on minikube (`etl`) and judge the result.
 
 1. produce the clickstream events, then for each simulated day (history, day 1, day 2, ...) launch the job `daily_batch`
    (batch files, shop API through dlt, clickstream sink, then `dbt build` with the SCD2 snapshot) and wait, sampling
-   `docker stats` meanwhile; the last day replays the events (at-least-once delivery)
+   `kubectl top` meanwhile; the last day replays the events (at-least-once delivery)
 2. check that the last run materialized every asset with lineage, that the expected dbt tests exist and passed
 3. reconcile landing = bronze and bronze -> silver for every source, the star schema, Trino against DuckDB
 4. run Iceberg maintenance and check files, snapshots and results; drop a file from the manifest (#89); run the sample
@@ -11,7 +11,8 @@
 
 The M1 slice (orders -> bronze -> silver -> gold, Trino = DuckDB) is the first part of this run, and `make demo-m1`
 runs this demo.
-Needs the stack up and COMPOSE_ENV_FILES pointing at .env (the Makefile target does both). Stdlib only on the host.
+Needs `make up PROFILES=etl` (the Makefile target runs it) and LAKEHOUSE_ENV_FILE at .env; the port forwards are
+opened for the length of the run. Stdlib only on the host.
 Exit 0 = every check passed, 1 = a check or a run failed.
 """
 
@@ -34,10 +35,8 @@ from scripts import budget, gen_env
 from tests.e2e import stack
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPOSE = stack.COMPOSE
 VERIFY = ROOT / "tests" / "e2e" / "verify_m2.py"
 REPORT = ROOT / "build" / "m2-demo-report.md"
-PROFILES = ["core", "etl"]  # `make demo-m3` adds "governance" (tests/e2e/demo_m3.py)
 JOB = "daily_batch"
 MAINTENANCE_JOB = "maintenance"
 NOTEBOOKS = "/home/jupyter/work"
@@ -96,7 +95,36 @@ RELATIONSHIP_PREFIXES = (
 TOLERANCE = 0.15  # ADR-0002: amend when a profile exceeds its budget by more than this
 RUN_TIMEOUT = 3000
 
-Check = tuple[str, bool, str]  # name, passed, detail
+Check = tuple[str, bool | None, str]  # name, passed (None: skipped, never a pass), detail
+
+
+def result(ok: bool | None) -> str:
+    return "SKIP" if ok is None else "PASS" if ok else "FAIL"
+
+
+def failures(checks: list[Check]) -> list[str]:
+    return [name for name, ok, _ in checks if ok is not None and not ok]
+
+
+def passed(demo: str, checks: list[Check], report: Path) -> str:
+    skipped = sum(ok is None for _, ok, _ in checks)
+    note = f" ({skipped} check(s) skipped, not passed)" if skipped else ""
+    return f"{demo} passed{note}; report: {report}"
+
+
+def env_path() -> Path:
+    return Path(os.environ.get("LAKEHOUSE_ENV_FILE") or ROOT / ".env").resolve()
+
+
+def cluster_budget(profiles: list[str]) -> budget.Report:
+    """The memory limits of the running pods of `profiles` against the ADR-0002 caps (the namespace quotas)."""
+    table = budget.load_table()
+    per_service = {
+        service: (stack.SERVICES[service], limit, 1)
+        for service, limit in on_stack("limits").items()
+        if stack.SERVICES.get(service) in profiles
+    }
+    return budget.Report(list(profiles), per_service, [], int(table.limit_gib * budget.GIB), table)
 
 
 class DemoError(Exception):
@@ -104,9 +132,9 @@ class DemoError(Exception):
 
 
 def on_stack(method: str, *args, **kwargs):
-    """A call on the stack backend (tests/e2e/stack.py) with this run's profiles; its errors are demo errors."""
+    """A call on the stack backend (tests/e2e/stack.py) ; its errors are demo errors."""
     try:
-        return getattr(stack.backend(PROFILES), method)(*args, **kwargs)
+        return getattr(stack.backend(()), method)(*args, **kwargs)
     except stack.StackError as e:
         raise DemoError(str(e)) from e
 
@@ -358,7 +386,7 @@ def memory_report(peak: dict[str, int], after: dict[str, int], rendered: budget.
     def mib(b: int) -> str:
         return f"{b / 2**20:.0f}"
 
-    lines = ["| service | profile | after run MiB | peak MiB | mem_limit MiB |", "|---|---|---|---|---|"]
+    lines = ["| service | profile | after run MiB | peak MiB | limit MiB |", "|---|---|---|---|---|"]
     for svc, (profile, limit, _) in sorted(rendered.per_service.items(), key=lambda i: (i[1][0], i[0])):
         if svc in after:  # one-shot jobs have exited
             lines.append(f"| {svc} | {profile} | {mib(after[svc])} | {mib(peak.get(svc, 0))} | {mib(limit)} |")
@@ -390,11 +418,11 @@ def render(orders: int, runs: list[tuple[str, float]], checks: list[Check], pari
     lines = [f"# M2 demo report ({orders} orders)", ""]
     lines += [f"- {label}: Dagster run `{run_id}`, {seconds:.0f}s" for label, (run_id, seconds) in runs]
     lines += ["", "## Checks", "", "| result | check | detail |", "|---|---|---|"]
-    lines += [f"| {'PASS' if ok else 'FAIL'} | {name} | {detail} |" for name, ok, detail in checks]
+    lines += [f"| {result(ok)} | {name} | {detail} |" for name, ok, detail in checks]
     lines += ["", "## gold.orders_by_status, Trino | DuckDB", "", "```"]
     res = parity.get("orders_by_status", {"trino": [], "duckdb": []})
     lines += [f"{' '.join(t):<40} | {' '.join(d)}" for t, d in zip(res["trino"], res["duckdb"], strict=False)]
-    lines += ["```", "", "## Memory (`docker stats`) vs ADR-0002", "", *memory, ""]
+    lines += ["```", "", "## Memory (`kubectl top`) vs ADR-0002", "", *memory, ""]
     return "\n".join(lines)
 
 
@@ -454,13 +482,13 @@ def run_notebooks() -> list[Check]:
 
 
 def demo(orders: int, days: int, events: int) -> int:
-    env_file = Path(os.environ.get("COMPOSE_ENV_FILES", ROOT / ".env"))
+    env_file = env_path()
     default = gen_env.load_ports(ROOT / "deploy" / "ports.toml")["CPORT_DAGSTER"]
     cport = gen_env.read_values(env_file.read_text()).get("CPORT_DAGSTER") or default
     url = f"http://{on_stack('address', 'dagster-webserver', cport)}/graphql"
     ps = on_stack("ps")
     ids = {c["Name"]: c["Service"] for c in ps}
-    rendered = budget.check("etl", budget.load_table(), COMPOSE, budget.subprocess_runner)
+    rendered = cluster_budget(["core", "etl"])
     unhealthy = sorted(c["Service"] for c in ps if c.get("Health") not in ("healthy", ""))
     checks: list[Check] = [
         (
@@ -504,7 +532,7 @@ def demo(orders: int, days: int, events: int) -> int:
     REPORT.parent.mkdir(exist_ok=True)
     REPORT.write_text(text)
     print(text)
-    failed = [name for name, ok, _ in checks if not ok]
+    failed = failures(checks)
     if failed:
         print(f"demo-m2 FAILED: {', '.join(failed)}", file=sys.stderr)
         if any("bronze = landing" in f or "every delivery" in f for f in failed):
@@ -513,12 +541,11 @@ def demo(orders: int, days: int, events: int) -> int:
                 file=sys.stderr,
             )
         return 1
-    print(f"demo-m2 passed; report: {REPORT}")
+    print(passed("demo-m2", checks, REPORT))
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    os.environ.setdefault("TRINO_AUTH", "none")  # compose has no default; the demo boots etl without governance
     p = argparse.ArgumentParser(description="Run and verify the M2 pipeline.")
     p.add_argument("--orders", type=int, default=gen.DEFAULT_ORDERS)
     p.add_argument("--days", type=int, default=DEFAULT_DAYS, help="simulated days after the history (default 2)")
@@ -532,8 +559,9 @@ def main(argv: list[str] | None = None) -> int:
     if not 1 <= events <= clicks.MAX_EVENTS:
         p.error(f"--events must be in 1..{clicks.MAX_EVENTS}")
     try:
-        return demo(a.orders, a.days, events)
-    except (DemoError, budget.UsageError, OSError, subprocess.TimeoutExpired) as e:
+        with stack.forwarded(["etl"]):
+            return demo(a.orders, a.days, events)
+    except (DemoError, stack.StackError, budget.UsageError, OSError, subprocess.TimeoutExpired) as e:
         print(f"demo-m2 FAILED: {e}", file=sys.stderr)
         return 1
 

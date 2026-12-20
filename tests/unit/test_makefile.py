@@ -206,47 +206,33 @@ def test_update_pr_rejects_non_digit_pr(pr):
     assert "INJECTED" not in r.stdout.replace("make update-pr PR=<n>", "")
 
 
-def test_demo_m2_starts_etl_then_runs_the_demo():
+def test_demo_m2_installs_etl_then_runs_the_demo():
     r = make("-n", "demo-m2", "ORDERS=1000")
     assert r.returncode == 0
-    assert "compose-up PROFILES" in r.stdout and "tests.e2e.demo_m2" in r.stdout
+    assert "tests.e2e.demo_m2" in r.stdout and '--orders "$ORDERS"' in r.stdout
     assert r.stdout.index("profiles=etl") < r.stdout.index("tests.e2e.demo_m2")
-    assert '--orders "$ORDERS"' in r.stdout
-
-
-def test_demo_m2_keeps_governance_when_trino_runs_in_oauth2_mode():
-    """#167: demo-m2 must not restart Trino with TRINO_AUTH=none under a running governance profile."""
-    out = make("-n", "demo-m2").stdout
-    assert "authentication.type=oauth2" in out and "profiles=etl,governance" in out
-    assert out.index("authentication.type=oauth2") < out.index('compose-up PROFILES="$profiles"')
-
-
-def test_demo_m2_is_listed_in_help():
     assert "demo-m2" in make("help").stdout
 
 
-def test_demo_m3_starts_etl_and_governance_then_runs_the_demo():
-    r = make("-n", "demo-m3", "ORDERS=1000")
+def test_demo_m2_keeps_governance_when_it_is_installed():
+    """#167: demo-m2 must not switch Trino to no login under an installed governance profile."""
+    out = make("-n", "demo-m2").stdout
+    assert "lakehouse-governance get statefulset keycloak" in out and "profiles=etl,governance" in out
+    assert out.index("statefulset keycloak") < out.index('up PROFILES="$profiles"')
+
+
+@pytest.mark.parametrize(
+    ("target", "profiles"),
+    [("demo-m3", "etl,governance"), ("demo-m4", "etl,governance,bi,obs"), ("demo-m5", "etl,governance,bi,ai")],
+)
+def test_demo_installs_its_profiles_then_runs(target, profiles):
+    r = make("-n", target, "ORDERS=1000")
     assert r.returncode == 0
-    assert "PROFILES=etl,governance" in r.stdout and "tests.e2e.demo_m3" in r.stdout
-    assert r.stdout.index("PROFILES=etl,governance") < r.stdout.index("tests.e2e.demo_m3")
+    assert r.stdout.index(profiles) < r.stdout.index(f"tests.e2e.{target.replace('-', '_')}")
     assert '--orders "$ORDERS"' in r.stdout
-    assert "demo-m3" in make("help").stdout
+    assert target in make("help").stdout
 
 
-def test_demo_m4_starts_the_four_profiles_then_runs_the_demo():
-    r = make("-n", "demo-m4", "ORDERS=1000")
-    assert r.returncode == 0
-    assert "etl,governance,bi,obs" in r.stdout and "tests.e2e.demo_m4" in r.stdout
-    assert r.stdout.index("etl,governance,bi,obs") < r.stdout.index("tests.e2e.demo_m4")
-    assert "--group e2e" in r.stdout and '--orders "$ORDERS"' in r.stdout
-    assert "demo-m4" in make("help").stdout
-
-
-def test_demo_m5_starts_the_ai_profiles_then_runs_the_demo():
-    r = make("-n", "demo-m5", "ORDERS=1000")
-    assert r.returncode == 0
-    assert "etl,governance,bi,ai" in r.stdout and "tests.e2e.demo_m5" in r.stdout
-    assert r.stdout.index("etl,governance,bi,ai") < r.stdout.index("tests.e2e.demo_m5")
-    assert "--group e2e" in r.stdout and '--orders "$ORDERS"' in r.stdout and "BI_SSO=true" in r.stdout
-    assert "demo-m5" in make("help").stdout
+@pytest.mark.parametrize("target", [f"demo-m{n}" for n in range(1, 7)])
+def test_demos_use_no_compose(target):
+    assert "compose" not in make("-n", target).stdout.lower()

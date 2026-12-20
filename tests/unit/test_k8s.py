@@ -310,11 +310,28 @@ def test_the_driver_neither_runs_compose_nor_reads_the_compose_directory():
     assert not re.search(r'deploy/compose|"compose"|docker compose', driver_source())
 
 
-def test_up_restarts_deployments_and_statefulsets_when_an_image_changed(tmp_path, monkeypatch):
+def up_calls(tmp_path, monkeypatch, releases: str) -> list:
+    """`up core` with a rebuilt superset image; `releases` is what `helm list -q` prints."""
     calls = []
+
+    def pod(name, image, owner="ReplicaSet"):
+        meta = {"name": name, "ownerReferences": [{"kind": owner}]}
+        return {"metadata": meta, "spec": {"containers": [{"image": image}]}}
+
+    pods = [
+        pod("superset-1", "lakehouse/superset:6.1.0"),
+        pod("opensearch-0", "opensearchproject/opensearch:3.4.0", "StatefulSet"),
+        pod("superset-init-1", "lakehouse/superset:6.1.0", "Job"),
+    ]
 
     def fake(argv, stdin, timeout):
         calls.append(list(argv))
+        if argv[0] == "helm" and "list" in argv:
+            return 0, releases, ""
+        if "pods" in argv:
+            return 0, json.dumps({"items": pods}), ""
+        if "deployment,statefulset" in argv:
+            return 0, "deployment.apps/superset\n", ""
         return 0, "Running" if "status" in argv else "", ""
 
     env = tmp_path / ".env"
@@ -329,8 +346,20 @@ def test_up_restarts_deployments_and_statefulsets_when_an_image_changed(tmp_path
     monkeypatch.setattr(c, "trino_config", lambda src, values: src)
     monkeypatch.setattr(Path, "is_dir", lambda self: True)
     c.up(["core"])
-    restarts = [a[a.index("rollout") :] for a in calls if "rollout" in a]
-    assert restarts == [["rollout", "restart", "deployment,statefulset"]]
+    return calls
+
+
+def test_up_replaces_only_the_pods_of_a_rebuilt_image_without_a_surge(tmp_path, monkeypatch):
+    calls = up_calls(tmp_path, monkeypatch, "lh-core\n")
+    assert not [a for a in calls if "restart" in a], "rollout restart surges past the namespace quota"
+    assert [a[a.index("delete") :] for a in calls if "delete" in a] == [["delete", "pod", "superset-1", "--wait=true"]]
+    status = [a[a.index("rollout") :] for a in calls if "rollout" in a]
+    assert status == [["rollout", "status", "deployment.apps/superset", "--timeout=10m"]]
+
+
+def test_up_replaces_no_pod_of_a_new_release(tmp_path, monkeypatch):
+    calls = up_calls(tmp_path, monkeypatch, "")
+    assert not [a for a in calls if "delete" in a or "rollout" in a]
 
 
 @pytest.mark.parametrize(

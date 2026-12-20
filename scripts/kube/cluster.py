@@ -37,6 +37,26 @@ class Cluster(Images, Objects):
             raise Refused(f"kubectl {' '.join(args[:4])}: {err.strip()[-400:] or out.strip()[-400:]}")
         return out
 
+    def restart_pods(self, namespace: str, images: Sequence[str]) -> None:
+        """Replace the pods that run a rebuilt image (same tag, so `helm upgrade` changes nothing).
+
+        Deleting them, unlike `rollout restart`, never surges a second pod: under the namespace quota a surge pod
+        keeps a deleted StatefulSet pod from being recreated, and `up` deadlocks.
+        """
+        pods = json.loads(self.kubectl("-n", namespace, "get", "pods", "-o", "json"))["items"]
+        stale = [
+            pod["metadata"]["name"]
+            for pod in pods
+            if any(o["kind"] in ("ReplicaSet", "StatefulSet") for o in pod["metadata"].get("ownerReferences", []))
+            and any(c["image"] in images for c in pod["spec"].get("initContainers", []) + pod["spec"]["containers"])
+        ]
+        if not stale:
+            return
+        self.kubectl("-n", namespace, "delete", "pod", *stale, "--wait=true")
+        # `up` must not return while pods are being replaced: a port forward would find none running
+        for name in self.kubectl("-n", namespace, "get", "deployment,statefulset", "-o", "name").split():
+            self.kubectl("-n", namespace, "rollout", "status", name, "--timeout=10m")
+
     def pin_recreate(self) -> None:
         """Upstream polaris and trino charts roll with a surge pod; one more pod exceeds the quota. Use Recreate."""
         patch = '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
@@ -159,11 +179,12 @@ class Cluster(Images, Objects):
                     args += ["--set-file", f"trino.coordinator.additionalConfigFiles.{key}={src}"]
             if p == "core":
                 self.pin_recreate()  # before: an upgrade would otherwise surge a second pod past the namespace quota
+            existed = bool(changed) and bool(self.helm("list", "-n", ns(p), "-q").strip())
             self.helm(*args)
             if p == "core":
                 self.pin_recreate()
-            if changed:
-                self.kubectl("-n", ns(p), "rollout", "restart", "deployment,statefulset")
+            if changed and existed:  # a new release starts its pods on the images loaded above
+                self.restart_pods(ns(p), changed)
         self.kubectl(
             "-n",
             ns("core"),

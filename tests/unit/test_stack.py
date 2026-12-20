@@ -1,6 +1,8 @@
 """The stack backend of the verify and demo scripts (tests/e2e/stack.py); no Docker, no cluster."""
 
+import contextlib
 import json
+import os
 import subprocess
 
 import pytest
@@ -132,3 +134,34 @@ def test_k8s_address_is_the_forwarded_port_and_only_the_producer_runs_one_off(ca
     s.run("clickstream-producer", "--events", "5")
     argv = calls[-1][0]
     assert "deployment/dagster-daemon" in argv and argv[-4:] == ["-m", "ingestion.clickstream", "--events", "5"]
+
+
+@pytest.mark.parametrize("before", [None, "compose"])
+def test_forwarded_points_at_minikube_for_the_block_only(monkeypatch, before):
+    seen = []
+
+    @contextlib.contextmanager
+    def forwarding(cluster, profiles):
+        seen.append(profiles)
+        yield
+
+    monkeypatch.setattr(stack.k8s.Cluster, "guard", lambda self: None)
+    monkeypatch.setattr(stack.k8s, "forwarding", forwarding)
+    monkeypatch.delenv("STACK", raising=False)
+    if before:
+        monkeypatch.setenv("STACK", before)
+    with stack.forwarded(["core", "etl"]):
+        assert os.environ["STACK"] == "k8s"
+    assert seen == [["core", "etl"]] and os.environ.get("STACK") == before
+
+
+def test_limits_are_summed_per_service(monkeypatch):
+    pod = {
+        "metadata": {"namespace": "lakehouse-core", "name": "trino-1"},
+        "spec": {"containers": [{"resources": {"limits": {"memory": "1Gi"}}}, {"resources": {}}]},
+    }
+    monkeypatch.setattr(stack.K8s, "__init__", lambda self: None)
+    monkeypatch.setattr(stack.K8s, "ps", lambda self: [{"Name": "lakehouse-core/trino-1", "Service": "trino"}])
+    done = subprocess.CompletedProcess([], 0, json.dumps({"items": [pod]}), "")
+    monkeypatch.setattr(stack.K8s, "kubectl", lambda self, *a, **k: done)
+    assert stack.K8s().limits() == {"trino": 2**30}

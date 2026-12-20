@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from scripts import budget
-from tests.e2e import demo_m3, verify_m3
+from tests.e2e import demo_m3, demo_m4, verify_m3
 
 ROOT = Path(__file__).resolve().parents[2]
 ISSUER = "http://localhost:8180/realms/lakehouse"
@@ -149,3 +149,10 @@ def test_rejects_bad_scale():
         ["python3", "-m", "tests.e2e.demo_m3", "--orders", "0"], capture_output=True, text=True, cwd=ROOT, check=False
     )
     assert p.returncode == 2
+
+
+def test_the_catalog_checks_of_m3_and_m4_are_skipped_until_266():
+    name, ok, detail = demo_m4.metadata_checks()
+    assert ok is None and "#266" in detail
+    assert "| SKIP |" in demo_m3.render(1, [], [(name, ok, detail)], [])
+    assert "PASS" not in demo_m3.render(1, [], [(name, ok, detail)], [])

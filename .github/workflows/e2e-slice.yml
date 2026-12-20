@@ -1,102 +1,16 @@
-# Full M2 and M3 demos at scale 1k on amd64, to catch drift and amd64-only breakage (docs/milestones/M2.md, M3.md, CI depth).
-# e2e-slice: history + 2 simulated days (batch, REST and stream into bronze, dbt star schema, maintenance, notebooks).
-# e2e-slice-m3: the same pipeline on core+etl+governance, then the persona, SSO, audit, lineage and gate checks. A separate
-# job, so it starts on a clean runner (the demos need empty bronze and topic).
-# e2e-slice-m4: the M4 demo without `obs` (core+etl+governance+bi, the subset meant for a 16 GB runner): pipeline, a
-# Superset login per persona, metric parity, REST tokens, audit and dashboard lineage. Grafana is checked locally only.
-# Not a required check. The pull_request trigger runs it only when the workflow or the e2e code itself changes.
+# Paused until #267 (issue #278): the demos run on minikube and this workflow has no cluster on the runner yet.
+# No schedule and no pull_request trigger. #267 rebuilds the nightly on minikube (core, demo-m2, demo-m3; ADR-0011 s7).
 name: e2e-slice
 
 on:
-  schedule:
-    - cron: "17 3 * * *"
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/e2e-slice.yml"
-      - "tests/e2e/**"
 
 permissions:
   contents: read
 
-concurrency:
-  group: e2e-slice-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  e2e-slice:
+  paused:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      LAKEHOUSE_ENV_FILE: ${{ github.workspace }}/.env
-      COMPOSE_ENV_FILES: ${{ github.workspace }}/.env
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-      - run: uv sync --frozen
-      - name: Demo at scale 1k (boot etl, run the pipeline for two simulated days, verify)
-        run: make demo-m2 ORDERS=1000
-      - name: Report
-        if: always()
-        run: if [ -f build/m2-demo-report.md ]; then cat build/m2-demo-report.md >> "$GITHUB_STEP_SUMMARY"; fi
-      - name: Logs on failure
-        if: failure()
-        env: {TRINO_AUTH: none} # compose requires it; logs only reads
-        run: docker compose -f deploy/compose/docker-compose.yml --profile '*' logs --no-color --tail 200
-      - name: Tear down
-        if: always()
-        run: make compose-down
-
-  e2e-slice-m3:
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    env:
-      LAKEHOUSE_ENV_FILE: ${{ github.workspace }}/.env
-      COMPOSE_ENV_FILES: ${{ github.workspace }}/.env
-      TRINO_AUTH: oauth2 # compose requires it; the governance stack runs Trino behind Keycloak
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-      - run: uv sync --frozen
-      - name: M3 demo at scale 1k (boot etl and governance, run the pipeline, personas, SSO, audit, lineage, gates)
-        run: make demo-m3 ORDERS=1000
-      - name: Report
-        if: always()
-        run: if [ -f build/m3-demo-report.md ]; then cat build/m3-demo-report.md >> "$GITHUB_STEP_SUMMARY"; fi
-      - name: Logs on failure
-        if: failure()
-        run: docker compose -f deploy/compose/docker-compose.yml --profile '*' logs --no-color --tail 200
-      - name: Tear down
-        if: always()
-        run: make compose-down
-
-  e2e-slice-m4:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      LAKEHOUSE_ENV_FILE: ${{ github.workspace }}/.env
-      COMPOSE_ENV_FILES: ${{ github.workspace }}/.env
-      TRINO_AUTH: oauth2
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-      - run: uv sync --frozen
-      - name: Chromium system libraries
-        run: uv run --group e2e playwright install --with-deps chromium
-      - name: M4 demo at scale 1k (etl, governance, bi; pipeline, Superset personas, parity, audit, lineage)
-        run: make demo-m4 ORDERS=1000 PROFILES=etl,governance,bi
-      - name: Report
-        if: always()
-        run: if [ -f build/m4-demo-report.md ]; then cat build/m4-demo-report.md >> "$GITHUB_STEP_SUMMARY"; fi
-      - name: Logs on failure
-        if: failure()
-        run: docker compose -f deploy/compose/docker-compose.yml --profile '*' logs --no-color --tail 200
-      - name: Tear down
-        if: always()
-        run: make compose-down
+      - run: echo "e2e-slice is paused until issue 267 (CI on minikube); run the demos locally."
