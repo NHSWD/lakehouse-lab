@@ -14,7 +14,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import k8s  # noqa: E402
-from kube import encryption, forward  # noqa: E402
+from kube import encryption, forward, kubelet  # noqa: E402
 from kube.smoke.security import secret_readers  # noqa: E402
 
 BUDGETS = tomllib.loads((ROOT / "deploy" / "budgets.toml").read_text())
@@ -478,6 +478,30 @@ def test_an_existing_cluster_gets_neither_flag_nor_key(minikube_home):
     argv = start(minikube_home, exists=True)
     assert not any(a.startswith("--extra-config") for a in argv)
     assert not encryption.key_path().exists()
+    assert not kubelet.config_path().exists()
+
+
+def test_a_new_cluster_pulls_images_in_parallel_with_a_bound(minikube_home):
+    argv = start(minikube_home, exists=False)
+    assert "--extra-config=kubelet.config-dir=/var/lib/minikube/kubelet.conf.d" in argv
+    config = json.loads((minikube_home / "files/var/lib/minikube/kubelet.conf.d/10-parallel-pulls.conf").read_text())
+    assert config["kind"] == "KubeletConfiguration"
+    assert config["serializeImagePulls"] is False
+    assert config["maxParallelImagePulls"] == 4
+
+
+def test_up_prints_the_seconds_of_each_step(tmp_path, monkeypatch, capsys):
+    up_calls(tmp_path, monkeypatch, "")
+    out = capsys.readouterr().out
+    steps = re.findall(r"^step (.+): \d+s$", out, re.MULTILINE)
+    assert steps == ["start", "images", "release lh-core", "final wait", "total"]
+
+
+def test_a_failed_step_still_prints_its_seconds(tmp_path, monkeypatch, capsys):
+    c = k8s.Cluster(runner=lambda argv, stdin, timeout: (1, "", "boom"))
+    with pytest.raises(k8s.Refused):
+        c.up(["core"])
+    assert re.findall(r"^step (.+): \d+s$", capsys.readouterr().out, re.MULTILINE) == ["start", "total"]
 
 
 @pytest.mark.parametrize("delete_rc", [0, 1])
