@@ -5,7 +5,7 @@
    (tests/e2e/test_superset_m4.py, pytest-playwright)
 3. metric parity (SQL API = REST = Trino), persona tokens on the REST API, audit rows with both identities, the four
    Grafana dashboards and the RAM panel against `kubectl top` (tests/e2e/verify_m4.py)
-4. OpenMetadata dashboard lineage: reported as skipped, there is no ingestion on Kubernetes until #266
+4. OpenMetadata dashboard lineage: `make metadata-ingest`, then both Superset dashboards trace to gold
 5. report: peaks from `kubectl top` against ADR-0002, written to stdout and build/m4-demo-report.md
 
 Without `obs` in --profiles (the CI subset) the Grafana and RAM checks are skipped; with it, a Grafana that is not
@@ -83,8 +83,8 @@ def superset_check(env_file: Path) -> Check:
     return ("Superset: every persona logs in and loads the dashboards, the auditor sees none", code == 0, summary)
 
 
-def metadata_checks() -> Check:
-    return ("OpenMetadata: the Superset dashboards trace to gold", None, demo_m3.SKIPPED_METADATA)
+def metadata_checks() -> list[Check]:
+    return demo_m3.metadata_checks((("OpenMetadata: the Superset dashboards trace to gold", "trace to gold"),))
 
 
 def render(checks: list[Check], runs: list, orders: int | None, memory: list[str], ram: list[str]) -> str:
@@ -140,7 +140,7 @@ def demo(orders: int, days: int, events: int, skip_pipeline: bool, requested: st
         checks.append(demo_m3.script_checks("verify_m4", code, lines, out))
         checks += [(label, ok, "see the log") for label, ok in lines]
         ram = [ln for ln in out.splitlines() if ln.startswith("| ")]
-        checks.append(metadata_checks())
+        checks += metadata_checks()
 
     after = demo_m2.sample(ids)
     peak = {s: max(after.get(s, 0), watch.peak.get(s, 0)) for s in after.keys() | watch.peak.keys()}

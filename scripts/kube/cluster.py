@@ -28,6 +28,7 @@ from .common import (
     run,
 )
 from .images import Images
+from .metadata import Metadata
 from .objects import Objects
 from .render import (
     alias_map,
@@ -71,7 +72,7 @@ def profile_version(config: Path) -> str:
     return json.loads(config.read_text()).get("KubernetesConfig", {}).get("KubernetesVersion") or ""
 
 
-class Cluster(Images, Objects):
+class Cluster(Images, Metadata, Objects):
     def __init__(self, runner: Runner = run, root: Path = ROOT):
         self.run, self.root = runner, root
         self.budgets = tomllib.loads((root / "deploy" / "budgets.toml").read_text())

@@ -147,6 +147,41 @@ workloads:
       periodSeconds: 10
       timeoutSeconds: 4
       failureThreshold: 30
+  openmetadata-ingestion: # governance/ingest.py. Disabled: `make metadata-ingest` (scripts/kube/metadata.py) renders and applies this Job on demand.
+    # It copies the code and the dbt manifest into the ConfigMaps ingest-code and dbt-manifest first. Only the three secrets it uses (ADR-0006 s4).
+    # The request is what the namespace quota has left (3584Mi - 3376Mi), not the measured peak; the limit is the bound.
+    enabled: false
+    kind: Job
+    image: lakehouse/openmetadata-ingestion:2.1.1.0
+    command: [python, -m, governance.ingest]
+    backoffLimit: 0
+    restartPolicy: Never # a failed run keeps its pod, so its log can be read
+    activeDeadlineSeconds: 800 # below the demos' script timeout (900 s)
+    envFrom: [{configMapRef: {name: lakehouse-env}}]
+    env:
+      - {name: OPENMETADATA_API, value: "http://openmetadata-server:8585/api"}
+      - {name: DBT_MANIFEST, value: /data/manifest.json}
+      - {name: DAGSTER_URL, value: "http://dagster-webserver:3000"}
+      - {name: SUPERSET_URL, value: "http://superset:8088"} # skipped when the bi profile is not installed
+      - {name: KEYCLOAK_SVC_E2E_SECRET, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: KEYCLOAK_SVC_E2E_SECRET}}}
+      - {name: OPENMETADATA_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: OPENMETADATA_ADMIN_PASSWORD}}}
+      - {name: SUPERSET_OM_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: SUPERSET_OM_PASSWORD}}}
+    resources: {requests: {memory: 128Mi}, limits: {memory: 1024Mi}}
+    initContainers:
+      - name: unzip-manifest
+        image: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
+        command: [sh, -c, "gunzip -c /src/manifest.json.gz > /data/manifest.json"]
+        resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
+        volumeMounts: [{name: manifest-src, mountPath: /src, readOnly: true}, {name: data, mountPath: /data}]
+    volumeMounts:
+      - {name: code, mountPath: /app/governance, readOnly: true}
+      - {name: data, mountPath: /data, readOnly: true}
+      - {name: trino-tls, mountPath: /etc/trino-tls, readOnly: true}
+    volumes:
+      - {name: code, configMap: {name: ingest-code}}
+      - {name: manifest-src, configMap: {name: dbt-manifest}}
+      - {name: data, emptyDir: {}}
+      - {name: trino-tls, secret: {secretName: trino-tls}}
 
 aliases:
   keycloak: {selector: {app.kubernetes.io/name: keycloakx, app.kubernetes.io/instance: lh-governance}, ports: {http: {port: 8080, targetPort: http}}}

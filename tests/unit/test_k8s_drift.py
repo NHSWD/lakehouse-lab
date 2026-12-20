@@ -86,7 +86,8 @@ def rendered():
     return {
         "core": render("core"),
         "etl": render("etl", "--set", "workloads.clickstream-producer.enabled=true"),
-        **{c: render(c) for c in CHARTS[2:]},
+        "governance": render("governance", "--set", "workloads.openmetadata-ingestion.enabled=true"),
+        **{c: render(c) for c in CHARTS[3:]},
     }
 
 
@@ -165,6 +166,18 @@ def test_requests_never_exceed_limits_and_fit_the_quota(rendered):
                     req, lim = req + r, lim + limit
         assert req <= BUDGETS["k8s"]["requests"][chart] * 2**30, f"{chart}: requests exceed [k8s.requests]"
         assert lim + job <= BUDGETS["profiles"][chart] * 2**30, f"{chart}: limits exceed [profiles]"
+
+
+@needs_charts
+def test_the_ingestion_job_is_on_demand_and_its_request_fits_beside_the_running_pods(rendered):
+    """`make up` must not start it, and the quota counts its request while `make metadata-ingest` runs it."""
+    name = "openmetadata-ingestion"
+    assert name not in [d["metadata"]["name"] for d in render("governance")]
+    req = 0
+    for d in workloads(rendered["governance"]):
+        if d["kind"] != "Job" or d["metadata"]["name"] == name:
+            req += sum(mem_bytes(c["resources"]["requests"]["memory"]) for c in containers(d)[0])
+    assert req <= BUDGETS["k8s"]["requests"]["governance"] * 2**30
 
 
 @needs_charts

@@ -8,6 +8,7 @@ lib.workloads renders every entry of .Values.workloads. An entry (key = the Comp
   volumeMounts, volumes, initContainers           raw Kubernetes lists
   persistence: [{name, mountPath, size, subPath}] PVCs (StatefulSet volumeClaimTemplates; Deployment: one PVC each)
   podSecurityContext, securityContext, serviceAccountName, replicas, strategy, backoffLimit, activeDeadlineSeconds
+  restartPolicy                                  Job pods, default OnFailure
   annotations                                     Job metadata annotations (the DB bootstrap Jobs are Helm pre-install hooks)
   serviceAliases: [names]                         extra same-namespace Services selecting the same pods
 */}}
@@ -224,7 +225,7 @@ spec:
       labels:
         {{- include "lib.labels" . | nindent 8 }}
     spec:
-      restartPolicy: OnFailure
+      restartPolicy: {{ default "OnFailure" $w.restartPolicy }}
       {{- include "lib.podspec" . | nindent 6 }}
       {{- with $w.volumes }}
       volumes:

@@ -2,9 +2,13 @@
 
 import json
 import re
+import shutil
 from pathlib import Path
 
+import pytest
+
 from governance import ingest, rules
+from scripts import k8s
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
@@ -176,3 +180,56 @@ def test_superset_is_skipped_when_bi_is_not_running(monkeypatch):
     assert not ingest.superset_up({})
     monkeypatch.setattr(ingest, "request", lambda *a, **k: (_ for _ in ()).throw(OSError("down")))
     assert not ingest.superset_up({"SUPERSET_URL": "http://superset:8088", "SUPERSET_OM_PASSWORD": "pw"})
+
+
+def cluster(tmp_path, status: str):
+    """A Cluster whose runner plays kubectl and helm; returns it and the calls (argv, stdin)."""
+    calls = []
+    chart = tmp_path / "deploy" / "k8s" / "governance" / "charts"
+    chart.mkdir(parents=True)
+    (tmp_path / "governance").mkdir()
+    (tmp_path / "governance" / "ingest.py").write_text("print()\n")
+    shutil.copy(ROOT / "deploy" / "budgets.toml", tmp_path / "deploy")
+    job = "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: openmetadata-ingestion\n"
+
+    def fake(argv, stdin, timeout):
+        calls.append((list(argv), stdin))
+        if "template" in argv:
+            return 0, f"---\nkind: Job\nmetadata:\n  name: governance-db\n---\n{job}", ""
+        if "exec" in argv:
+            return 0, "H4sIAAAA\n", ""
+        if "get" in argv and "job" in argv:
+            return 0, json.dumps({"status": {"conditions": [{"type": status, "status": "True"}]}}), ""
+        return 0, "log line\n", ""
+
+    c = k8s.Cluster(runner=fake, root=tmp_path)
+    c.guard = lambda: None
+    c.governance_installed = lambda: True
+    return c, calls
+
+
+def test_metadata_ingest_replaces_the_job_and_hands_it_the_code_and_manifest(tmp_path, capsys):
+    c, calls = cluster(tmp_path, "Complete")
+    c.metadata_ingest(pause=0)
+    verbs = [next(v for v in ("template", "exec", "delete", "apply", "get", "logs") if v in a) for a, _ in calls]
+    assert verbs == ["template", "exec", "apply", "delete", "apply", "get", "logs"]
+    items = {o["metadata"]["name"]: o for o in json.loads(calls[2][1])["items"]}
+    assert items["ingest-code"]["data"] == {"ingest.py": "print()\n"}
+    assert items["dbt-manifest"]["binaryData"] == {"manifest.json.gz": "H4sIAAAA"}
+    assert "name: openmetadata-ingestion" in calls[4][1] and "governance-db" not in calls[4][1]
+    assert "log line" in capsys.readouterr().out
+
+
+def test_metadata_ingest_fails_with_the_log_when_the_job_fails(tmp_path, capsys):
+    c, _ = cluster(tmp_path, "Failed")
+    with pytest.raises(k8s.Refused, match="failed"):
+        c.metadata_ingest(pause=0)
+    assert "log line" in capsys.readouterr().out
+
+
+def test_metadata_ingest_needs_the_governance_release(tmp_path):
+    c, calls = cluster(tmp_path, "Complete")
+    c.governance_installed = lambda: False
+    with pytest.raises(k8s.Refused, match="make up"):
+        c.metadata_ingest()
+    assert not calls
