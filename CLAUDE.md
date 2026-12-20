@@ -16,6 +16,7 @@ inconsistencies you found.
 - Merge gate: `make pr-ready PR=<n>`
 - Stack: `make doctor`, `make env`, `make up PROFILES=etl,bi`, `make smoke-core`, `make down`; hold `make stack-lock` while using Docker, `make stack-unlock` after.
 - `make reset CONFIRM=yes` deletes all stack volumes and `.env`. Run it only when the user asks.
+- `make k8s-reset CONFIRM=yes` destroys the minikube cluster and its data. Run it only when the user asks.
 
 ## Navigation
 - Open the file you need from this map before searching. Scope Grep with `path`/`glob` to one directory; never search
@@ -43,7 +44,7 @@ Use the `task-flow` skill (`.claude/skills/task-flow/SKILL.md`). Path-specific r
 - Before starting a task, run `gh pr list` and `gh issue list` to confirm it is not already in flight or superseded.
 - Fewer, bigger, serialized PRs: at most 1-2 open at a time, never two touching the same hot file.
 - Agents reply in <= 15 lines and quote only failing lines. Do not re-run checks QA already ran at the same SHA.
-- Dev agents read `docs/process/agent-protocol.md`; verdicts, branch updates and conflicts are in `docs/process/qa-and-gate.md` (QA and Staff only).
+- Dev agents read `docs/process/agent-protocol.md`; verdicts, branch updates and conflicts are in `docs/process/qa-and-gate.md` (QA and Staff; dev agents only its branch-update and conflict sections, when needed).
 
 ## Boundaries
 - Agents never merge, approve or push to `main`. The user merges (queue: `gh pr list --label ready-for-merge`).

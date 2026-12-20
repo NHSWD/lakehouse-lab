@@ -11,13 +11,13 @@ description: Per-task workflow for the Staff Engineer: research, issue, worktree
    The dev agent works only there. Handoff is issue number + worktree + branch only (rework adds the QA verdict link, step 5). Do small tasks (docs, ADRs, one-file fixes, under ~100 lines) inline.
    For delegated tasks, the main session reads only the issue and passes file paths to the dev agent, not file contents.
 4. Before opening the PR: `make check`, the relevant smoke test, the PR template filled in.
-5. `qa-reviewer` (sonnet by default; `model: opus` only for settings or allow-listed scripts, or after a 2nd failed loop; docs-only PRs get the light review) posts a verdict comment bound to the head SHA and adds the `qa:approved` label. Max 2 fix loops,
+5. `qa-reviewer` (sonnet by default; `model: opus` only for settings or allow-listed scripts, or after the 1st failed loop; docs-only PRs get the light review) posts a verdict comment bound to the head SHA and adds the `qa:approved` label. Max 2 fix loops,
    then escalate with a `decision` issue.
    Spawn a fresh QA agent per PR; reuse it (SendMessage) only to re-review that PR. The prompt names the changed areas and
    anything needing special scrutiny, not a full re-read. Create follow-up issues from QA notes only if they matter.
    Rework goes to a fresh dev agent (issue + worktree + branch + link to the QA verdict comment). Resume the original
    agent only for a small fix within the hour while its context is light.
-6. `make pr-ready PR=<n>` must pass every check. Wait for CI and run the gate in one command: `gh pr checks <n> --watch && make pr-ready PR=<n>`.
+6. `make pr-ready PR=<n>` must pass every check. Wait for CI and run the gate in one command: `gh pr checks <n> --watch && python3 scripts/pr_ready.py <n>`.
    Then add the `ready-for-merge` label and post the management summary.
    The summary opens with an explicit recommendation: approve/merge or hold.
    It asks the executive to leave all review comments in one pass: the author fixes them in one push and QA re-reviews once.
