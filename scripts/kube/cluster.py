@@ -9,6 +9,7 @@ import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
+from . import encryption
 from .common import COMPOSE_PREFIX, CONTEXT, NODE, ROOT, SUPPORTED, Refused, Runner, ns, require_minikube, run
 from .images import Images
 from .objects import Objects
@@ -124,6 +125,9 @@ class Cluster(Images, Objects):
         rc, out, _ = self.run(["minikube", "-p", CONTEXT, "status", "-f", "{{.Host}}"], None, 60)
         if rc == 0 and out.strip() == "Running":
             return
+        create = not (encryption.minikube_home() / "profiles" / CONTEXT / "config.json").exists()
+        if create:  # an existing cluster keeps the flag it was created with, and its key
+            encryption.write_key()
         cpus = self.node_cpus()
         print(f"starting minikube (docker driver, {cpus} cpus)")
         self.minikube(
@@ -133,8 +137,16 @@ class Cluster(Images, Objects):
             "--memory=no-limit",
             "--kubernetes-version=v1.35.1",
             "--wait=all",
+            *([encryption.EXTRA_CONFIG] if create else []),
             timeout=1200,
         )
+
+    def secrets_encrypted(self) -> bool:
+        """Whether the running apiserver was started with the encryption configuration."""
+        command = self.kubectl(
+            "-n", "kube-system", "get", "pod", f"kube-apiserver-{NODE}", "-o", "jsonpath={.spec.containers[0].command}"
+        )
+        return f"--{encryption.FLAG}=" in command
 
     def enable_metrics(self) -> None:
         """metrics-server (a minikube addon, off on a new cluster): `kubectl top` and the RAM checks read it."""
@@ -144,6 +156,12 @@ class Cluster(Images, Objects):
         self.start_minikube()
         self.enable_metrics()
         self.guard()
+        if not self.secrets_encrypted():
+            print(
+                "WARNING: this cluster was created without encryption at rest: Kubernetes Secrets are stored in plain "
+                "text in etcd. It is kept as it is. To encrypt, delete and recreate it: make reset CONFIRM=yes "
+                "(destroys all its data and .env)."
+            )
         budget_guard(profiles, self.budgets, self.mem_total())
         self.apply(
             *[
@@ -248,9 +266,10 @@ class Cluster(Images, Objects):
         if os.environ.get("CONFIRM") != "yes":
             raise Refused("refusing: this deletes the minikube cluster and all its data; rerun with CONFIRM=yes")
         self.minikube("delete")
+        encryption.key_path().unlink(missing_ok=True)  # `minikube delete` leaves ~/.minikube/files alone
         if self.state.exists():
             self.state.unlink()
-        print("reset: minikube cluster deleted")
+        print("reset: minikube cluster and its etcd encryption key deleted")
 
     def doctor(self) -> list[str]:
         problems = []

@@ -142,4 +142,5 @@ class SmokeBase:
                     getattr(self, name)()
         self.not_published()
         self.no_secret_access()
+        self.secrets_encrypted_in_etcd()
         print("k8s smoke passed: " + ", ".join(self.profiles))
