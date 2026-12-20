@@ -12,7 +12,19 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import encryption, kubelet
-from .common import COMPOSE_PREFIX, CONTEXT, NODE, ROOT, SUPPORTED, Refused, Runner, ns, require_minikube, run
+from .common import (
+    COMPOSE_PREFIX,
+    CONTEXT,
+    KUBERNETES_VERSION,
+    NODE,
+    ROOT,
+    SUPPORTED,
+    Refused,
+    Runner,
+    ns,
+    require_minikube,
+    run,
+)
 from .images import Images
 from .objects import Objects
 from .render import (
@@ -35,6 +47,14 @@ def step(name: str) -> Iterator[None]:
         yield
     finally:
         print(f"step {name}: {time.monotonic() - began:.0f}s", flush=True)
+
+
+MANIFESTS = "/etc/kubernetes/manifests"
+CONTROL_PLANE = ("etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler")
+
+
+def version_tuple(version: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in version.removeprefix("v").split("."))
 
 
 class Cluster(Images, Objects):
@@ -137,22 +157,40 @@ class Cluster(Images, Objects):
         rc, out, _ = self.run(["minikube", "-p", CONTEXT, "status", "-f", "{{.Host}}"], None, 60)
         if rc == 0 and out.strip() == "Running":
             return
-        create = not (encryption.minikube_home() / "profiles" / CONTEXT / "config.json").exists()
+        config = encryption.minikube_home() / "profiles" / CONTEXT / "config.json"
+        create = not config.exists()
         if create:  # an existing cluster keeps the flags it was created with: passing any here would drop the others
             encryption.write_key()
             kubelet.write_config()
         cpus = self.node_cpus()
-        print(f"starting minikube (docker driver, {cpus} cpus)")
+        have = None if create else json.loads(config.read_text()).get("KubernetesConfig", {}).get("KubernetesVersion")
+        if have and version_tuple(have) < version_tuple(KUBERNETES_VERSION):
+            self.prepare_upgrade(have, cpus)
+        self.boot(KUBERNETES_VERSION, cpus, [encryption.EXTRA_CONFIG, kubelet.EXTRA_CONFIG] if create else [])
+
+    def boot(self, version: str, cpus: int, extra: Sequence[str] = ()) -> None:
+        print(f"starting minikube (docker driver, {cpus} cpus, Kubernetes {version})", flush=True)
         self.minikube(
             "start",
             "--driver=docker",
             f"--cpus={cpus}",
             "--memory=no-limit",
-            "--kubernetes-version=v1.35.1",
+            f"--kubernetes-version={version}",
             "--wait=all",
-            *([encryption.EXTRA_CONFIG, kubelet.EXTRA_CONFIG] if create else []),
+            *extra,
             timeout=1200,
         )
+
+    def prepare_upgrade(self, have: str, cpus: int) -> None:
+        """Remove the control plane's static pod manifests, so the newer kubelet never starts the old ones.
+
+        Without this it does, minikube replaces them under it, etcd never comes back, and minikube resets the cluster:
+        every Kubernetes object is lost (ADR-0012). `minikube start` writes new manifests.
+        """
+        print(f"upgrading Kubernetes {have} to {KUBERNETES_VERSION}", flush=True)
+        self.boot(have, cpus)  # the node must run for its files to be changed
+        self.minikube("ssh", "--", "sudo", "rm", "-f", *[f"{MANIFESTS}/{n}.yaml" for n in CONTROL_PLANE])
+        self.minikube("stop", timeout=300)
 
     def secrets_encrypted(self) -> bool:
         """Whether the running apiserver was started with the encryption configuration."""

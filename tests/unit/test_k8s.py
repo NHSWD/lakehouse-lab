@@ -438,11 +438,12 @@ def test_forwarding_refuses_a_port_that_already_answers():
                 pass
 
 
-def start(minikube_home, *, exists: bool) -> list[str]:
+def start_all(minikube_home, *, exists: bool, version: str | None = None) -> list[list[str]]:
     """`minikube start` argv of start_minikube on a new or an existing cluster."""
     if exists:
         (minikube_home / "profiles" / "minikube").mkdir(parents=True, exist_ok=True)
-        (minikube_home / "profiles" / "minikube" / "config.json").write_text("{}")
+        config = {"KubernetesConfig": {"KubernetesVersion": version}} if version else {}
+        (minikube_home / "profiles" / "minikube" / "config.json").write_text(json.dumps(config))
     calls = []
 
     def fake(argv, stdin, timeout):
@@ -450,7 +451,40 @@ def start(minikube_home, *, exists: bool) -> list[str]:
         return (1, "", "") if "status" in argv or argv[0] == "docker" else (0, "", "")
 
     k8s.Cluster(runner=fake).start_minikube()
-    return calls[-1]
+    return [c for c in calls if c[0] == "minikube" and c[3] in ("start", "stop", "ssh")]
+
+
+def start(minikube_home, *, exists: bool) -> list[str]:
+    return start_all(minikube_home, exists=exists)[-1]
+
+
+def steps(calls) -> list[str]:
+    """Each minikube call as its Kubernetes version (start), `stop` or `ssh`."""
+    return [next((a.split("=")[1] for a in c if a.startswith("--kubernetes-version")), c[3]) for c in calls]
+
+
+def test_an_upgrade_removes_the_old_control_plane_manifests_first(minikube_home):
+    calls = start_all(minikube_home, exists=True, version="v1.35.1")
+    assert steps(calls) == ["v1.35.1", "ssh", "stop", k8s.KUBERNETES_VERSION]
+    assert calls[1][4:] == ["--", "sudo", "rm", "-f"] + [
+        f"/etc/kubernetes/manifests/{name}.yaml"
+        for name in ("etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler")
+    ]
+    assert not any(a.startswith("--extra-config") for c in calls for a in c)
+
+
+@pytest.mark.parametrize("have", [k8s.KUBERNETES_VERSION, "v1.99.0"])
+def test_nothing_is_removed_from_a_cluster_that_is_not_older(minikube_home, have):
+    assert steps(start_all(minikube_home, exists=True, version=have)) == [k8s.KUBERNETES_VERSION]
+
+
+def test_every_kubernetes_version_pin_agrees(minikube_home):
+    version = k8s.KUBERNETES_VERSION
+    assert f"--kubernetes-version={version}" in start(minikube_home, exists=False)
+    assert f"--kubernetes-version={version}" in start(minikube_home, exists=True)  # this is what upgrades a cluster
+    workflows = k8s.ROOT / ".github" / "workflows"
+    assert f"-kubernetes-version {version.removeprefix('v')} " in (workflows / "ci.yml").read_text()
+    assert f"KUBERNETES_VERSION: {version}\n" in (workflows / "k8s-nightly.yml").read_text()
 
 
 def test_a_new_cluster_gets_a_private_key_that_is_not_printed(minikube_home, capsys):

@@ -23,6 +23,20 @@ make stack-unlock
 The verify scripts take `STACK=k8s` and, with `governance` and `bi`, `TRINO_AUTH=oauth2 BI_SSO=true`, against the forwarded
 ports: `uv run python -m tests.e2e.verify_m4` (and `verify_m5`, `verify_m6`).
 
+## Kubernetes version
+`KUBERNETES_VERSION` in `scripts/kube/common.py` (v1.37.0, ADR-0012). A new cluster gets it. An existing cluster is upgraded
+in place, keeping its data, encryption key and kubelet settings, when `make up` starts it. Do not run `minikube start` with
+a newer version by hand: minikube then resets the cluster and all Kubernetes objects are lost (ADR-0012). A running cluster
+is not touched, so stop it first:
+```sh
+minikube stop                                # also ends make forward
+make up PROFILES=etl,governance,bi,ai,obs    # the profiles you had installed
+minikube profile list                        # VERSION shows the new one
+```
+If `~/.minikube/logs/lastStart.txt` says `will reset cluster`, the Kubernetes objects were lost: keep the volumes (do not
+run `make reset`) and report it.
+minikube cannot downgrade: going back means `make reset CONFIRM=yes` (destroys all data).
+
 ## Image pulls and step times
 `make up` prints `step <name>: <seconds>s` for the start, the image builds and loads, each release, the final wait and the
 total. A new cluster pulls up to 4 images at a time (a kubelet drop-in that `minikube start` reads, see
