@@ -14,6 +14,12 @@ RISKS: <...>
 QUESTION/OPTIONS/RECOMMENDATION: <only when BLOCKED: do not guess on cross-cutting matters>
 ```
 
+## Output caps
+Everything a command prints stays in your context for the rest of the task, so keep it small:
+- Cap each command's output at about 100 lines.
+- Search first, listing file and line only (`git grep -n <pattern> | cut -c1-120`, or `-l` for names), then read the one range you need.
+- Do not chain several file dumps into one call, print whole large files, or re-read what you already have.
+
 ## Worktrees and branches
 `git worktree add -b <type>/<description> ../lakehouse-lab-wt/<name> <base>`. Branch names follow ADR-0001. Agents commit with
 `Agent: <role>` trailers, push only their own branch, and never `main`. **Pushes are not auto-approved**: `.claude/settings.json`
