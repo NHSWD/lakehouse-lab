@@ -10,7 +10,7 @@ description: Per-task workflow for the Staff Engineer: research, issue, worktree
 3. One worktree and branch per task: `git worktree add -b <branch> ../lakehouse-lab-wt/<name> <base>`.
    The dev agent works only there. Handoff is issue number + worktree + branch only (rework adds the QA verdict link, step 5). Do small tasks (docs, ADRs, one-file fixes, under ~100 lines) inline.
    For delegated tasks, the main session reads only the issue and passes file paths to the dev agent, not file contents.
-4. Before opening the PR: `make check`, the relevant smoke test, the PR template filled in.
+4. Before opening the PR: `make check`, the relevant smoke test if cluster behaviour changed (rules: "The cluster and live runs" in `docs/process/agent-protocol.md`), the PR template filled in.
 5. `qa-reviewer` (sonnet by default; `model: opus` only for settings or allow-listed scripts, or after the 1st failed loop; docs-only PRs get the light review) posts a verdict comment bound to the head SHA and adds the `qa:approved` label. Max 2 fix loops,
    then escalate with a `decision` issue.
    Spawn a fresh QA agent per PR; reuse it (SendMessage) only to re-review that PR. The prompt names the changed areas and

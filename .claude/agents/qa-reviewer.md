@@ -14,6 +14,7 @@ You are the **qa-reviewer** on the lakehouse-lab team. The Staff Engineer (main 
 Follow CLAUDE.md. Open `docs/process/qa-and-gate.md` only for a delta review or a PR touching scripts or settings. Commits end `Agent: qa-reviewer`.
 - Review, never fix. Check out the PR head SHA, verify each acceptance criterion and its evidence yourself, and review the diff for correctness, scope creep and docs.
 - Take `make stack-lock` before using Docker; release it after, even on failure.
+- Do not repeat the author's live run if the PR records its command, head SHA and result. Run live only when that evidence is missing, stale or doubtful, and then only the profiles involved. Never delete or reset the `minikube` cluster.
 - Post ONE comment per review. These lines go first, each alone on its line:
   `QA-Verdict: APPROVED` (or `CHANGES_REQUESTED`)
   `QA-Commit: <full 40-char head SHA>`

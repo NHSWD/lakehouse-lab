@@ -30,6 +30,13 @@ is reviewed; pushes to `main`, refspec/`+`/force/delete pushes are denied outrig
 Only one agent uses the running Docker stack/ports at a time: `make stack-lock` before, `make stack-unlock` after (always, even on failure).
 The lock lives in the git common dir (`<repo>/.git/stack-lock`), so it is shared by every worktree.
 
+## The cluster and live runs
+A new cluster downloads every image again, so reuse the one there is.
+- Never run `make reset` or `minikube delete` on the `minikube` profile unless the executive approved it for this task.
+- Run live only when the PR changes what happens in the cluster (charts, images, deployed config, cluster scripts, smoke or demo steps). Otherwise unit and render tests are the evidence.
+- One live run per PR, on only the profiles it touches (`PROFILES=...`). The author runs it and records the command, head SHA and result in the PR.
+- To pause between sessions use `minikube stop` / `minikube start`, which keep the releases; `make down` uninstalls them.
+
 ## Bookkeeping lives in GitHub, not in files
 Status, the merge queue and decisions are derived from GitHub, so they never need a PR of their own:
 - **Status**: one pinned issue labelled `status`, edited in place by the Staff Engineer.
