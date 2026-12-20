@@ -219,3 +219,8 @@ def test_demo_m7_runs_the_module_and_the_old_compose_targets_are_gone():
     assert "tests.e2e.demo_m7" in out and "demo-m7" in make("help").stdout
     helped = make("help").stdout
     assert "compose" not in helped.lower() and "demo-m6" not in helped
+
+
+def test_demo_m7_passes_orders_as_a_separate_argument():
+    out = make("-n", "demo-m7", "ORDERS=1000").stdout
+    assert 'tests.e2e.demo_m7 ${ORDERS:+--orders "$ORDERS"}' in out

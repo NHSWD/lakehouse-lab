@@ -127,7 +127,7 @@ demo-m5: ## M5 demo on minikube: up etl+governance+bi+ai, pipeline, chat per per
 
 demo-m7: ## M7 demo: all profiles on a new minikube cluster, the pipeline, OpenMetadata ingestion, verify_m2..m6 (ORDERS=1000 to scale; needs no cluster, the stack lock and Ollama)
 	@case "$$ORDERS" in *[!0-9]*) echo "invalid ORDERS (digits only)"; exit 2;; esac
-	PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" python -m tests.e2e.demo_m7$${ORDERS:+--orders "$$ORDERS"}
+	PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" python -m tests.e2e.demo_m7 $${ORDERS:+--orders "$$ORDERS"}
 
 demo-m1: ## alias of demo-m2 (the M1 slice is its first part; orders_pipeline alone no longer builds, dbt needs every bronze table)
 	@$(MAKE) --no-print-directory -f "$(MAKEFILE_DIR)Makefile" demo-m2
