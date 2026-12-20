@@ -51,7 +51,7 @@ v="$(curl -sf "http://localhost:${PORT_OPENMETADATA:?}/api/v1/system/version")" 
 echo "ok: OpenMetadata API answers: $v"
 
 # Trino: TLS with the generated certificate (verified, not -k) and the unchanged plain HTTP path that existing clients use
-pem="$ROOT/deploy/compose/trino/tls/trino.pem"
+pem="$ROOT/deploy/config/trino/tls/trino.pem"
 info="$(curl -sf --cacert "$pem" "https://localhost:${PORT_TRINO_HTTPS:?}/v1/info")" || fail "Trino HTTPS with the generated certificate"
 case "$info" in *'"starting":false'*) echo "ok: Trino HTTPS (verified certificate for localhost)";; *) fail "Trino HTTPS info: $info";; esac
 curl -sf "http://localhost:${PORT_TRINO:?}/v1/info" >/dev/null || fail "Trino plain HTTP port (server info)"

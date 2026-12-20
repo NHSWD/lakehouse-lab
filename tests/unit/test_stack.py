@@ -6,7 +6,7 @@ import subprocess
 import pytest
 
 from tests.e2e import stack
-from tests.unit.test_k8s_drift import COMPOSE, MAP
+from tests.unit.test_k8s_drift import MAP
 
 
 @pytest.fixture
@@ -65,7 +65,6 @@ def test_k8s_workloads_match_the_charts():
         assert stack.SERVICES[service] == chart, service
         namespace, target = stack.K8s.target(None, service)
         assert (namespace, target) == (f"lakehouse-{chart}", f"{kind.lower()}/{name}"), service
-    assert set(stack.SERVICES) <= set(COMPOSE)
 
 
 def test_k8s_exec_keeps_secrets_off_the_command_line(calls, monkeypatch):

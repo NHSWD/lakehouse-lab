@@ -12,7 +12,7 @@ from governance import check_personas, rules
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
-REALM = json.loads((ROOT / "deploy" / "compose" / "keycloak" / "realm.json").read_text())
+REALM = json.loads((ROOT / "deploy" / "config" / "keycloak" / "realm.json").read_text())
 RULES = json.loads(rules.RULES_PATH.read_text())
 
 
@@ -142,7 +142,7 @@ def test_business_user_reads_gold_with_masked_pii_and_nothing_else():
 
 def test_business_user_cannot_reach_trino_directly_only_through_cube():
     """ADR-0007 s4, decided in G4: Trino's user mapping refuses the principal; svc-cube acting as it is another."""
-    config = (ROOT / "deploy" / "compose" / "trino" / "config.oauth2.properties").read_text()
+    config = (ROOT / "deploy" / "config" / "trino" / "config.oauth2.properties").read_text()
     pattern = re.search(r"^http-server\.authentication\.oauth2\.user-mapping\.pattern=(.+)$", config, re.M).group(1)
     assert re.fullmatch(pattern, "business_user") is None
     for allowed in ("analyst", "data_engineer", "service-account-svc-cube", "business_user2", "ai-agent"):
@@ -188,7 +188,7 @@ def test_bi_clients_and_app_roles():
 
 def test_superset_and_grafana_role_mappings_cover_the_realm_roles():
     realm_roles = {r["name"] for r in REALM["roles"]["realm"]}
-    superset = (ROOT / "deploy" / "compose" / "superset" / "superset_config.py").read_text()
+    superset = (ROOT / "deploy" / "images" / "superset" / "superset_config.py").read_text()
     mapped = set(re.findall(r'"(superset-[a-z]+)": \[', superset))
     assert mapped == {r for r in realm_roles if r.startswith("superset-")}
     grafana = COMPOSE.split("\n  grafana:\n", 1)[1].split("\n  cadvisor", 1)[0]
@@ -199,7 +199,7 @@ def test_superset_and_grafana_role_mappings_cover_the_realm_roles():
 
 
 def test_cube_connects_to_trino_as_svc_cube_with_the_persona_as_user():
-    js = (ROOT / "deploy" / "compose" / "cube" / "cube.js").read_text()
+    js = (ROOT / "deploy" / "config" / "cube" / "cube.js").read_text()
     assert 'client_id: "svc-cube"' in js and "user," in js and "custom_auth" in js and 'engine: "trino"' in js
     cube = COMPOSE.split("\n  cube:\n", 1)[1].split("\n  superset-init:", 1)[0]
     for name in ("KEYCLOAK_TOKEN_URL", "KEYCLOAK_SVC_CUBE_SECRET"):
@@ -231,7 +231,7 @@ def test_every_trino_client_gets_the_trino_audience_and_no_account_audience_is_a
         assert mapper["protocolMapper"] == "oidc-audience-mapper"
         assert mapper["config"]["included.client.audience"] == "trino"
         assert mapper["config"]["access.token.claim"] == "true"
-    config = (ROOT / "deploy" / "compose" / "trino" / "config.oauth2.properties").read_text()
+    config = (ROOT / "deploy" / "config" / "trino" / "config.oauth2.properties").read_text()
     assert "additional-audiences" not in config and "oauth2.client-id=trino" in config
 
 
@@ -261,7 +261,7 @@ def test_realm_placeholders_are_all_passed_to_keycloak():
 
 
 def test_trino_wiring():
-    trino_dir = ROOT / "deploy" / "compose" / "trino"
+    trino_dir = ROOT / "deploy" / "config" / "trino"
     config = (trino_dir / "config.oauth2.properties").read_text()
     assert "http-server.authentication.type=oauth2" in config
     assert "principal-field=preferred_username" in config and "access-control.config-files=" in config
@@ -270,7 +270,7 @@ def test_trino_wiring():
     assert "security.config-file=/etc/trino/rules.json" in (trino_dir / "access-control.oauth2.properties").read_text()
     assert "allow-all" in (trino_dir / "access-control.none.properties").read_text()
     trino = COMPOSE.split("\n  trino:\n", 1)[1].split("\n  spark:", 1)[0]
-    assert "./trino/rules.json:/etc/trino/rules.json:ro" in trino
+    assert "../config/trino/rules.json:/etc/trino/rules.json:ro" in trino
     assert "config.${TRINO_AUTH:?" in trino and "access-control.${TRINO_AUTH:?" in trino  # fail closed, no default
     assert "create_host_path: false" in trino and "${TRINO_AUTH:-" not in COMPOSE
     for name in re.findall(r"\$\{ENV:(\w+)\}", config):
@@ -294,7 +294,7 @@ def test_service_accounts_exist_and_have_only_their_grants():
 
 
 def test_polaris_roles_exist_for_the_denial_demo():
-    script = (ROOT / "deploy" / "compose" / "polaris" / "catalog-init.sh").read_text()
+    script = (ROOT / "deploy" / "config" / "polaris" / "catalog-init.sh").read_text()
     assert "data_scientist_role" in script and "gold_reader" in script and "TABLE_READ_DATA" in script
     assert '"namespace":["gold"]' in script and '["silver"]' not in script  # reads gold, nothing else
     init = COMPOSE.split("\n  polaris-catalog-init:\n", 1)[1].split("\n  trino:", 1)[0]

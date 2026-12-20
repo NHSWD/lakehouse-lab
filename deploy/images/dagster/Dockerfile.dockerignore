@@ -1,8 +1,8 @@
 # Build context: the repo root. Deny all, allow what the Dockerfile copies, then deny dot files, *secret* names and
 # anything inside a *.py, *.sql or *.yml directory. Secrets in other allowed files are not detected.
 **
-!deploy/compose/dagster/requirements.txt
-!deploy/compose/dagster/entrypoint-code.sh
+!deploy/images/dagster/requirements.txt
+!deploy/images/dagster/entrypoint-code.sh
 !ingestion/*.py
 !orchestration/*.py
 !spark/*.py

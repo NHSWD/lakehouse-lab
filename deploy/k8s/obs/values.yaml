@@ -1,8 +1,8 @@
-# obs profile, release lh-obs, namespace lakehouse-obs (ADR-0010). Images, memory limits and ports mirror
-# deploy/compose/docker-compose.yml; tests/unit/test_k8s_drift.py fails when they drift. Requests are the measured peak
+# obs profile, release lh-obs, namespace lakehouse-obs (ADR-0010). tests/unit/test_k8s_drift.py checks images, memory
+# limits and ports against scripts/k8s.py, the Dockerfiles, deploy/ports.toml and deploy/budgets.toml. Requests are the measured peak
 # (docs/runbooks/m5.md) x 1.25 rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
 # Upstream charts: prometheus (server only, config from the ConfigMap lh-obs-prometheus-config that scripts/k8s.py renders from
-# deploy/k8s/obs/prometheus.yml.tmpl and, with governance, deploy/compose/prometheus/trino.yml.tmpl), grafana (dashboards from the
+# deploy/k8s/obs/prometheus.yml.tmpl and, with governance, deploy/config/prometheus/trino.yml.tmpl), grafana (dashboards from the
 # ConfigMap grafana-dashboards, the ADR-0010 s9 Kubernetes variant of containers.json) and prometheus-postgres-exporter.
 # Own template: dagster-exporter. cAdvisor is dropped: the kubelet already serves the same series (ADR-0010 s9).
 
@@ -97,7 +97,7 @@ workloads:
 
   dagster-exporter: # Dagster freshness metrics, ADR-0007 s6
     kind: Deployment
-    image: lakehouse/dagster-exporter:0.1.0 # built from deploy/compose/dagster-exporter by scripts/k8s.py
+    image: lakehouse/dagster-exporter:0.1.0 # built from deploy/images/dagster-exporter by scripts/k8s.py
     command: [python, -u, -m, orchestration.exporter]
     workingDir: /app
     ports: {metrics: 9400}

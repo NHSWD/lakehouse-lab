@@ -57,7 +57,7 @@ def test_cube_columns_exist_in_gold_contract():
 
 
 def test_cube_config_is_the_mounted_one_and_rejects_unknown_personas():
-    js = (ROOT / "deploy/compose/cube/cube.js").read_text()
+    js = (ROOT / "deploy/config/cube/cube.js").read_text()
     assert "checkSqlAuth" in js and "unknown persona" in js and "securityContext: { user }" in js
     assert not list((ROOT / "semantic").rglob("*.js"))  # semantic/ is Cube's model directory
 
@@ -128,7 +128,7 @@ def test_page_views_and_conversion(con):
 def test_regional_analyst_sees_only_their_countries_in_every_metric(con):
     """The Trino row filter sits on the facts (ADR-0007 s3), so no metric leaks other countries (no NULL row either)."""
     flt = "customer_country IN ({})".format(", ".join(f"'{c}'" for c in COUNTRIES))
-    rules = json.loads((ROOT / "deploy/compose/trino/rules.json").read_text())
+    rules = json.loads((ROOT / "deploy/config/trino/rules.json").read_text())
     mine = [t for t in rules["tables"] if t.get("user") == "regional_analyst"]
     facts = [t for t in mine if t.get("table", "").startswith("fct_")]
     assert facts and all(t["filter"].startswith("customer_country IN") for t in facts)  # rules and test agree

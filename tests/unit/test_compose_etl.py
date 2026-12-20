@@ -11,6 +11,8 @@ from scripts import budget
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_DIR = ROOT / "deploy" / "compose"
+CONFIG_DIR = ROOT / "deploy" / "config"
+IMAGES_DIR = ROOT / "deploy" / "images"
 COMPOSE = (COMPOSE_DIR / "docker-compose.yml").read_text()
 SERVICES_TEXT = COMPOSE.split("\nservices:\n", 1)[1].split("\nvolumes:\n", 1)[0]
 _parts = re.split(r"^  ([a-z][a-z0-9-]*):\n", SERVICES_TEXT, flags=re.M)
@@ -46,7 +48,7 @@ def test_budgets_hold():
 
 
 def test_spark_driver_heap_is_at_most_70_percent_of_mem_limit():
-    heap = re.search(r"--driver-memory (\S+)", (COMPOSE_DIR / "spark" / "entrypoint.sh").read_text()).group(1)
+    heap = re.search(r"--driver-memory (\S+)", (CONFIG_DIR / "spark" / "entrypoint.sh").read_text()).group(1)
     assert budget.parse_mem(heap) <= 0.7 * mem(ETL["spark"])
 
 
@@ -63,7 +65,7 @@ def test_internal_services_publish_no_host_port(name):
 
 def test_jupyterlab_cannot_start_without_a_token():
     assert "JUPYTER_TOKEN: ${JUPYTER_TOKEN:?" in ETL["jupyterlab"]
-    dockerfile = (COMPOSE_DIR / "jupyter" / "Dockerfile").read_text()
+    dockerfile = (IMAGES_DIR / "jupyter" / "Dockerfile").read_text()
     assert not re.search(r"(token|password)=", ETL["jupyterlab"] + dockerfile, re.I)
 
 
@@ -77,7 +79,7 @@ def test_only_cadvisor_mounts_the_docker_socket_read_only():
 
 @pytest.mark.parametrize("image", ["spark", "dagster", "jupyter", "dagster-exporter"])
 def test_images_and_downloads_are_pinned(image):
-    text = (COMPOSE_DIR / image / "Dockerfile").read_text()
+    text = (IMAGES_DIR / image / "Dockerfile").read_text()
     froms = re.findall(r"^FROM (\S+)", text, re.M)
     assert froms and all(re.search(r":[^@]+@sha256:[0-9a-f]{64}$", f) for f in froms)
     adds = re.findall(r"^ADD (.*)$", text, re.M)
@@ -86,9 +88,9 @@ def test_images_and_downloads_are_pinned(image):
 
 @pytest.mark.parametrize("image", ["dagster", "jupyter", "dagster-exporter"])
 def test_python_requirements_are_hash_locked_and_match_the_direct_pins(image):
-    lock = (COMPOSE_DIR / image / "requirements.txt").read_text()
+    lock = (IMAGES_DIR / image / "requirements.txt").read_text()
     locked = dict(re.findall(r"^([a-z0-9][a-z0-9._-]*)==([^\s;\\]+)", lock, re.M))
-    direct = (COMPOSE_DIR / image / "requirements.in").read_text()
+    direct = (IMAGES_DIR / image / "requirements.in").read_text()
     pins = re.findall(r"^([a-z0-9][a-z0-9-]*)==(\S+)", direct, re.M)
     assert pins and all(locked[name] == version for name, version in pins)
     blocks = re.split(r"^(?=[a-z0-9])", lock, flags=re.M)[1:]
@@ -96,7 +98,7 @@ def test_python_requirements_are_hash_locked_and_match_the_direct_pins(image):
 
 
 def test_spark_redacts_every_secret_variable_name():
-    text = (COMPOSE_DIR / "spark" / "entrypoint.sh").read_text()
+    text = (CONFIG_DIR / "spark" / "entrypoint.sh").read_text()
     regex = re.compile(re.search(r"^spark\.redaction\.regex (.+)$", text, re.M).group(1))
     for key in (
         "S3_ACCESS_KEY",
@@ -116,8 +118,8 @@ def test_spark_redacts_every_secret_variable_name():
         "scripts/smoke_bi.sh",
         "scripts/smoke_obs.sh",
         "scripts/bi_obs_db.sh",
-        "deploy/compose/spark/entrypoint.sh",
-        "deploy/compose/seaweedfs/entrypoint.sh",
+        "deploy/config/spark/entrypoint.sh",
+        "deploy/config/seaweedfs/entrypoint.sh",
     ],
 )
 def test_shell_scripts_parse(script):
@@ -141,7 +143,7 @@ def test_the_producer_is_never_started_by_make_up_and_stays_in_the_budget():
 
 
 def test_spark_gets_the_four_kafka_jars():
-    text = (COMPOSE_DIR / "spark" / "Dockerfile").read_text()
+    text = (IMAGES_DIR / "spark" / "Dockerfile").read_text()
     jars = (
         "spark-sql-kafka-0-10_2.13-4.1.4",
         "spark-token-provider-kafka-0-10_2.13-4.1.4",
@@ -153,5 +155,5 @@ def test_spark_gets_the_four_kafka_jars():
 
 
 def test_the_sink_pool_is_limited_to_one():
-    text = (COMPOSE_DIR / "dagster" / "dagster.yaml").read_text()
+    text = (CONFIG_DIR / "dagster" / "dagster.yaml").read_text()
     assert re.search(r"^  pools:\n    default_limit: 1$", text, re.M)

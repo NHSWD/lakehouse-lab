@@ -1,7 +1,7 @@
 """Prometheus exporter for what has no `/metrics` of its own (ADR-0007 s6): Dagster runs and asset checks, and the
 freshness, snapshot and file counts of the Iceberg tables.
 
-Runs in the `dagster-exporter` service of the `obs` profile (image in deploy/compose/dagster-exporter/), with
+Runs in the `dagster-exporter` service of the `obs` profile (image in deploy/images/dagster-exporter/), with
 `prometheus_client` for the exposition format and server and the `trino` client. GraphQL is one POST, so urllib.
 Dagster is read through its GraphQL API, Iceberg through the `$snapshots` and `$files` metadata tables of
 Trino (HTTPS, as `svc-exporter`, which may read nothing else: see governance/rules.py). Each source

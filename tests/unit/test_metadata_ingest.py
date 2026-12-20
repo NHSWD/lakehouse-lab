@@ -96,7 +96,7 @@ def test_ingestion_service_is_a_governance_one_shot_that_make_up_never_starts():
 
 
 def test_the_image_pins_the_server_version_with_hashes():
-    base = ROOT / "deploy" / "compose" / "openmetadata-ingestion"
+    base = ROOT / "deploy" / "images" / "openmetadata-ingestion"
     assert "openmetadata-ingestion[trino,dbt,dagster]==2.1.1.0" in (base / "requirements.in").read_text()
     assert "openmetadata/server:2.1.1@" in COMPOSE
     assert "--require-hashes" in (base / "Dockerfile").read_text()

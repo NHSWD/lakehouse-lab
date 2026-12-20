@@ -45,14 +45,14 @@ def test_the_star_schema_exists():
 
 
 def test_the_image_build_context_includes_the_snapshots():
-    ignore = (ROOT / "deploy" / "compose" / "dagster" / "Dockerfile.dockerignore").read_text()
+    ignore = (ROOT / "deploy" / "images" / "dagster" / "Dockerfile.dockerignore").read_text()
     assert "!transform/snapshots/**/*.yml" in ignore
 
 
 def test_sample_notebooks_are_valid_and_carry_no_outputs_or_secrets():
     import json
 
-    notebooks = sorted((ROOT / "deploy" / "compose" / "jupyter" / "notebooks").glob("*.ipynb"))
+    notebooks = sorted((ROOT / "deploy" / "images" / "jupyter" / "notebooks").glob("*.ipynb"))
     assert [p.name for p in notebooks] == ["01_duckdb.ipynb", "02_trino.ipynb", "03_spark_connect.ipynb"]
     for path in notebooks:
         cells = json.loads(path.read_text())["cells"]

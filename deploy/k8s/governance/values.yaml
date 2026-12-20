@@ -1,5 +1,5 @@
-# governance profile, release lh-governance, namespace lakehouse-governance (ADR-0010). Images, memory limits and ports mirror
-# deploy/compose/docker-compose.yml; tests/unit/test_k8s_drift.py fails when they drift. Requests are the measured peak
+# governance profile, release lh-governance, namespace lakehouse-governance (ADR-0010). tests/unit/test_k8s_drift.py checks images, memory
+# limits and ports against scripts/k8s.py, the Dockerfiles, deploy/ports.toml and deploy/budgets.toml. Requests are the measured peak
 # (docs/runbooks/m5.md) x 1.25 rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
 # Upstream charts: keycloakx, oauth2-proxy (two releases), opensearch, openmetadata. Own template: audit-writer.
 # scripts/k8s.py creates the ConfigMaps lakehouse-env, keycloak-realm, audit-writer-code, oauth2-proxy-dagster-env and

@@ -1,5 +1,5 @@
-# core profile, release lh-core, namespace lakehouse-core (ADR-0010). Images, memory limits and ports mirror
-# deploy/compose/docker-compose.yml; tests/unit/test_k8s_drift.py fails when they drift. Requests are the measured
+# core profile, release lh-core, namespace lakehouse-core (ADR-0010). tests/unit/test_k8s_drift.py checks images, memory
+# limits and ports against scripts/k8s.py, the Dockerfiles, deploy/ports.toml and deploy/budgets.toml. Requests are the measured
 # peak (docs/runbooks/m5.md) x 1.25, at least 64Mi, rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
 # Secrets and Compose config files never appear here: scripts/k8s.py creates the Secrets lakehouse-secrets, polaris-persistence,
 # polaris-storage, seaweedfs-s3-config and trino-tls, and the ConfigMaps lakehouse-env, trino-config, polaris-scripts and
@@ -16,7 +16,7 @@ commonEnvFrom: &envFrom # every own workload reads the non-secret .env values an
 workloads:
   postgres:
     kind: StatefulSet
-    image: lakehouse/postgres:17.12-pgvector0.8.7 # built from deploy/compose/postgres by scripts/k8s.py (minikube image build)
+    image: lakehouse/postgres:17.12-pgvector0.8.7 # built from deploy/images/postgres by scripts/k8s.py (minikube image build)
     ports: {postgres: 5432}
     envFrom: *envFrom
     env:
@@ -152,7 +152,7 @@ trino: # trinodb/trino 484, coordinator only; /etc/trino comes from the Compose 
   server:
     workers: 0
   catalogs: {}
-  additionalCatalogs: {} # trino.catalogs.<POLARIS_CATALOG> is set from deploy/compose/trino/catalog by scripts/k8s.py
+  additionalCatalogs: {} # trino.catalogs.<POLARIS_CATALOG> is set from deploy/config/trino/catalog by scripts/k8s.py
   envFrom: *envFrom
   env:
     - {name: TRINO_HTTP_PORT, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: CPORT_TRINO}}}

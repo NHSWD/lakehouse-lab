@@ -2,8 +2,8 @@
 
 Identity and access policy of the `governance` profile (issue #146, ADR-0006).
 
-- `rules.py` generates `deploy/compose/trino/rules.json` (`python3 -m governance.rules`); a test fails when it is stale.
-- `apply_realm.py` re-applies `deploy/compose/keycloak/realm.json` to a running Keycloak (partial import, no drop).
+- `rules.py` generates `deploy/config/trino/rules.json` (`python3 -m governance.rules`); a test fails when it is stale.
+- `apply_realm.py` re-applies `deploy/config/keycloak/realm.json` to a running Keycloak (partial import, no drop).
 - `check_personas.py` logs in as each persona and proves the grants, masks, filter and impersonation against Trino.
 
 ## Credentials
@@ -54,7 +54,7 @@ for the initial password, so on a fresh server the first run rotates the product
 only for that) to the generated one. The UI is on loopback only; its own basic auth is the documented M3 gap.
 
 ## BI identities (issue #180, ADR-0007 s2, s4, s5, s6)
-- **Realm** (`deploy/compose/keycloak/realm.json`): clients `superset` and `grafana` (login, standard flow, secrets generated), `svc-cube`
+- **Realm** (`deploy/config/keycloak/realm.json`): clients `superset` and `grafana` (login, standard flow, secrets generated), `svc-cube`
   (client credentials, 15 min tokens, `aud=trino`), persona `business_user`, and realm app roles `superset-admin|alpha|gamma`,
   `grafana-admin|viewer`. A "User Realm Role" mapper puts them in the `groups` claim (Superset) and the `roles` claim (Grafana).
   `svc-superset` is not created (ADR-0007 s2: Superset reaches Trino only through Cube).
@@ -62,7 +62,7 @@ only for that) to the generated one. The UI is on loopback only; its own basic a
   business_user -> Superset Gamma only; auditor -> Grafana Viewer, no Superset account. Superset (`superset_config.py`, `AUTH_ROLES_MAPPING`) and
   Grafana (`GF_AUTH_GENERIC_OAUTH_*`, strict role path) refuse a user with no mapped role. SSO is on when `make up` starts `governance`
   (`BI_SSO=true`); without it only the local Superset admin and the Grafana admin log in.
-- **Cube -> Trino:** `deploy/compose/cube/cube.js` `driverFactory` opens the connection as `svc-cube` (Bearer, refreshed a minute before
+- **Cube -> Trino:** `deploy/config/cube/cube.js` `driverFactory` opens the connection as `svc-cube` (Bearer, refreshed a minute before
   expiry) with the Trino user set to the persona. `rules.json` lets `service-account-svc-cube` impersonate only `BI_PERSONAS` (not the auditor,
   not `ai-agent`) and gives it no grants. `business_user` has gold SELECT with PII masked like `analyst`.
 - **Direct Trino access (ADR-0007 s4, decided):** Trino ignores a missing `aud` claim, so a Keycloak client role cannot deny it (tried, then

@@ -1,6 +1,7 @@
-"""Drift test (ADR-0010 s10): images, memory limits and container ports of the Helm charts match docker-compose.yml and
-deploy/ports.toml. Needs helm and the fetched chart archives (`make k8s-deps`); skipped without them, so a plain
-`make check` stays offline. The CI chart job runs it after `make k8s-deps`."""
+"""Drift test (ADR-0011 s3): chart values hold images, limits and ports. Image tags are checked against IMAGES in
+scripts/k8s.py and the Dockerfile FROM lines, container ports against deploy/ports.toml and limits against
+deploy/budgets.toml. The rendered checks need helm and the fetched chart archives (`make k8s-deps`); they are skipped
+without them, so a plain `make check` stays offline. The CI chart job runs them after `make k8s-deps`."""
 
 import re
 import shutil
@@ -11,13 +12,16 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts import k8s
+
 ROOT = Path(__file__).resolve().parents[2]
 K8S = ROOT / "deploy" / "k8s"
-COMPOSE = yaml.safe_load((ROOT / "deploy" / "compose" / "docker-compose.yml").read_text())["services"]
 CPORTS = tomllib.loads((ROOT / "deploy" / "ports.toml").read_text())["container"]
-UNITS = {"m": 2**20, "g": 2**30}
+BUDGETS = tomllib.loads((ROOT / "deploy" / "budgets.toml").read_text())
+# images named after the product of their FROM line: the tag starts with the base image's version
+VERSIONED_BASES = ("postgres", "spark", "superset")
 
-# Compose service -> (chart, kind, rendered name, container name or None for the first, ports.toml [container] names)
+# workload -> (chart, kind, rendered name, container name or None for the first, ports.toml [container] names)
 MAP = {
     "postgres": ("core", "StatefulSet", "postgres", None, ["postgres"]),
     "polaris": ("core", "Deployment", "polaris", "polaris", ["polaris-api", "polaris-mgmt"]),
@@ -62,7 +66,7 @@ MAP = {
 }
 CHARTS = ("core", "etl", "governance", "bi", "ai", "obs")
 
-pytestmark = pytest.mark.skipif(
+needs_charts = pytest.mark.skipif(
     not shutil.which("helm") or not all(list((K8S / c / "charts").glob("*.tgz")) for c in CHARTS),
     reason="needs helm and `make k8s-deps`",
 )
@@ -71,7 +75,7 @@ pytestmark = pytest.mark.skipif(
 def render(chart: str, *extra: str) -> list[dict]:
     args = ["helm", "template", f"lh-{chart}", str(K8S / chart), "-n", f"lakehouse-{chart}", "--skip-tests", *extra]
     if chart == "core":
-        args += ["--set-file", f"trino.catalogs.lakehouse={ROOT}/deploy/compose/trino/catalog/catalog.properties.tmpl"]
+        args += ["--set-file", f"trino.catalogs.lakehouse={ROOT}/deploy/config/trino/catalog/catalog.properties.tmpl"]
     p = subprocess.run(args, capture_output=True, text=True, check=False)
     assert p.returncode == 0, p.stderr[-800:]
     return [d for d in yaml.safe_load_all(p.stdout) if d]
@@ -98,43 +102,72 @@ def mem_bytes(value: str) -> int:
     return int(m.group(1)) * {"mi": 2**20, "gi": 2**30, "m": 2**20, "g": 2**30}[m.group(2).lower()]
 
 
-def split_image(image: str) -> tuple[str, str]:
-    """(repository, digest or tag): a pinned digest identifies the image, the tag next to it is only a label."""
-    base, _, digest = image.partition("@")
-    repo, _, tag = base.removeprefix("docker.io/").partition(":")
-    return repo, digest or tag
+def workloads(docs):
+    return [d for d in docs if d["kind"] in ("Deployment", "StatefulSet", "Job")]
 
 
-@pytest.mark.parametrize("service", sorted(MAP))
-def test_workload_matches_compose(rendered, service):
-    chart, kind, name, container, ports = MAP[service]
-    c = pod_container(rendered[chart], kind, name, container)
-    svc = COMPOSE[service]
-    assert split_image(c["image"]) == split_image(svc["image"]), "image drift"
-    if service == "dagster-daemon":
-        assert mem_bytes(c["resources"]["limits"]["memory"]) == mem_bytes(svc["mem_limit"])
-    assert mem_bytes(c["resources"]["limits"]["memory"]) == mem_bytes(str(svc["mem_limit"])), "memory limit drift"
-    declared = {p["containerPort"] for p in c.get("ports", [])}
-    assert {CPORTS[p] for p in ports} <= declared, f"container ports of {service} differ from ports.toml [container]"
+def containers(doc):
+    spec = doc["spec"]["template"]["spec"]
+    return spec["containers"], spec.get("initContainers", [])
 
 
-def test_requests_never_exceed_limits_and_fit_the_quota(rendered):
-    budgets = tomllib.loads((ROOT / "deploy" / "budgets.toml").read_text())
+@pytest.mark.parametrize("tag", sorted(k8s.IMAGES))
+def test_dockerfile_from_lines_are_pinned_and_match_the_image_tag(tag):
+    context, dockerfile, _ = k8s.IMAGES[tag]
+    assert (ROOT / context).is_dir()
+    froms = re.findall(r"^FROM (\S+)", (ROOT / dockerfile).read_text(), re.M)
+    assert froms and all(re.search(r":[^@]+@sha256:[0-9a-f]{64}$", f) for f in froms), froms
+    name, version = tag.removeprefix("lakehouse/").split(":")
+    if name in VERSIONED_BASES:
+        repo, base_version = froms[-1].partition("@")[0].split(":")
+        assert repo.rsplit("/", 1)[-1] == name
+        assert base_version.split("-")[0] == version.split("-")[0], f"{tag} is built on {froms[-1]}"
+
+
+@needs_charts
+def test_built_images_are_in_images_and_upstream_images_are_digest_pinned(rendered):
+    used = {}
     for chart, docs in rendered.items():
-        req = lim = 0
-        for d in docs:
-            if d["kind"] not in ("Deployment", "StatefulSet"):
-                continue
-            for c in d["spec"]["template"]["spec"]["containers"]:
+        for d in workloads(docs):
+            for c in [c for group in containers(d) for c in group]:
+                image = c["image"]
+                if image.startswith("lakehouse/"):
+                    assert image in k8s.IMAGES, f"{d['metadata']['name']}: {image} is not built by scripts/k8s.py"
+                    used.setdefault(image, set()).add(chart)
+                else:
+                    assert re.search(r"@sha256:[0-9a-f]{64}$", image), f"{d['metadata']['name']}: {image}"
+    for tag, (_, _, profile) in k8s.IMAGES.items():
+        assert profile in used.get(tag, set()), f"{tag} is not used by the {profile} chart"
+
+
+@needs_charts
+@pytest.mark.parametrize("workload", sorted(MAP))
+def test_container_ports_match_ports_toml(rendered, workload):
+    chart, kind, name, container, ports = MAP[workload]
+    c = pod_container(rendered[chart], kind, name, container)
+    declared = {p["containerPort"] for p in c.get("ports", [])}
+    assert {CPORTS[p] for p in ports} <= declared, f"container ports of {workload} differ from ports.toml [container]"
+
+
+@needs_charts
+def test_requests_never_exceed_limits_and_fit_the_quota(rendered):
+    """The quota counts every pod that has not finished: the long-running ones plus, at worst, the largest Job."""
+    for chart, docs in rendered.items():
+        req = lim = job = 0
+        for d in workloads(docs):
+            for c in containers(d)[0]:
                 r = mem_bytes(c["resources"]["requests"]["memory"])
                 limit = mem_bytes(c["resources"]["limits"]["memory"])
                 assert r <= limit, f"{d['metadata']['name']}/{c['name']}"
-                req += r
-                lim += limit
-        assert req <= budgets["k8s"]["requests"][chart] * 2**30, f"{chart}: requests exceed [k8s.requests]"
-        assert lim <= budgets["profiles"][chart] * 2**30, f"{chart}: limits exceed [profiles]"
+                if d["kind"] == "Job":
+                    job = max(job, limit)
+                else:
+                    req, lim = req + r, lim + limit
+        assert req <= BUDGETS["k8s"]["requests"][chart] * 2**30, f"{chart}: requests exceed [k8s.requests]"
+        assert lim + job <= BUDGETS["profiles"][chart] * 2**30, f"{chart}: limits exceed [profiles]"
 
 
+@needs_charts
 def test_no_container_declares_an_env_name_twice(rendered):
     """Server-side apply rejects duplicate env keys (a chart default plus an extraEnv of the same name)."""
     for chart, docs in rendered.items():
@@ -147,6 +180,7 @@ def test_no_container_declares_an_env_name_twice(rendered):
                 assert len(names) == len(set(names)), f"{chart}/{d['metadata']['name']}/{c['name']}"
 
 
+@needs_charts
 def test_uninstall_keeps_the_object_store_volume(rendered):
     """Polaris (in the Postgres volume, which survives an uninstall) points at files in SeaweedFS: both must survive."""
     (pvc,) = [d for d in rendered["core"] if d["kind"] == "PersistentVolumeClaim"]

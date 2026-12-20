@@ -26,10 +26,11 @@ jobs:
           filters: |
             core:
               - 'deploy/compose/docker-compose.yml'
-              - 'deploy/compose/polaris/**'
-              - 'deploy/compose/postgres/**'
-              - 'deploy/compose/seaweedfs/**'
-              - 'deploy/compose/trino/**'
+              - 'deploy/config/polaris/**'
+              - 'deploy/config/postgres/**'
+              - 'deploy/images/postgres/**'
+              - 'deploy/config/seaweedfs/**'
+              - 'deploy/config/trino/**'
               - 'deploy/budgets.toml'
               - 'deploy/ports.toml'
               - 'scripts/budget.py'

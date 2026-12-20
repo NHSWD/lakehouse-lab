@@ -134,15 +134,16 @@ def test_governance_container_ports_come_from_ports_toml():
     code = "\n".join(line for line in lines if not line.lstrip().startswith("#"))
     for literal in ("keycloak:8080", "dagster-webserver:3000", "jupyterlab:8888", "4180"):
         assert literal not in code, literal
-    cfg = "".join(f.read_text() for f in (ROOT / "deploy" / "compose" / "trino").glob("config.*.properties"))
+    cfg = "".join(f.read_text() for f in (ROOT / "deploy" / "config" / "trino").glob("config.*.properties"))
     assert not re.search(r"(port=|:)\d{4}", cfg)
 
 
 PORT_LIKE = re.compile(r"(?<![\w.])[1-9]\d{3,4}(?![\w.])")
 CONFIGS = [
-    *(ROOT / "deploy" / "compose").glob("*/*.sh"),
-    *(ROOT / "deploy" / "compose" / "trino").glob("config.*.properties"),
-    ROOT / "deploy" / "compose" / "dagster" / "dagster.yaml",
+    *(ROOT / "deploy" / "config").glob("*/*.sh"),
+    *(ROOT / "deploy" / "images").glob("*/*.sh"),
+    *(ROOT / "deploy" / "config" / "trino").glob("config.*.properties"),
+    ROOT / "deploy" / "config" / "dagster" / "dagster.yaml",
 ]
 
 
@@ -157,15 +158,15 @@ def test_no_literal_core_container_port_in_compose_or_configs():
     assert _literal_ports(COMPOSE) <= allowed, sorted(_literal_ports(COMPOSE) - allowed)
     for f in CONFIGS:
         assert _literal_ports(f.read_text()) <= allowed, f
-    assert "--port" not in (ROOT / "deploy" / "compose" / "jupyter" / "Dockerfile").read_text()  # Compose passes it
-    assert _literal_ports((ROOT / "deploy" / "compose" / "seaweedfs" / "entrypoint.sh").read_text()) <= allowed
+    assert "--port" not in (ROOT / "deploy" / "images" / "jupyter" / "Dockerfile").read_text()  # Compose passes it
+    assert _literal_ports((ROOT / "deploy" / "config" / "seaweedfs" / "entrypoint.sh").read_text()) <= allowed
     for script in ("smoke_core.sh", "smoke_etl.sh", "smoke_governance.sh"):
         assert not re.search(r"dc port \S+ \d", (ROOT / "scripts" / script).read_text()), script
 
 
 def test_dagster_workspace_port_matches_the_grpc_container_port():
     """workspace.yaml cannot read the environment, so its literal must equal [container] dagster-grpc."""
-    ws = (ROOT / "deploy" / "compose" / "dagster" / "workspace.yaml").read_text()
+    ws = (ROOT / "deploy" / "config" / "dagster" / "workspace.yaml").read_text()
     assert re.search(r"^\s+port: (\d+)$", ws, re.M).group(1) == str(CONTAINER["CPORT_DAGSTER_GRPC"])
 
 
@@ -194,7 +195,7 @@ def test_trino_auth_has_no_default_and_open_mode_is_loopback_only():
     assert len(ports) == 2 and all(p.startswith("127.0.0.1:") for p in ports)  # both modes share these bindings
     for mode in TRINO_AUTH_MODES:  # the files each mode mounts exist
         for kind in ("config", "access-control"):
-            assert (ROOT / "deploy" / "compose" / "trino" / f"{kind}.{mode}.properties").is_file()
+            assert (ROOT / "deploy" / "config" / "trino" / f"{kind}.{mode}.properties").is_file()
 
 
 def _compose_ok():

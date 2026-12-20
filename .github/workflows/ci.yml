@@ -74,7 +74,7 @@ jobs:
       - name: helm lint and template, every profile combination, kubeconform
         run: |
           set -eu
-          cat="deploy/compose/trino/catalog/catalog.properties.tmpl"
+          cat="deploy/config/trino/catalog/catalog.properties.tmpl"
           for p in core etl governance bi ai obs; do
             extra=""; [ "$p" = core ] && extra="--set-file trino.catalogs.ci=$cat"
             helm lint "deploy/k8s/$p" $extra

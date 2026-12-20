@@ -27,7 +27,7 @@ import jwt
 
 ROOT = Path(__file__).resolve().parent.parent
 COMPOSE = ROOT / "deploy/compose/docker-compose.yml"
-RULES = ROOT / "deploy/compose/trino/rules.json"
+RULES = ROOT / "deploy/config/trino/rules.json"
 env_file_path = ROOT / ".env"
 COLUMNS = ("name", "email", "phone", "address")
 SHAPES = {  # what a value looks like once Trino has applied the mask of that kind

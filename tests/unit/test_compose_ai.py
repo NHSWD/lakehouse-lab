@@ -8,6 +8,7 @@ from scripts import budget, gen_env
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_DIR = ROOT / "deploy" / "compose"
+IMAGES_DIR = ROOT / "deploy" / "images"
 COMPOSE = (COMPOSE_DIR / "docker-compose.yml").read_text()
 _text = COMPOSE.split("\nservices:\n", 1)[1].split("\nvolumes:\n", 1)[0]
 _parts = re.split(r"^  ([a-z][a-z0-9-]*):\n", _text, flags=re.M)
@@ -34,12 +35,12 @@ def test_chat_is_the_only_published_port_and_binds_loopback():
 def test_images_are_pinned_and_chat_has_a_health_check():
     assert "healthcheck:" in AI["chat"]
     for name in ("postgres/Dockerfile", "ai/Dockerfile"):
-        first = re.search(r"^FROM (\S+)", (COMPOSE_DIR / name).read_text(), re.M).group(1)
+        first = re.search(r"^FROM (\S+)", (IMAGES_DIR / name).read_text(), re.M).group(1)
         assert re.search(r":[^@]+@sha256:[0-9a-f]{64}$", first), name
 
 
 def test_pgvector_is_pinned_to_a_tag_and_a_commit_on_the_alpine_base():
-    dockerfile = (COMPOSE_DIR / "postgres" / "Dockerfile").read_text()
+    dockerfile = (IMAGES_DIR / "postgres" / "Dockerfile").read_text()
     assert "postgres:17.12-alpine@sha256:" in dockerfile
     assert "PGVECTOR_TAG=v0.8.7" in dockerfile and re.search(r"PGVECTOR_COMMIT=[0-9a-f]{40}", dockerfile)
     assert "pgvector/pgvector" not in COMPOSE  # the Debian image would break the existing volume's collation

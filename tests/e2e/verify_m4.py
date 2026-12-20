@@ -33,8 +33,8 @@ from scripts.gen_env import read_values
 from tests.e2e import stack
 
 ROOT = Path(__file__).resolve().parents[2]
-DASHBOARDS = ROOT / "deploy" / "compose" / "grafana" / "dashboards"
-PEM = ROOT / "deploy" / "compose" / "trino" / "tls" / "trino.pem"
+DASHBOARDS = ROOT / "deploy" / "config" / "grafana" / "dashboards"
+PEM = ROOT / "deploy" / "config" / "trino" / "tls" / "trino.pem"
 PERSONAS = ("data_engineer", "analyst", "regional_analyst", "data_scientist", "business_user")
 PARTS = ("parity", "rest", "audit", "grafana", "ram")
 # cube -> (governed measures, the same numbers written by hand on gold)

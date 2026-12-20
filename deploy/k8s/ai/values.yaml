@@ -1,7 +1,7 @@
-# ai profile, release lh-ai, namespace lakehouse-ai (ADR-0010). Images, memory limits and ports mirror
-# deploy/compose/docker-compose.yml; tests/unit/test_k8s_drift.py fails when they drift. Requests are the measured peak
+# ai profile, release lh-ai, namespace lakehouse-ai (ADR-0010). tests/unit/test_k8s_drift.py checks images, memory
+# limits and ports against scripts/k8s.py, the Dockerfiles, deploy/ports.toml and deploy/budgets.toml. Requests are the measured peak
 # (docs/runbooks/m5.md) x 1.25 rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
-# Own templates only: the chat (Streamlit) and the rag-index one-shot run lakehouse/ai:1, built from deploy/compose/ai by
+# Own templates only: the chat (Streamlit) and the rag-index one-shot run lakehouse/ai:1, built from deploy/images/ai by
 # scripts/k8s.py. Code is the same files Compose bind-mounts, shipped as ConfigMaps ai-code (ai/, apps/chat/) and rag-corpus
 # (the RAG sources), copied into an emptyDir by an init container. rag-index is a Helm hook after ai-db, so the index is built
 # before the chat starts (Compose: depends_on service_completed_successfully). OLLAMA_URL points at the host through

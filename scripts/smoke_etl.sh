@@ -66,7 +66,7 @@ echo "ok: asset graph generate -> bronze -> silver -> gold is loaded"
 
 dc exec -T dagster-daemon dbt --version >/dev/null || fail "dbt is not runnable in the code location"
 echo "ok: dbt runs in the code-location container"
-dc exec -T dagster-daemon python - < "$ROOT/deploy/compose/dagster/smoke_etl.py" || fail "data path"
+dc exec -T dagster-daemon python - < "$ROOT/deploy/config/dagster/smoke_etl.py" || fail "data path"
 
 # shop API: no host port, so call it from the code location the way ingestion will (it answers 429 now and then)
 dc exec -T dagster-daemon python - <<'EOF' || fail "shop API"

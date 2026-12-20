@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds Trino's file-based access control (`deploy/compose/trino/rules.json`) from the personas and the dbt PII list.
+"""Builds Trino's file-based access control (`deploy/config/trino/rules.json`) from the personas and the dbt PII list.
 
 ADR-0006 s3. The checked-in JSON is this module's output (a unit test compares them); regenerate with
 `python3 -m governance.rules` after changing a persona, a grant or a PII tag.
@@ -37,7 +37,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RULES_PATH = ROOT / "deploy" / "compose" / "trino" / "rules.json"
+RULES_PATH = ROOT / "deploy" / "config" / "trino" / "rules.json"
 
 ENGINEER, ANALYST, REGIONAL, SCIENTIST, AUDITOR, BUSINESS, AGENT = (
     "data_engineer",

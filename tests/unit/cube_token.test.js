@@ -26,7 +26,7 @@ global.fetch = async () => {
   return { ok: true, json: async () => ({ access_token, expires_in: 900 }) };
 };
 process.env.CUBE_SQL_PERSONAS = "analyst";
-const { driverFactory } = require(path.resolve(__dirname, "../../deploy/compose/cube/cube.js"));
+const { driverFactory } = require(path.resolve(__dirname, "../../deploy/config/cube/cube.js"));
 
 test("a cached driver gets a renewed token", async () => {
   const driver = await driverFactory({ securityContext: { user: "analyst" } });
