@@ -3,6 +3,9 @@ paths:
   - "deploy/**"
 ---
 
+These bullets cover Compose. For `deploy/k8s`, follow the Kubernetes amendment in ADR-0002 and verify with `make k8s-up` and
+`make k8s-smoke`.
+
 - Every service has a profile and a `mem_limit`. There are no profile-less services. `core` is always selected.
 - Profile budgets live in `deploy/budgets.toml` and host ports in `deploy/ports.toml`. Change them only through an ADR
   (ADR-0002). The sum of `mem_limit` over running services must be <= 24 GiB.

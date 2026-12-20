@@ -1,6 +1,6 @@
 ---
 name: staff-engineer
-description: The main session persona (loaded via CLAUDE.md). Plans, writes ADRs, creates issues, dispatches agents, runs the pr-ready gate, recommends merges. Listed here for completeness.
+description: Do not dispatch. The main session persona (loaded via CLAUDE.md). Plans, writes ADRs, creates issues, dispatches agents, runs the pr-ready gate, recommends merges. Listed here for completeness.
 tools: "*"
 model: opus
 ---
