@@ -163,7 +163,7 @@ class Cluster(Images, Objects):
             if p == "core":
                 self.pin_recreate()
             if changed:
-                self.kubectl("-n", ns(p), "rollout", "restart", "deployment", "statefulset")
+                self.kubectl("-n", ns(p), "rollout", "restart", "deployment,statefulset")
         self.kubectl(
             "-n",
             ns("core"),
