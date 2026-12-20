@@ -1,6 +1,7 @@
 # RAM budget table. Single source of truth for scripts/budget.py (`make up` guard and the CI smoke step).
 # Numbers are ADR-0002 (docs/adr/0002-ram-budget-and-compose-profiles.md) sections 1, 2 and 4: change them only via an ADR.
-# All values are GiB. Per-profile figures are ESTIMATES until the post-M1 `docker stats` review replaces them.
+# All values are GiB. Per-profile figures are budgets (limits), not measured usage: they began as ADR-0002 estimates,
+# and the comment on each line records later changes.
 
 [budget]
 limit_gib = 24 # ADR-0002 s1 (20) as amended 2026-12-16, executive: sum of mem_limit of running services must be <= this
