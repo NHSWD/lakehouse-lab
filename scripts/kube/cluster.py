@@ -179,7 +179,7 @@ class Cluster(Images, Objects):
                     args += ["--set-file", f"trino.coordinator.additionalConfigFiles.{key}={src}"]
             if p == "core":
                 self.pin_recreate()  # before: an upgrade would otherwise surge a second pod past the namespace quota
-            existed = bool(changed) and bool(self.helm("list", "-n", ns(p), "--all", "-q").strip())
+            existed = bool(changed) and bool(self.helm("list", "-n", ns(p), "-q").strip())
             self.helm(*args)
             if p == "core":
                 self.pin_recreate()
