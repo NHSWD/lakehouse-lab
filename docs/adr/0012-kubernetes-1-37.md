@@ -16,7 +16,10 @@ Component support is in `docs/research/0008-kubernetes-1-37.md`.
 2. An existing cluster is upgraded in place by `make up` after `minikube stop`, from 1.35.1 directly to 1.37.0. It is not
    recreated: its etcd, volumes, encryption key and kubelet settings stay.
 3. Before starting the newer version, `make up` starts the old one, removes the four control plane manifests in
-   `/etc/kubernetes/manifests` and stops it again.
+   `/etc/kubernetes/manifests`, waits for etcd to exit, copies its data dir inside the node and stops it again.
+4. After the new version starts, `make up` compares the namespace UIDs with those of the old cluster, and refuses to go on
+   if any is gone (the record stays in the minikube profile until the check passes). minikube exits 0 after a reset, so
+   nothing else would notice before the charts were installed into the empty cluster.
 
 Step 3 is needed because a plain `minikube start` with a newer version loses the cluster. The new kubelet first starts the
 old etcd static pod, minikube rewrites the manifest under it, and etcd never comes back. After about 4 minutes minikube

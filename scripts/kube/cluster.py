@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import time
 import tomllib
@@ -53,8 +54,20 @@ MANIFESTS = "/etc/kubernetes/manifests"
 CONTROL_PLANE = ("etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler")
 
 
-def version_tuple(version: str) -> tuple[int, ...]:
-    return tuple(int(n) for n in version.removeprefix("v").split("."))
+ETCD_DATA = "/var/lib/minikube/etcd"
+
+
+def version_tuple(version: str) -> tuple[int, ...] | None:
+    """`v1.35.1` as numbers; None for anything else, a pre-release included."""
+    match = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", version)
+    return tuple(int(n) for n in match.groups()) if match else None
+
+
+def profile_version(config: Path) -> str:
+    """The Kubernetes version minikube saved for the profile, or an empty string."""
+    if not config.exists():
+        return ""
+    return json.loads(config.read_text()).get("KubernetesConfig", {}).get("KubernetesVersion") or ""
 
 
 class Cluster(Images, Objects):
@@ -155,18 +168,31 @@ class Cluster(Images, Objects):
 
     def start_minikube(self) -> None:
         rc, out, _ = self.run(["minikube", "-p", CONTEXT, "status", "-f", "{{.Host}}"], None, 60)
-        if rc == 0 and out.strip() == "Running":
-            return
         config = encryption.minikube_home() / "profiles" / CONTEXT / "config.json"
+        record = config.with_name("upgrade.json")  # exists from just before an upgrade until it is verified
+        version = profile_version(config)
+        have, want = version_tuple(version), version_tuple(KUBERNETES_VERSION)
+        older = have is not None and have < want
+        if rc == 0 and out.strip() == "Running":
+            if record.exists():
+                if older:
+                    raise Refused("a Kubernetes upgrade was interrupted: run `minikube stop`, then make up again")
+                self.check_upgrade(record)
+            elif older:
+                print(f"minikube runs Kubernetes {version}: `minikube stop`, then make up upgrades it")
+            return
         create = not config.exists()
         if create:  # an existing cluster keeps the flags it was created with: passing any here would drop the others
             encryption.write_key()
             kubelet.write_config()
+        elif have is None:
+            raise Refused(f"cannot read the cluster's Kubernetes version ({version!r}) from {config}; not starting it")
         cpus = self.node_cpus()
-        have = None if create else json.loads(config.read_text()).get("KubernetesConfig", {}).get("KubernetesVersion")
-        if have and version_tuple(have) < version_tuple(KUBERNETES_VERSION):
-            self.prepare_upgrade(have, cpus)
+        if older:
+            self.prepare_upgrade(version, cpus, record)
         self.boot(KUBERNETES_VERSION, cpus, [encryption.EXTRA_CONFIG, kubelet.EXTRA_CONFIG] if create else [])
+        if record.exists():
+            self.check_upgrade(record)
 
     def boot(self, version: str, cpus: int, extra: Sequence[str] = ()) -> None:
         print(f"starting minikube (docker driver, {cpus} cpus, Kubernetes {version})", flush=True)
@@ -181,16 +207,50 @@ class Cluster(Images, Objects):
             timeout=1200,
         )
 
-    def prepare_upgrade(self, have: str, cpus: int) -> None:
-        """Remove the control plane's static pod manifests, so the newer kubelet never starts the old ones.
+    def prepare_upgrade(self, have: str, cpus: int, record: Path) -> None:
+        """Remove the control plane's static pod manifests, so the new kubelet never starts the old ones; back up etcd.
 
-        Without this it does, minikube replaces them under it, etcd never comes back, and minikube resets the cluster:
-        every Kubernetes object is lost (ADR-0012). `minikube start` writes new manifests.
+        Without the removal it does, minikube replaces them under it, etcd never comes back, and minikube resets the
+        cluster: every Kubernetes object is lost, and minikube still exits 0 (ADR-0012). `minikube start` writes new
+        manifests. `record` lets `check_upgrade` detect a reset that happens anyway.
         """
         print(f"upgrading Kubernetes {have} to {KUBERNETES_VERSION}", flush=True)
         self.boot(have, cpus)  # the node must run for its files to be changed
+        namespaces = self.namespace_uids()
         self.minikube("ssh", "--", "sudo", "rm", "-f", *[f"{MANIFESTS}/{n}.yaml" for n in CONTROL_PLANE])
+        self.wait_for_no_etcd()  # a copy of a running etcd's files may not be usable
+        backup = f"{ETCD_DATA}.pre-{KUBERNETES_VERSION}-{int(time.time())}"  # never overwrites an earlier one
+        self.minikube("ssh", "--", "sudo", "cp", "-a", ETCD_DATA, backup)
+        print(f"etcd data copied to {backup} inside the node", flush=True)
+        if not record.exists():  # after an interrupted attempt, the first record is the one to compare with
+            record.write_text(json.dumps({"from": have, "backup": backup, "namespaces": namespaces}))
         self.minikube("stop", timeout=300)
+
+    def namespace_uids(self) -> dict[str, str]:
+        items = json.loads(self.kubectl("get", "namespaces", "-o", "json"))["items"]
+        return {i["metadata"]["name"]: i["metadata"]["uid"] for i in items}
+
+    def wait_for_no_etcd(self, attempts: int = 60) -> None:
+        for _ in range(attempts):
+            # pgrep exits 1 when it counts 0; any other output, a failed ssh included, means "not known to be gone"
+            _, out, _ = self.run(["minikube", "-p", CONTEXT, "ssh", "--", "pgrep", "-xc", "etcd"], None, 60)
+            if out.strip() == "0":
+                return
+            time.sleep(2)
+        raise Refused("etcd did not stop, so it was not backed up: run `minikube stop`, then make up again")
+
+    def check_upgrade(self, record: Path) -> None:
+        """Refuse to go on if namespaces that existed before the upgrade are gone: minikube reset the cluster."""
+        before = json.loads(record.read_text())
+        now = self.namespace_uids()
+        lost = sorted(n for n, uid in before["namespaces"].items() if now.get(n) != uid)
+        if lost:
+            raise Refused(
+                f"the upgrade from Kubernetes {before['from']} lost these namespaces: {', '.join(lost)}. Nothing else "
+                f"was changed. The etcd data from before is in {before['backup']} inside the node: restore it as in "
+                f'docs/runbooks/k8s.md, "Kubernetes version". Do not run make reset. (Record: {record})'
+            )
+        record.unlink()
 
     def secrets_encrypted(self) -> bool:
         """Whether the running apiserver was started with the encryption configuration."""

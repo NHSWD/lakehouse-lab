@@ -33,8 +33,21 @@ minikube stop                                # also ends make forward
 make up PROFILES=etl,governance,bi,ai,obs    # the profiles you had installed
 minikube profile list                        # VERSION shows the new one
 ```
-If `~/.minikube/logs/lastStart.txt` says `will reset cluster`, the Kubernetes objects were lost: keep the volumes (do not
-run `make reset`) and report it.
+Before the new version starts, `make up` copies the etcd data inside the node to `/var/lib/minikube/etcd.pre-<new>-<time>`
+and, afterwards, checks that the namespaces are the same. If it refuses with `lost these namespaces`, minikube reset the
+cluster: do not run `make reset` (the volumes are still there). Restore the copy it names:
+```sh
+minikube ssh                                   # the rest runs inside the node
+sudo mkdir /root/manifests
+sudo mv /etc/kubernetes/manifests/*.yaml /root/manifests/
+while pgrep -x etcd; do sleep 1; done
+sudo mv /var/lib/minikube/etcd /var/lib/minikube/etcd.lost
+sudo cp -a /var/lib/minikube/etcd.pre-<new>-<time> /var/lib/minikube/etcd
+sudo sh -c 'mv /root/manifests/*.yaml /etc/kubernetes/manifests/'
+exit
+make up PROFILES=etl,governance,bi,ai,obs      # checks the namespaces again
+```
+The copies stay until you delete them.
 minikube cannot downgrade: going back means `make reset CONFIRM=yes` (destroys all data).
 
 ## Image pulls and step times

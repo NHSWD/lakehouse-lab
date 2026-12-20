@@ -438,17 +438,40 @@ def test_forwarding_refuses_a_port_that_already_answers():
                 pass
 
 
-def start_all(minikube_home, *, exists: bool, version: str | None = None) -> list[list[str]]:
-    """`minikube start` argv of start_minikube on a new or an existing cluster."""
+def namespaces(**uids) -> str:
+    return json.dumps({"items": [{"metadata": {"name": n, "uid": u}} for n, u in uids.items()]})
+
+
+OLD = namespaces(default="a", lakehouse="b")
+RESET = namespaces(default="c")
+
+
+def start_all(
+    minikube_home,
+    *,
+    exists: bool,
+    version: str = k8s.KUBERNETES_VERSION,
+    after: str = OLD,
+    running: bool = False,
+    etcd: str = "0\n",
+) -> list[list[str]]:
+    """The minikube `start`, `stop` and `ssh` argv of start_minikube; `after` is what the new version lists."""
+    profile = minikube_home / "profiles" / "minikube"
     if exists:
-        (minikube_home / "profiles" / "minikube").mkdir(parents=True, exist_ok=True)
-        config = {"KubernetesConfig": {"KubernetesVersion": version}} if version else {}
-        (minikube_home / "profiles" / "minikube" / "config.json").write_text(json.dumps(config))
+        profile.mkdir(parents=True, exist_ok=True)
+        (profile / "config.json").write_text(json.dumps({"KubernetesConfig": {"KubernetesVersion": version}}))
     calls = []
 
     def fake(argv, stdin, timeout):
         calls.append(list(argv))
-        return (1, "", "") if "status" in argv or argv[0] == "docker" else (0, "", "")
+        if "status" in argv:
+            return (0, "Running", "") if running else (1, "", "")
+        if "namespaces" in argv:
+            upgraded = any(f"--kubernetes-version={k8s.KUBERNETES_VERSION}" in c for c in calls)
+            return 0, after if upgraded or running else OLD, ""
+        if "pgrep" in argv:
+            return 1, etcd, ""
+        return (1, "", "") if argv[0] == "docker" else (0, "", "")
 
     k8s.Cluster(runner=fake).start_minikube()
     return [c for c in calls if c[0] == "minikube" and c[3] in ("start", "stop", "ssh")]
@@ -459,23 +482,68 @@ def start(minikube_home, *, exists: bool) -> list[str]:
 
 
 def steps(calls) -> list[str]:
-    """Each minikube call as its Kubernetes version (start), `stop` or `ssh`."""
-    return [next((a.split("=")[1] for a in c if a.startswith("--kubernetes-version")), c[3]) for c in calls]
+    """Each minikube call as its Kubernetes version (start), `stop` or the command run over ssh."""
+    names = []
+    for call in calls:
+        flag = next((a for a in call if a.startswith("--kubernetes-version=")), None)
+        ssh = call[6] if call[3] == "ssh" and call[5] == "sudo" else call[5] if call[3] == "ssh" else call[3]
+        names.append(flag.split("=")[1] if flag else ssh)
+    return names
 
 
-def test_an_upgrade_removes_the_old_control_plane_manifests_first(minikube_home):
+def upgrade_record(minikube_home):
+    return minikube_home / "profiles" / "minikube" / "upgrade.json"
+
+
+def test_an_upgrade_removes_the_manifests_and_backs_up_etcd_before_the_new_version(minikube_home):
     calls = start_all(minikube_home, exists=True, version="v1.35.1")
-    assert steps(calls) == ["v1.35.1", "ssh", "stop", k8s.KUBERNETES_VERSION]
+    assert steps(calls) == ["v1.35.1", "rm", "pgrep", "cp", "stop", k8s.KUBERNETES_VERSION]
     assert calls[1][4:] == ["--", "sudo", "rm", "-f"] + [
         f"/etc/kubernetes/manifests/{name}.yaml"
         for name in ("etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler")
     ]
+    assert calls[3][-2] == "/var/lib/minikube/etcd"
+    assert calls[3][-1].startswith(f"/var/lib/minikube/etcd.pre-{k8s.KUBERNETES_VERSION}-")
     assert not any(a.startswith("--extra-config") for c in calls for a in c)
+    assert not upgrade_record(minikube_home).exists()  # verified
+
+
+def test_an_upgrade_that_lost_the_namespaces_is_refused_until_they_are_back(minikube_home):
+    with pytest.raises(k8s.Refused, match=r"default, lakehouse.*etcd\.pre-.*runbooks/k8s\.md"):
+        start_all(minikube_home, exists=True, version="v1.35.1", after=RESET)
+    with pytest.raises(k8s.Refused, match="lost these namespaces"):  # the next make up, on the running cluster
+        start_all(minikube_home, exists=True, running=True, after=RESET)
+    assert start_all(minikube_home, exists=True, running=True) == []  # restored
+    assert not upgrade_record(minikube_home).exists()
+
+
+def test_an_interrupted_upgrade_of_a_running_cluster_is_refused(minikube_home):
+    with pytest.raises(k8s.Refused):
+        start_all(minikube_home, exists=True, version="v1.35.1", after=RESET)
+    with pytest.raises(k8s.Refused, match="minikube stop"):
+        start_all(minikube_home, exists=True, version="v1.35.1", running=True)
+
+
+def test_a_running_older_cluster_is_only_told_about(minikube_home, capsys):
+    assert start_all(minikube_home, exists=True, version="v1.35.1", running=True) == []
+    assert "minikube stop" in capsys.readouterr().out
+
+
+def test_an_etcd_that_keeps_running_stops_the_upgrade(minikube_home, monkeypatch):
+    monkeypatch.setattr("kube.cluster.time.sleep", lambda _: None)
+    with pytest.raises(k8s.Refused, match="etcd did not stop"):
+        start_all(minikube_home, exists=True, version="v1.35.1", etcd="1\n")
 
 
 @pytest.mark.parametrize("have", [k8s.KUBERNETES_VERSION, "v1.99.0"])
 def test_nothing_is_removed_from_a_cluster_that_is_not_older(minikube_home, have):
     assert steps(start_all(minikube_home, exists=True, version=have)) == [k8s.KUBERNETES_VERSION]
+
+
+@pytest.mark.parametrize("have", ["", "v1.37.0-rc.1"])
+def test_a_cluster_of_unknown_version_is_not_started(minikube_home, have):
+    with pytest.raises(k8s.Refused, match="cannot read"):
+        start_all(minikube_home, exists=True, version=have)
 
 
 def test_every_kubernetes_version_pin_agrees(minikube_home):
