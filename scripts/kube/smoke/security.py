@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 import json
 
-from ..common import NS_PREFIX
+from .. import encryption
+from ..common import NODE, NS_PREFIX
 from .base import SmokeBase
 
 
@@ -40,6 +42,37 @@ class SecuritySmoke(SmokeBase):
         if bad:
             self.fail(f"published outside the cluster: {', '.join(bad)}")
         self.ok("no NodePort, LoadBalancer, hostPort or hostNetwork in our namespaces")
+
+    def secrets_encrypted_in_etcd(self) -> None:
+        """Read our Secrets as etcd stores them: each must be ciphertext of the configured provider."""
+        pki = "/var/lib/minikube/certs/etcd"
+        out = self.c.kubectl(
+            "-n",
+            "kube-system",
+            "exec",
+            f"etcd-{NODE}",
+            "--",
+            "etcdctl",
+            f"--cacert={pki}/ca.crt",
+            f"--cert={pki}/server.crt",
+            f"--key={pki}/server.key",
+            "get",
+            f"/registry/secrets/{NS_PREFIX}",
+            "--prefix",
+            "-w",
+            "json",  # base64 values: ciphertext is not text, and a plaintext value is never printed
+        )
+        kvs = json.loads(out).get("kvs", [])
+        if not kvs:
+            self.fail("no secret of ours found in etcd")
+        plain = [
+            base64.b64decode(kv["key"]).decode().removeprefix("/registry/secrets/")
+            for kv in kvs
+            if not base64.b64decode(kv["value"]).startswith(encryption.PREFIX)
+        ]
+        if plain:
+            self.fail(f"{len(plain)} of {len(kvs)} secrets are not encrypted in etcd, e.g. {plain[0]}")
+        self.ok(f"all {len(kvs)} secrets of our namespaces are encrypted in etcd")
 
     def no_secret_access(self) -> None:
         """Ask the API server what each of our service accounts may do, in every namespace."""

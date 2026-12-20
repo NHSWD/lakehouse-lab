@@ -1,3 +1,4 @@
+import base64
 import json
 import re
 import socket
@@ -13,11 +14,18 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import k8s  # noqa: E402
-from kube import forward  # noqa: E402
+from kube import encryption, forward  # noqa: E402
 from kube.smoke.security import secret_readers  # noqa: E402
 
 BUDGETS = tomllib.loads((ROOT / "deploy" / "budgets.toml").read_text())
 GIB = 2**30
+
+
+@pytest.fixture(autouse=True)
+def minikube_home(tmp_path, monkeypatch):
+    """No test may touch the real ~/.minikube: the encryption key lives there."""
+    monkeypatch.setenv("MINIKUBE_HOME", str(tmp_path / "home"))
+    return tmp_path / "home" / ".minikube"
 
 
 def test_only_the_minikube_context_is_accepted():
@@ -428,3 +436,109 @@ def test_forwarding_refuses_a_port_that_already_answers():
         with mock.patch.object(forward, "forward_plan", return_value=plan), pytest.raises(k8s.Refused, match="in use"):
             with forward.forwarding(k8s.Cluster(), ["core"]):
                 pass
+
+
+def start(minikube_home, *, exists: bool) -> list[str]:
+    """`minikube start` argv of start_minikube on a new or an existing cluster."""
+    if exists:
+        (minikube_home / "profiles" / "minikube").mkdir(parents=True, exist_ok=True)
+        (minikube_home / "profiles" / "minikube" / "config.json").write_text("{}")
+    calls = []
+
+    def fake(argv, stdin, timeout):
+        calls.append(list(argv))
+        return (1, "", "") if "status" in argv or argv[0] == "docker" else (0, "", "")
+
+    k8s.Cluster(runner=fake).start_minikube()
+    return calls[-1]
+
+
+def test_a_new_cluster_gets_a_private_key_that_is_not_printed(minikube_home, capsys):
+    argv = start(minikube_home, exists=False)
+    path = minikube_home / "files/var/lib/minikube/certs/lakehouse-encryption.yaml"
+    assert (
+        "--extra-config=apiserver.encryption-provider-config=/var/lib/minikube/certs/lakehouse-encryption.yaml" in argv
+    )
+    assert path.stat().st_mode & 0o777 == 0o600
+    providers = json.loads(path.read_text())["resources"][0]["providers"]
+    assert [next(iter(p)) for p in providers] == ["aescbc", "identity"]
+    secret = providers[0]["aescbc"]["keys"][0]["secret"]
+    assert len(base64.b64decode(secret)) == 32
+    assert secret not in capsys.readouterr().out + " ".join(argv)
+
+
+def test_an_existing_key_is_never_replaced(minikube_home):
+    start(minikube_home, exists=False)
+    before = encryption.key_path().read_text()
+    start(minikube_home, exists=False)
+    assert encryption.key_path().read_text() == before
+
+
+def test_an_existing_cluster_gets_neither_flag_nor_key(minikube_home):
+    argv = start(minikube_home, exists=True)
+    assert not any(a.startswith("--extra-config") for a in argv)
+    assert not encryption.key_path().exists()
+
+
+@pytest.mark.parametrize("delete_rc", [0, 1])
+def test_reset_removes_the_key_only_with_the_cluster(tmp_path, monkeypatch, delete_rc):
+    monkeypatch.setenv("CONFIRM", "yes")
+    encryption.write_key()
+    c = k8s.Cluster(runner=lambda argv, stdin, timeout: (delete_rc, "", "boom"))
+    c.state = tmp_path / "images.json"
+    if delete_rc:
+        with pytest.raises(k8s.Refused):
+            c.reset()
+    else:
+        c.reset()
+    assert encryption.key_path().exists() == bool(delete_rc)
+
+
+@pytest.mark.parametrize("flag", ["", '"--encryption-provider-config=/var/lib/minikube/certs/x.yaml"'])
+def test_up_reports_a_cluster_without_encryption_and_keeps_it(tmp_path, monkeypatch, capsys, flag):
+    monkeypatch.setattr(k8s.Cluster, "guard", lambda self: None)
+    monkeypatch.setattr(k8s.Cluster, "mem_total", lambda self: 64 * k8s.GIB)
+    calls = []
+
+    def fake(argv, stdin, timeout):
+        calls.append(list(argv))
+        if "kube-apiserver-minikube" in argv:
+            return 0, f'["kube-apiserver",{flag}]', ""
+        return 0, "Running" if "status" in argv else "", ""
+
+    c = k8s.Cluster(runner=fake)
+    c.sync_images = lambda profiles: []
+    c.config_objects = lambda profiles: []
+    c.env_file = lambda: str(tmp_path / ".env")
+    (tmp_path / ".env").write_text("POLARIS_CATALOG=lake\n")
+    c.trino_config = lambda path, values: path
+    c.root = tmp_path
+    (tmp_path / "deploy/k8s/core/charts").mkdir(parents=True)
+    c.up(["core"])
+    assert ("without encryption at rest" in capsys.readouterr().out) == (not flag)
+    assert not any("delete" in argv for argv in calls if argv[0] == "minikube")
+
+
+def etcd(*values: bytes) -> str:
+    encode = lambda b: base64.b64encode(b).decode()  # noqa: E731
+    kvs = [
+        {"key": encode(f"/registry/secrets/lakehouse-core/s{i}".encode()), "value": encode(v)}
+        for i, v in enumerate(values)
+    ]
+    return json.dumps({"kvs": kvs} if kvs else {})
+
+
+def test_smoke_passes_when_every_secret_is_encrypted_in_etcd(tmp_path, monkeypatch, capsys):
+    answers = {"etcdctl": etcd(encryption.PREFIX + b"key1:\xff\x00")}
+    smoke(tmp_path, monkeypatch, answers).secrets_encrypted_in_etcd()
+    assert "all 1 secrets" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [((encryption.PREFIX + b"x", b"k8s\x00hunter2"), "1 of 2 secrets are not encrypted"), ((), "no secret of ours")],
+)
+def test_smoke_fails_on_a_plaintext_or_missing_secret(tmp_path, monkeypatch, values, message):
+    with pytest.raises(k8s.Refused, match=message) as e:
+        smoke(tmp_path, monkeypatch, {"etcdctl": etcd(*values)}).secrets_encrypted_in_etcd()
+    assert "hunter2" not in str(e.value)
