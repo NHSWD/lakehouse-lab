@@ -3,6 +3,7 @@ import json
 import re
 import socket
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -581,3 +582,16 @@ def test_kustomize_missing_is_a_warning_not_a_failure():
 
     r = d.check_kustomize(run)
     assert r.status == d.WARN and "brew install kustomize" in r.fix
+
+
+@pytest.mark.parametrize(("gib", "status"), [(20.9, d.WARN), (21, d.PASS), (22.5, d.PASS), (22.6, d.WARN)])
+def test_ram_passes_the_kubernetes_vm_size(gib, status):
+    r = d.check_ram(ARM, info_ok(mem=int(gib * GIB)))
+    assert r.status == status
+    assert ("Kubernetes size" in r.message) == (status == d.PASS)
+
+
+def test_kubernetes_ram_band_matches_the_budget_file():
+    with open(d.ROOT / "deploy" / "budgets.toml", "rb") as f:
+        vm = tomllib.load(f)["k8s"]["vm_gib"]
+    assert d.RAM_K8S_MIN_GIB == vm - 1 and d.RAM_K8S_MAX_GIB == vm + 0.5

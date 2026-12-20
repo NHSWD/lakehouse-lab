@@ -34,6 +34,9 @@ PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
 RAM_PASS_MIN_GIB = 25  # ADR-0002 amendment 2026-12-16: a 26 GiB VM reports about 25.4
 RAM_PASS_MAX_GIB = 27
 RAM_FAIL_BELOW_GIB = 12
+# The Kubernetes size, `[k8s] vm_gib` of deploy/budgets.toml (ADR-0010 s7): a 22 GiB VM reports about 21.5.
+RAM_K8S_MIN_GIB = 21
+RAM_K8S_MAX_GIB = 22.5
 HOST_RAM_MIN_GIB = 31  # a "32 GB" Mac reports slightly less
 
 COMPOSE_PROJECT = "lakehouse"  # `name:` in deploy/compose/docker-compose.yml
@@ -268,6 +271,12 @@ def check_ram(plat: PlatformInfo, info: DockerInfo) -> Result:
             FAIL,
             f"Docker VM has {gib:.1f} GiB (< {RAM_FAIL_BELOW_GIB})",
             "Docker Desktop > Settings > Resources: raise Memory to 26 GB",
+        )
+    elif RAM_K8S_MIN_GIB <= gib <= RAM_K8S_MAX_GIB:
+        res = Result(
+            "ram",
+            PASS,
+            f"Docker VM has {gib:.1f} GiB, the Kubernetes size (ADR-0010); the full Compose profile sets need 26 GB",
         )
     elif gib < RAM_PASS_MIN_GIB:
         res = Result(
