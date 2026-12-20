@@ -543,6 +543,49 @@ def test_up_reports_a_cluster_without_encryption_and_keeps_it(tmp_path, monkeypa
     assert not any("delete" in argv for argv in calls if argv[0] == "minikube")
 
 
+def stopped_cluster_up(tmp_path, monkeypatch, keycloak: tuple[int, str, str]):
+    """`up --profiles etl --keep-governance` on a stopped cluster: kubectl answers only after `minikube start`."""
+    calls, installed = [], []
+    state = {"running": False}
+
+    def fake(argv, stdin, timeout):
+        calls.append(list(argv))
+        if argv[0] == "minikube":
+            state["running"] = state["running"] or "start" in argv
+            return 0, "Running" if state["running"] else "Stopped", ""
+        if argv[0] == "kubectl" and not state["running"]:
+            return 1, "", "connection refused"
+        return keycloak if "keycloak" in argv else (0, "", "")
+
+    (tmp_path / ".env").write_text("POLARIS_CATALOG=lake\n")
+    for p in ("core", "etl", "governance"):
+        (tmp_path / "deploy/k8s" / p / "charts").mkdir(parents=True)
+    monkeypatch.setattr(k8s.Cluster, "guard", lambda self: None)
+    monkeypatch.setattr(k8s.Cluster, "mem_total", lambda self: 64 * k8s.GIB)
+    c = k8s.Cluster(runner=fake)
+    c.root = tmp_path
+    c.env_file = lambda: str(tmp_path / ".env")
+    c.sync_images = lambda profiles: installed.extend(profiles) or []
+    c.config_objects = lambda profiles: []
+    c.trino_config = lambda path, values: path
+    rc = k8s.main(["up", "--profiles", "etl", "--keep-governance"], cluster=c)
+    return rc, installed, [a for a in calls if a[0] == "helm"]
+
+
+@pytest.mark.parametrize(("found", "mode"), [("statefulset.apps/keycloak\n", "oauth2"), ("", "none")])
+def test_up_keeps_the_login_of_governance_installed_on_a_stopped_cluster(tmp_path, monkeypatch, found, mode):
+    rc, installed, helm = stopped_cluster_up(tmp_path, monkeypatch, (0, found, ""))
+    assert rc == 0
+    assert installed == ["core", "etl", *(["governance"] if found else [])]
+    assert any(a.endswith(f"config.{mode}.properties") for argv in helm for a in argv)
+
+
+def test_up_installs_nothing_if_it_cannot_tell_whether_governance_is_installed(tmp_path, monkeypatch):
+    rc, installed, helm = stopped_cluster_up(tmp_path, monkeypatch, (1, "", "timeout"))
+    assert rc == 1
+    assert not installed and not helm
+
+
 def etcd(*values: bytes) -> str:
     encode = lambda b: base64.b64encode(b).decode()  # noqa: E731
     kvs = [

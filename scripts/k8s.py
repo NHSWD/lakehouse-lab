@@ -71,6 +71,7 @@ def main(argv: list[str] | None = None, cluster: Cluster | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("up", "smoke", "forward"):
         sub.add_parser(name).add_argument("--profiles", default="core")
+    sub.choices["up"].add_argument("--keep-governance", action="store_true", help="add governance if it is installed")
     for name in ("doctor", "deps", "down", "reset"):
         sub.add_parser(name)
     a = ap.parse_args(argv)
@@ -86,7 +87,7 @@ def main(argv: list[str] | None = None, cluster: Cluster | None = None) -> int:
         if a.cmd == "deps":
             c.deps()
         elif a.cmd == "up":
-            c.up(normalize_profiles(a.profiles))
+            c.up(normalize_profiles(a.profiles), keep_governance=a.keep_governance)
         elif a.cmd == "smoke":
             Smoke(c, normalize_profiles(a.profiles)).run_all()
         elif a.cmd == "forward":
