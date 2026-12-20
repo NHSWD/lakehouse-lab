@@ -199,3 +199,12 @@ the guard is within 10% of the VM.
   quota: `rag-index` requests 64Mi (its limit stays 768Mi); with 256Mi the Job was rejected ("exceeded quota: budget").
 - **Trino login in the smoke.** With governance the K8s smoke uses the svc-e2e and svc-notebooks service accounts over HTTPS, as the Compose
   smoke does.
+
+## Close-out amendment (2026-12-20, #257)
+
+- **Trino limit.** The Review rule applied: the 2026-12-19 run (25.4 GiB VM) peaked at 2712 of 3072 MiB (88%), and the 22 GiB run
+  at 2751 MiB (89.6%). The limit is now **3328 MiB** (82.7% of it at 2751), `[profiles] core` 6.25 GiB, and the quotas sum to 25.5 GiB
+  (sections 4 and 7 say 25.25). Executive choice over keeping 3072, or lowering `-Xmx`, which risks query failures.
+- **Trino request.** It stays at 2928Mi, above the measured peak. This is an exception to "peak x 1.25" (about 3390Mi), which would
+  exceed the new limit. `[k8s]` numbers are unchanged.
+- **Not re-measured.** The demo runs above used the 3072 MiB limit; the change only adds headroom.

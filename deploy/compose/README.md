@@ -5,14 +5,14 @@ The tables show the default host ports; each is a `PORT_<NAME>` variable in `.en
 
 | Service | Image (tag@digest, multi-arch index) | `mem_limit` | Host port (127.0.0.1) | Health check |
 |---|---|---|---|---|
-| seaweedfs (alias `seaweedfs-s3`) | chrislusf/seaweedfs 4.57 | 1 GiB | 9333, 9340 (volume), 8889 (filer), 8333 (S3) | S3 port answers + master status |
+| seaweedfs (alias `seaweedfs-s3`) | chrislusf/seaweedfs 4.57 | 768 MiB | 9333, 9340 (volume), 8889 (filer), 8333 (S3) | S3 port answers + master status |
 | postgres | postgres 17.12-alpine | 0.5 GiB | 5432 | `pg_isready` |
 | polaris-bootstrap (one-shot) | apache/polaris-admin-tool 1.9.1 | 0.5 GiB (`-Xmx320m`) | none | exempt |
 | polaris | apache/polaris 1.9.1 | 1 GiB (`-Xmx700m`) | 8181 API, 8182 management | `/q/health/ready` |
 | polaris-catalog-init (one-shot) | curlimages/curl 8.18.0 | 64 MiB | none | exempt |
-| trino | trinodb/trino 484 | 2.5 GiB (`-Xmx1700m`) | 8090 (HTTP), 8443 (HTTPS, self-signed) | `/v1/info` `starting:false` |
+| trino | trinodb/trino 484 | 3.25 GiB (`-Xmx1700m`) | 8090 (HTTP), 8443 (HTTPS, self-signed) | `/v1/info` `starting:false` |
 
-`core` total 5.56 GiB of 6.
+`core` total 6.06 GiB of 6.25.
 
 ### `etl` (`make up PROFILES=etl`)
 | Service | Image | `mem_limit` | Host port (127.0.0.1) | Health check |

@@ -147,7 +147,7 @@ services:
   trino:
     image: trinodb/trino:484@sha256:0d22d9d4333a49dbb3194118d9a14e6726ed90f7eb76afdfe883df90a8b6ece1
     profiles: [core]
-    mem_limit: 3072m
+    mem_limit: 3328m
     environment:
       POLARIS_PIPELINE_CLIENT_ID: ${POLARIS_PIPELINE_CLIENT_ID:?run make env}
       POLARIS_PIPELINE_CLIENT_SECRET: ${POLARIS_PIPELINE_CLIENT_SECRET:?run make env}

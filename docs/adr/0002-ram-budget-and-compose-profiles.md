@@ -142,6 +142,12 @@ K8s budget model applies **on minikube only**. The Compose rule (sum of `mem_lim
   because minikube reports the whole VM as allocatable. `make doctor` thresholds for the K8s VM follow in P7 (#232).
 - `deploy/budgets.toml` gets a `[k8s]` section with these numbers. `scripts/budget.py` ignores it.
 
+**Amendment (2026-12-20, M6 close-out #257; tag: executive, chosen in chat; ADR-0010 Review rule):** on minikube (2026-12-19,
+25.4 GiB VM) Trino peaked at 2712 of 3072 MiB (88%), above the 85% review line; the 22 GiB run peaked at 2751 MiB (89.6%).
+`trino` goes from 3072 to **3328 MiB** on Compose and K8s (`-Xmx1700m` unchanged) and the `core` budget from 6 to **6.25 GiB**
+(limits 6.06). "M4 full" becomes **23.5 GiB** of budget, "M5 full" **23.75 GiB**, 0.25 GiB under the 24 GiB cap, which does not move.
+The six K8s quotas now sum to **25.5 GiB**.
+
 ## Alternatives considered
 - **Sum observed usage instead of limits**: reflects reality, but is not reproducible and cannot run before the stack is up.
 - **One flat profile set (everything or nothing)**: simpler, but exceeds the 20 GiB budget by 6.5 GiB.

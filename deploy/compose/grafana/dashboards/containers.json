@@ -121,7 +121,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\",container_label_com_docker_compose_service=~\"seaweedfs|postgres|polaris|trino\"})) / (6 * 1073741824)",
+          "expr": "sum(max by (container_label_com_docker_compose_service) (container_memory_working_set_bytes{name=~\"lakehouse-.*\",container_label_com_docker_compose_service=~\"seaweedfs|postgres|polaris|trino\"})) / (6.25 * 1073741824)",
           "legendFormat": "core",
           "instant": true
         },

@@ -121,7 +121,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(container_memory_working_set_bytes{namespace=\"lakehouse-core\",container!=\"\",container!=\"POD\"}) / (6 * 1073741824)",
+          "expr": "sum(container_memory_working_set_bytes{namespace=\"lakehouse-core\",container!=\"\",container!=\"POD\"}) / (6.25 * 1073741824)",
           "legendFormat": "core",
           "instant": true
         },
