@@ -36,4 +36,4 @@ Status, the merge queue and decisions are derived from GitHub, so they never nee
   in a file (an ADR, a research note, docs) is written **before** QA reviews, so QA reviews exactly what merges.
 
 
-QA verdict format, branch updates, conflict handling, gate and permission notes: `docs/process/qa-and-gate.md` (QA and Staff Engineer only; dev agents need it only when told a branch is behind or conflicting).
+QA verdict format, branch updates, conflict handling, gate and permission notes: `docs/process/qa-and-gate.md` (QA and Staff Engineer; dev agents read only its branch-update and conflict sections, when needed).

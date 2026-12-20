@@ -31,7 +31,7 @@ Milestone 0 is **agent-team bootstrap only**, proven on a tiny task, before any 
 | Escalate always | Scope changes; security/secrets/cost (paid APIs, Claude API spend over budget, public exposure); repeated failure (3 attempts, or an unresolved dev–QA dispute) |
 | Not escalated | Tool/stack swaps: the architect may swap after an ADR and must flag it in the next brief |
 | Parallelism | Parallel sub-agents in git worktrees; one "stack owner" lock for the running Docker stack and ports |
-| Models | Tiered: Staff Engineer + QA/Reviewer on Opus; Platform, Data, Governance, AI and Researcher on Sonnet; escalate to Opus when stuck |
+| Models | Tiered: Staff Engineer on Opus; QA/Reviewer, Platform, Data, Governance, AI and Researcher on Sonnet; escalate to Opus when stuck |
 | Pace | No deadline |
 
 ## Agent team design
@@ -45,7 +45,7 @@ Agent definitions live in `.claude/agents/`. Each file has frontmatter (name, de
 | **data-engineer** | Sonnet | `ingestion/`, `transform/` (dbt), `orchestration/` (Dagster), `spark/` | Data generator, bronze/silver/gold, Iceberg maintenance, streaming, Dagster assets |
 | **governance-engineer** | Sonnet | `governance/` | Polaris/Trino RBAC, masks and row filters, metadata platform, lineage, DQ and contracts, PII tagging, audit |
 | **ai-engineer** | Sonnet | `semantic/`, `ai/`, `apps/chat` | Semantic layer, text-to-SQL agent, RAG + pgvector, LLM provider abstraction, evals |
-| **qa-reviewer** | Opus | `tests/e2e`, `tests/integration`, review checklists | Writes and runs integration/e2e tests on its own; reviews every PR against the definition of done; can block merges; owns the milestone demo scripts |
+| **qa-reviewer** | Sonnet | `tests/e2e`, review checklists, milestone demo scripts | Writes and runs e2e tests on its own; reviews every PR against the definition of done; can block merges; owns the milestone demo scripts |
 
 ### Workflow (written into CLAUDE.md and `docs/process/`)
 1. **Intake**: you state a goal. The Staff Engineer clarifies it, then drafts `docs/milestones/Mx.md` (scope, acceptance criteria, demo script, task breakdown, parallelism map, risks). It is opened as a `decision` issue for your approval.

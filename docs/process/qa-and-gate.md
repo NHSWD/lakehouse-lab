@@ -29,8 +29,8 @@ prevent most conflicts and say what happens when one still occurs. Team process;
 - **Hot files.** Files that many tasks touch (`Makefile`, `.github/workflows/*`, `tests/unit/test_makefile.py`,
   `.claude/settings.json`, `CLAUDE.md`, `docs/process/*`, `pyproject.toml`, `uv.lock`) are listed in each task issue under "Hot files".
   The Staff Engineer does **not** run two tasks in parallel that list the same hot file: they are serialized in the parallelism map, or
-  split first (chore #62 will turn the Makefile, workflows and Makefile tests into per-area files).
-- **Short-lived branches.** One task, one small PR. A task that cannot finish quickly is split.
+  split first.
+- **Fewer, bigger PRs.** One task, one PR; related small changes go into one task. PRs are serialized: at most 1-2 open at a time.
 - **Check before you open the PR.** Before the first push the agent runs `git fetch origin` and `git log --oneline HEAD..refs/remotes/origin/main`.
   If that lists any commit and the branch has no PR yet, it runs `python3 scripts/merge_main.py merge` before the first push and, on a conflict,
   resolves it as described in 'Resolving conflicts on your own branch'. A moved `main` is never a reason to start a fresh branch.

@@ -1,6 +1,7 @@
 # RAM budget table. Single source of truth for scripts/budget.py (`make up` guard and the CI smoke step).
 # Numbers are ADR-0002 (docs/adr/0002-ram-budget-and-compose-profiles.md) sections 1, 2 and 4: change them only via an ADR.
-# All values are GiB. Per-profile figures are ESTIMATES until the post-M1 `docker stats` review replaces them.
+# All values are GiB. Per-profile figures are budgets (limits), not measured usage: they began as ADR-0002 estimates,
+# and the comment on each line records later changes.
 
 [budget]
 limit_gib = 24 # ADR-0002 s1 (20) as amended 2026-12-16, executive: sum of mem_limit of running services must be <= this
@@ -9,9 +10,9 @@ limit_gib = 24 # ADR-0002 s1 (20) as amended 2026-12-16, executive: sum of mem_l
 core = 6 # ADR-0002 amendments: 5.5 in M3 (2026-12-15), 6 after M4 (2026-12-18: Trino 3072 MiB)
 etl = 7 # ADR-0002 amendments: 8 in M2 (2026-12-14), 7 in M3 (2026-12-15, trimmed from M2 measurements)
 governance = 6 # ADR-0006: Keycloak, OpenMetadata + OpenSearch, one-shots, proxies, audit writer (no slack inside)
-bi = 2.5 # ADR-0007 s7: superset 1024 + init 768 + cube 768 = 2.5
+bi = 2.5 # ADR-0007 s7, was 3 in ADR-0002: superset 1024 + init 768 + cube 768 = 2.5
 ai = 2 # ADR-0008 s8: chat 1024 + rag-index 768 = 1.75; Ollama is host-native and not counted
-obs = 1.75 # ADR-0007 s7: limits sum to 1.59
+obs = 1.75 # ADR-0007 s7, was 1.5 in ADR-0002: limits sum to 1.59
 
 # Kubernetes (minikube) only. ADR-0002 amendment 2026-12-18 and ADR-0010 s4, s7. Read by scripts/k8s.py (P7); scripts/budget.py ignores it.
 # Quota limits.memory per namespace = [profiles] above (they sum to 25.25); requests.memory = [k8s.requests] below.
