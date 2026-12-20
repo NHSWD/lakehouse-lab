@@ -1,0 +1,208 @@
+"""Pure functions that render Kubernetes objects, the env split and file helpers (unit tested)."""
+
+from __future__ import annotations
+
+import base64
+import json
+import math
+import re
+from collections.abc import Sequence
+from pathlib import Path
+
+from .common import GIB, JOBS, RENAMED, SERVICES, Refused, ns
+
+SECRET_KEY_RE = re.compile(r"(SECRET|PASSWORD|TOKEN|_KEY)(_|$)")
+DB_SCRIPTS = {  # profile -> script whose heredoc SQL bootstraps the roles and databases (single source)
+    "governance": "governance_db.sh",
+    "bi": "bi_obs_db.sh",
+    "obs": "bi_obs_db.sh",
+    "ai": "ai_db.sh",
+}
+HOST_OLLAMA = "host.minikube.internal"  # the host from a minikube pod; Compose uses host.docker.internal
+
+
+def quantity_mi(gib: float) -> str:
+    return f"{math.ceil(gib * 1024)}Mi"
+
+
+def render_namespace(profile: str) -> dict:
+    return {
+        "apiVersion": "v1",
+        "kind": "Namespace",
+        "metadata": {
+            "name": ns(profile),
+            "labels": {"lakehouse/profile": profile, "app.kubernetes.io/part-of": "lab"},
+        },
+    }
+
+
+def render_quota(profile: str, budgets: dict) -> dict:
+    """limits.memory = [profiles] (ADR-0002), requests.memory = [k8s.requests] (ADR-0010 s7)."""
+    return {
+        "apiVersion": "v1",
+        "kind": "ResourceQuota",
+        "metadata": {"name": "budget", "namespace": ns(profile)},
+        "spec": {
+            "hard": {
+                "limits.memory": quantity_mi(budgets["profiles"][profile]),
+                "requests.memory": quantity_mi(budgets["k8s"]["requests"][profile]),
+            }
+        },
+    }
+
+
+def render_limitrange(profile: str, budgets: dict) -> dict:
+    mn = budgets["k8s"]["request_min_mib"]
+    return {
+        "apiVersion": "v1",
+        "kind": "LimitRange",
+        "metadata": {"name": "budget", "namespace": ns(profile)},
+        "spec": {
+            "limits": [{"type": "Container", "defaultRequest": {"memory": f"{mn}Mi"}, "default": {"memory": "256Mi"}}]
+        },
+    }
+
+
+def budget_guard(profiles: Sequence[str], budgets: dict, mem_total_bytes: int) -> None:
+    """sum(requests) + control plane <= MemTotal - margin (ADR-0010 s7); minikube reports the VM as allocatable."""
+    k = budgets["k8s"]
+    need = sum(k["requests"][p] for p in profiles) + k["control_plane_gib"]
+    have = mem_total_bytes / GIB - k["margin_gib"]
+    if need > have:
+        raise Refused(
+            f"memory requests {need:.2f} GiB (incl. control plane) exceed {have:.2f} GiB "
+            f"(MemTotal {mem_total_bytes / GIB:.2f} GiB - margin {k['margin_gib']} GiB); start fewer profiles"
+        )
+
+
+def is_secret_key(name: str) -> bool:
+    return bool(SECRET_KEY_RE.search(name)) and not name.startswith(("PORT_", "CPORT_")) and not name.endswith("_URL")
+
+
+def derived_env(values: dict[str, str], profiles: Sequence[str]) -> dict[str, str]:
+    """Values derived from .env and the selected profiles, as plain ConfigMap keys."""
+    realm = values.get("KEYCLOAK_REALM", "")
+    cp = lambda n: values[f"CPORT_{n}"]  # noqa: E731
+    out = {
+        "DAGSTER_GRPC_PORT": cp("DAGSTER_GRPC"),
+        "SPARK_UI_PORT": cp("SPARK_UI"),
+        "SPARK_CONNECT_PORT": cp("SPARK_CONNECT"),
+        "TRINO_HTTP_PORT": cp("TRINO"),
+        "TRINO_HTTPS_PORT": cp("TRINO_HTTPS"),
+        "TRINO_TLS_PORT": cp("TRINO_HTTPS"),
+        "TRINO_CA": "/etc/trino-tls/trino.pem",
+        "TRINO_AUTH": "none",
+        "KEYCLOAK_TOKEN_URL": f"http://keycloak:{values.get('CPORT_KEYCLOAK', '8080')}/realms/{realm}"
+        "/protocol/openid-connect/token",
+    }
+    out["BI_SSO"] = "false"
+    if "governance" in profiles:
+        out["TRINO_AUTH"] = "oauth2"
+        out["BI_SSO"] = "true"
+    if values.get("OLLAMA_URL"):
+        out["OLLAMA_URL"] = values["OLLAMA_URL"].replace("host.docker.internal", HOST_OLLAMA)
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def split_env(values: dict[str, str], profiles: Sequence[str]) -> tuple[dict[str, str], dict[str, str]]:
+    merged = {**values, **derived_env(values, profiles)}
+    plain = {k: v for k, v in merged.items() if not is_secret_key(k)}
+    secret = {k: v for k, v in merged.items() if is_secret_key(k)}
+    return plain, secret
+
+
+def alias_map(profiles: Sequence[str]) -> dict[str, dict[str, str]]:
+    """namespace profile -> {service name: owning profile} for each long-running service of another profile.
+    Rendered as ExternalName Services, so each URL in .env resolves in every namespace (ADR-0010 s4)."""
+    owner = dict(RENAMED)
+    owner.update({n: p for n, p in SERVICES.items() if p in profiles and n not in JOBS})
+    return {p: {n: o for n, o in sorted(owner.items()) if o != p} for p in profiles}
+
+
+def render_alias(name: str, owner: str, target_profile: str) -> dict:
+    return {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {
+            "name": name,
+            "namespace": ns(target_profile),
+            "labels": {"app.kubernetes.io/part-of": "lab", "lakehouse/alias": "external-name"},
+        },
+        "spec": {"type": "ExternalName", "externalName": f"{name}.{ns(owner)}.svc.cluster.local"},
+    }
+
+
+def render_configmap(name: str, namespace: str, data: dict[str, str]) -> dict:
+    return {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name, "namespace": namespace}, "data": data}
+
+
+def render_secret(name: str, namespace: str, data: dict[str, str]) -> dict:
+    enc = {k: base64.b64encode(v.encode()).decode() for k, v in data.items()}
+    return {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {"name": name, "namespace": namespace},
+        "type": "Opaque",
+        "data": enc,
+    }
+
+
+def s3_identities(values: dict[str, str]) -> str:
+    ident = {
+        "identities": [
+            {
+                "name": "lab",
+                "credentials": [{"accessKey": values["S3_ACCESS_KEY"], "secretKey": values["S3_SECRET_KEY"]}],
+                "actions": ["Admin", "Read", "Write", "List", "Tagging"],
+            }
+        ]
+    }
+    return json.dumps(ident)
+
+
+def repo_config(chart_files: Sequence[Path]) -> str:
+    """A project-local helm repositories.yaml from the https repositories in the Chart.yaml files; the user's global
+    helm config is never touched."""
+    urls = sorted({m for f in chart_files for m in re.findall(r"repository:\s*(https?://\S+)", f.read_text())})
+    lines = ['apiVersion: ""', 'generated: "2026-01-01T00:00:00Z"', "repositories:"]
+    for u in urls:
+        name = re.sub(r"[^a-z0-9]+", "-", u.split("://", 1)[1].lower()).strip("-")
+        lines += [f"  - name: {name}", f"    url: {u}"]
+    return "\n".join(lines) + "\n"
+
+
+def tree_files(root: Path, patterns: Sequence[str], prefix: str = "") -> dict[str, str]:
+    """ConfigMap data from files: a ConfigMap key cannot hold a slash, so a path is written with "--" for each "/" (the
+    init container `unflatten` of the chart values copies the tree back)."""
+    out: dict[str, str] = {}
+    for pat in patterns:
+        for f in sorted(root.glob(pat)):
+            if not f.is_file() or "__pycache__" in f.parts:
+                continue
+            rel = f.relative_to(root).as_posix()
+            if "--" in rel:
+                raise Refused(f"{rel}: a path with '--' cannot be a ConfigMap key")
+            out[(prefix + rel).replace("/", "--")] = f.read_text()
+    return out
+
+
+def db_bootstrap(script: str) -> dict[str, str]:
+    """The heredoc SQL of scripts/*_db.sh, one ConfigMap key per psql call: '<n>-<database>.sql'."""
+    found = re.findall(r"--dbname (\w+)'\s*<<'SQL'\n(.*?)\nSQL\n", script, re.S)
+    if not found:
+        raise Refused("no psql heredoc found in the database script")
+    return {f"{i}-{db}.sql": sql + "\n" for i, (db, sql) in enumerate(found, 1)}
+
+
+def fill(text: str, values: dict[str, str]) -> str:
+    """Replace ${NAME} placeholders (Prometheus has no environment expansion of its own)."""
+    return re.sub(r"\$\{([A-Z0-9_]+)\}", lambda m: values[m.group(1)] if m.group(1) in values else m.group(0), text)
+
+
+def read_env(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for line in path.read_text().splitlines():
+        m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line)
+        if m:
+            out[m.group(1)] = m.group(2).split(" #")[0].strip().strip("\"'")
+    return out

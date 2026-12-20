@@ -209,8 +209,15 @@ def test_forward_plan_uses_ports_toml_host_and_container_ports():
     assert not [p for p in k8s.forward_plan(ports, ["core"]) if p[0] == "lakehouse-etl"]
 
 
+def driver_source() -> str:
+    """The entry point and every module of scripts/kube/."""
+    scripts = ROOT / "scripts"
+    return "\n".join(f.read_text() for f in [scripts / "k8s.py", *sorted((scripts / "kube").rglob("*.py"))])
+
+
 def test_cli_modules_use_no_shell():
-    src = (ROOT / "scripts" / "k8s.py").read_text()
+    src = driver_source()
+    assert "def run(" in src and "class ObsSmoke" in src  # the scan reaches the modules and subpackage
     assert "shell=True" not in src and "os.system" not in src
 
 
@@ -302,5 +309,4 @@ def test_up_enables_metrics_server_for_kubectl_top():
 
 
 def test_the_driver_neither_runs_compose_nor_reads_the_compose_directory():
-    source = (ROOT / "scripts" / "k8s.py").read_text()
-    assert not re.search(r'deploy/compose|"compose"|docker compose', source)
+    assert not re.search(r'deploy/compose|"compose"|docker compose', driver_source())
