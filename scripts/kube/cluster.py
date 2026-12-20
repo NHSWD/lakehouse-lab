@@ -12,7 +12,19 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import encryption, kubelet
-from .common import COMPOSE_PREFIX, CONTEXT, NODE, ROOT, SUPPORTED, Refused, Runner, ns, require_minikube, run
+from .common import (
+    COMPOSE_PREFIX,
+    CONTEXT,
+    NODE,
+    ROOT,
+    SUPPORTED,
+    Refused,
+    Runner,
+    normalize_profiles,
+    ns,
+    require_minikube,
+    run,
+)
 from .images import Images
 from .objects import Objects
 from .render import (
@@ -165,16 +177,25 @@ class Cluster(Images, Objects):
         """metrics-server (a minikube addon, off on a new cluster): `kubectl top` and the RAM checks read it."""
         self.minikube("addons", "enable", "metrics-server", timeout=300)
 
-    def up(self, profiles: Sequence[str]) -> None:
-        with step("total"):
-            self._up(profiles)
-        print("up: " + ", ".join(profiles))
+    def governance_installed(self) -> bool:
+        """Raises `Refused` if the cluster cannot be asked: "unknown" must not count as "not installed"."""
+        out = self.kubectl("-n", ns("governance"), "get", "statefulset", "keycloak", "--ignore-not-found", "-o", "name")
+        return bool(out.strip())
 
-    def _up(self, profiles: Sequence[str]) -> None:
+    def up(self, profiles: Sequence[str], keep_governance: bool = False) -> None:
+        with step("total"):
+            installed = self._up(profiles, keep_governance)
+        print("up: " + ", ".join(installed))
+
+    def _up(self, profiles: Sequence[str], keep_governance: bool) -> Sequence[str]:
+        """Returns the profiles it installed."""
         with step("start"):
             self.start_minikube()
             self.enable_metrics()
         self.guard()
+        if keep_governance and "governance" not in profiles and self.governance_installed():
+            print("governance is installed: keeping it, so Trino keeps its login")
+            profiles = normalize_profiles(",".join([*profiles, "governance"]))
         if not self.secrets_encrypted():
             print(
                 "WARNING: this cluster was created without encryption at rest: Kubernetes Secrets are stored in plain "
@@ -234,6 +255,7 @@ class Cluster(Images, Objects):
                 "job/polaris-catalog-init",
                 "--timeout=10m",
             )
+        return profiles
 
     def deps(self) -> None:
         charts = [self.root / "deploy/k8s" / p / "Chart.yaml" for p in SUPPORTED]

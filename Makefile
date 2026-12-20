@@ -8,7 +8,7 @@ BASE ?= origin/main
 # Make level: GNU Make expands $(shell ...) inside ANY command-line variable before the recipe runs, and no Makefile
 # can prevent that. Hence the permission allow list contains only exact `make <target>` strings (no `*`); anything
 # with arguments prompts. Use `python3 scripts/pr_ready.py <n>` for an unprompted gate run.
-export PR BASE DOCTOR_ARGS PROFILES ORDERS
+export PR BASE DOCTOR_ARGS PROFILES ORDERS KEEP_GOVERNANCE
 # Absolute paths from the Makefile's own directory, so `make -f /path/Makefile up` works from any cwd and the guard
 # and `compose-up` use the same compose file.
 MAKEFILE_DIR := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))
@@ -75,7 +75,7 @@ up: ## start minikube and install the profiles: make up PROFILES=etl (core alway
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
 		python3 -I "$(BUDGET_PY)" normalize --profiles "$$PROFILES" >/dev/null || exit $$?; \
 		python3 -I "$(MAKEFILE_DIR)scripts/gen_env.py" --env "$$LAKEHOUSE_ENV_FILE" || exit $$?; \
-		python3 -I "$(K8S_PY)" up --profiles "$$PROFILES"
+		python3 -I "$(K8S_PY)" up --profiles "$$PROFILES" $${KEEP_GOVERNANCE:+--keep-governance}
 
 forward: ## port-forward the host ports of deploy/ports.toml to the cluster (foreground; Ctrl-C stops): make forward PROFILES=etl
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
@@ -125,11 +125,9 @@ metadata-ingest: ## ingest Trino, dbt and Dagster metadata into OpenMetadata and
 
 demo-m2: ## M2 demo on minikube: up etl, run the pipeline for two simulated days via Dagster, verify it (ORDERS=1000 to scale; needs the stack lock)
 	@case "$$ORDERS" in *[!0-9]*) echo "invalid ORDERS (digits only)"; exit 2;; esac
-	@# keep governance (and Trino's oauth2 mode, #160) when it is installed: `up` without it would switch Trino to no login
-	@profiles=etl; \
-		if kubectl --context minikube -n lakehouse-governance get statefulset keycloak >/dev/null 2>&1; then profiles=etl,governance; fi; \
-		echo "demo-m2: make up PROFILES=$$profiles"; \
-		$(MAKE) --no-print-directory -f "$(MAKEFILE_DIR)Makefile" up PROFILES="$$profiles"
+	@# `up` without an installed governance profile would switch Trino to no login (#160); `up` checks after starting
+	@# minikube, because a stopped cluster cannot be asked (#283)
+	@$(MAKE) --no-print-directory -f "$(MAKEFILE_DIR)Makefile" up PROFILES=etl KEEP_GOVERNANCE=1
 	PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" \
 		python -m tests.e2e.demo_m2 $${ORDERS:+--orders "$$ORDERS"}
 
