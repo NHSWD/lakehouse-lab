@@ -1,0 +1,220 @@
+"""ConfigMaps and Secrets rendered from .env and deploy/config (mixin of Cluster)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+
+from .common import ns
+from .render import (
+    DB_SCRIPTS,
+    db_bootstrap,
+    fill,
+    read_env,
+    render_configmap,
+    render_secret,
+    s3_identities,
+    split_env,
+    tree_files,
+)
+
+
+class Objects:
+    def trino_config(self, src: Path, values: dict) -> Path:
+        """Trino config with the ports resolved: the chart health-check script reads them from the file."""
+        text = src.read_text()
+        for var, key in (("TRINO_HTTP_PORT", "CPORT_TRINO"), ("TRINO_HTTPS_PORT", "CPORT_TRINO_HTTPS")):
+            text = text.replace("${ENV:" + var + "}", values[key])
+        out = self.root / ".k8s" / "trino-config.properties"
+        out.parent.mkdir(exist_ok=True)
+        out.write_text(text)
+        return out
+
+    def config_objects(self, profiles: Sequence[str]) -> list[dict]:
+        values = read_env(Path(self.env_file()))
+        plain, secret = split_env(values, profiles)
+        conf = self.root / "deploy" / "config"
+        tls = conf / "trino" / "tls" / "trino.pem"
+        mode = "oauth2" if "governance" in profiles else "none"
+        objs: list[dict] = []
+        for p in profiles:
+            n = ns(p)
+            objs += [render_configmap("lakehouse-env", n, plain), render_secret("lakehouse-secrets", n, secret)]
+            if tls.exists():
+                objs.append(render_secret("trino-tls", n, {"trino.pem": tls.read_text()}))
+        n = ns("core")
+        txt = lambda path: path.read_text()  # noqa: E731
+        t = conf / "trino"
+        objs += [
+            render_configmap(
+                "trino-config",
+                n,
+                {
+                    "config.properties": txt(t / f"config.{mode}.properties"),
+                    "access-control.properties": txt(t / f"access-control.{mode}.properties"),
+                    "jvm.config": txt(t / "jvm.config"),
+                    "node.properties": txt(t / "node.properties"),
+                    "http-event-listener.properties": txt(t / "http-event-listener.properties"),
+                    "rules.json": txt(t / "rules.json"),
+                },
+            ),
+            render_configmap(
+                "polaris-scripts",
+                n,
+                {
+                    "bootstrap.sh": txt(conf / "polaris/bootstrap.sh"),
+                    "catalog-init.sh": txt(conf / "polaris/catalog-init.sh"),
+                },
+            ),
+            render_configmap("postgres-init", n, {"init.sh": txt(conf / "postgres/init.sh")}),
+            render_secret(
+                "polaris-persistence",
+                n,
+                {"username": "polaris", "password": values["POLARIS_DB_PASSWORD"], "jdbcUrl": values["POLARIS_DB_URL"]},
+            ),
+            render_secret(
+                "polaris-storage",
+                n,
+                {"awsAccessKeyId": values["S3_ACCESS_KEY"], "awsSecretAccessKey": values["S3_SECRET_KEY"]},
+            ),
+            render_secret("seaweedfs-s3-config", n, {"seaweedfs_s3_config": s3_identities(values)}),
+        ]
+        if "etl" in profiles:
+            objs += [
+                render_configmap(
+                    "dagster-config",
+                    ns("etl"),
+                    {
+                        "dagster.yaml": txt(conf / "dagster/dagster.yaml"),
+                        "workspace.yaml": txt(conf / "dagster/workspace.yaml"),
+                    },
+                ),
+                render_configmap("spark-scripts", ns("etl"), {"entrypoint.sh": txt(conf / "spark/entrypoint.sh")}),
+            ]
+        objs += self.profile_objects(profiles, values, conf, txt)
+        return objs
+
+    def profile_objects(self, profiles: Sequence[str], values: dict[str, str], conf: Path, txt) -> list[dict]:
+        """ConfigMaps and Secrets of governance, bi, ai and obs; one per mounted file or env interpolation."""
+        root, objs = self.root, []
+        for p in profiles:
+            if p in DB_SCRIPTS:
+                sql = db_bootstrap(txt(root / "scripts" / DB_SCRIPTS[p]))
+                objs.append(render_configmap("db-bootstrap", ns(p), sql))
+        if "governance" in profiles:
+            n = ns("governance")
+            realm = values["KEYCLOAK_REALM"]
+            common = {
+                "OAUTH2_PROXY_PROVIDER": "keycloak-oidc",
+                "OAUTH2_PROXY_HTTP_ADDRESS": f"0.0.0.0:{values['CPORT_OAUTH2_PROXY']}",
+                "OAUTH2_PROXY_SKIP_OIDC_DISCOVERY": "true",
+                "OAUTH2_PROXY_OIDC_ISSUER_URL": f"http://localhost:{values['PORT_KEYCLOAK']}/realms/{realm}",
+                "OAUTH2_PROXY_LOGIN_URL": f"http://localhost:{values['PORT_KEYCLOAK']}/realms/{realm}"
+                "/protocol/openid-connect/auth",
+                "OAUTH2_PROXY_REDEEM_URL": f"http://keycloak:{values['CPORT_KEYCLOAK']}/realms/{realm}"
+                "/protocol/openid-connect/token",
+                "OAUTH2_PROXY_OIDC_JWKS_URL": f"http://keycloak:{values['CPORT_KEYCLOAK']}/realms/{realm}"
+                "/protocol/openid-connect/certs",
+                "OAUTH2_PROXY_EMAIL_DOMAINS": "*",
+                "OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL": "true",
+                "OAUTH2_PROXY_COOKIE_SECURE": "false",
+                "OAUTH2_PROXY_SKIP_PROVIDER_BUTTON": "true",
+                "OAUTH2_PROXY_CODE_CHALLENGE_METHOD": "S256",
+                "OAUTH2_PROXY_WHITELIST_DOMAINS": "localhost",
+            }
+            for who, upstream, secret, cookie, extra in (
+                ("dagster", f"http://dagster-webserver:{values['CPORT_DAGSTER']}", "DAGSTER", "DAGSTER", {}),
+                (
+                    "jupyter",
+                    f"http://jupyterlab:{values['CPORT_JUPYTERLAB']}",
+                    "JUPYTER",
+                    "JUPYTER",
+                    {"OAUTH2_PROXY_PASS_ACCESS_TOKEN": "false"},
+                ),
+            ):
+                name = f"oauth2-proxy-{who}"
+                env = {
+                    **common,
+                    "OAUTH2_PROXY_COOKIE_NAME": f"_oauth2_proxy_{who}",
+                    "OAUTH2_PROXY_REDIRECT_URL": f"http://localhost:{values['PORT_OAUTH2_PROXY_' + secret]}/oauth2/callback",  # noqa: E501
+                    "OAUTH2_PROXY_UPSTREAMS": upstream,
+                    **extra,
+                }
+                objs += [
+                    render_configmap(f"{name}-env", n, env),
+                    render_secret(
+                        name,
+                        n,
+                        {
+                            "client-id": name,
+                            "client-secret": values[f"KEYCLOAK_CLIENT_{secret}_PROXY_SECRET"],
+                            "cookie-secret": values[f"OAUTH2_PROXY_{cookie}_COOKIE_SECRET"],
+                        },
+                    ),
+                ]
+            objs += [
+                render_configmap("keycloak-realm", n, {"realm.json": txt(conf / "keycloak/realm.json")}),
+                render_configmap("audit-writer-code", n, {"audit_writer.py": txt(root / "governance/audit_writer.py")}),
+            ]
+        if "bi" in profiles:
+            n = ns("bi")
+            objs += [
+                render_configmap("cube-conf", n, {"cube.js": txt(conf / "cube/cube.js")}),
+                render_configmap("cube-model", n, tree_files(root / "semantic", ["model/**/*"])),
+                render_configmap("superset-assets", n, tree_files(conf / "superset" / "assets", ["**/*"])),
+                render_configmap("superset-code", n, {"import_assets.py": txt(conf / "superset/import_assets.py")}),
+            ]
+        if "ai" in profiles:
+            n = ns("ai")
+            code = {**tree_files(root, ["ai/**/*.py", "apps/chat/**/*"])}
+            corpus = tree_files(
+                root,
+                ["docs/adr/*.md", "docs/runbooks/*.md", "governance/README.md", "transform/models/**/*.yml"]
+                + ["transform/snapshots/*.yml"],
+            )
+            objs += [render_configmap("ai-code", n, code), render_configmap("rag-corpus", n, corpus)]
+        if "obs" in profiles:
+            n = ns("obs")
+            prom = fill(txt(root / "deploy/k8s/obs/prometheus.yml.tmpl"), values)
+            if "governance" in profiles:
+                prom += fill(txt(conf / "prometheus/trino.yml.tmpl"), values).replace(
+                    "/tmp/svc-prom.secret", "/etc/prom-secrets/svc-prom.secret"
+                )
+            dash = {f.name: f.read_text() for f in sorted((conf / "grafana/dashboards").glob("*.json"))}
+            dash.pop("containers.json")  # the cAdvisor docker-label series do not exist here: the Kubernetes variant
+            dash["containers.json"] = txt(root / "deploy/k8s/obs/dashboards/containers-k8s.json")
+            realm = values["KEYCLOAK_REALM"]
+            objs += [
+                render_configmap("lh-obs-prometheus-config", n, {"prometheus.yml": prom}),
+                render_secret("svc-prom", n, {"svc-prom.secret": values["KEYCLOAK_SVC_PROM_SECRET"]}),
+                render_configmap("grafana-dashboards", n, dash),
+                render_secret(
+                    "grafana-admin", n, {"admin-user": "admin", "admin-password": values["GRAFANA_ADMIN_PASSWORD"]}
+                ),
+                render_configmap(
+                    "grafana-env",
+                    n,
+                    {
+                        "GF_SERVER_ROOT_URL": f"http://localhost:{values['PORT_GRAFANA']}",
+                        "GF_AUTH_GENERIC_OAUTH_ENABLED": "true" if "governance" in profiles else "false",
+                        "GF_AUTH_GENERIC_OAUTH_NAME": "Keycloak",
+                        "GF_AUTH_GENERIC_OAUTH_CLIENT_ID": "grafana",
+                        "GF_AUTH_GENERIC_OAUTH_SCOPES": "openid profile email",
+                        "GF_AUTH_GENERIC_OAUTH_AUTH_URL": f"http://localhost:{values['PORT_KEYCLOAK']}/realms/{realm}"
+                        "/protocol/openid-connect/auth",
+                        "GF_AUTH_GENERIC_OAUTH_TOKEN_URL": f"http://keycloak:{values['CPORT_KEYCLOAK']}/realms/{realm}"
+                        "/protocol/openid-connect/token",
+                        "GF_AUTH_GENERIC_OAUTH_API_URL": f"http://keycloak:{values['CPORT_KEYCLOAK']}/realms/{realm}"
+                        "/protocol/openid-connect/userinfo",
+                        "GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH": "preferred_username",
+                        "GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH": "contains(roles[*], 'grafana-admin') && 'GrafanaAdmin'"  # noqa: E501
+                        " || contains(roles[*], 'grafana-viewer') && 'Viewer'",
+                        "GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT": "true",
+                        "GF_AUTH_GENERIC_OAUTH_ALLOW_ASSIGN_GRAFANA_ADMIN": "true",
+                        "GF_AUTH_GENERIC_OAUTH_USE_PKCE": "true",
+                    },
+                ),
+                render_configmap("dagster-exporter-code", n, tree_files(root, ["orchestration/*.py"], "")),
+            ]
+            objs[-1]["data"] = {k.removeprefix("orchestration--"): v for k, v in objs[-1]["data"].items()}
+        return objs

@@ -1,0 +1,252 @@
+"""Cluster: every kubectl, helm and minikube call, pinned to the minikube context, and the commands."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import tomllib
+from collections.abc import Sequence
+from pathlib import Path
+
+from .common import COMPOSE_PREFIX, CONTEXT, NODE, ROOT, SUPPORTED, Refused, Runner, ns, require_minikube, run
+from .images import Images
+from .objects import Objects
+from .render import (
+    alias_map,
+    budget_guard,
+    read_env,
+    render_alias,
+    render_limitrange,
+    render_namespace,
+    render_quota,
+    repo_config,
+)
+
+
+class Cluster(Images, Objects):
+    def __init__(self, runner: Runner = run, root: Path = ROOT):
+        self.run, self.root = runner, root
+        self.budgets = tomllib.loads((root / "deploy" / "budgets.toml").read_text())
+        self.state = root / ".k8s" / "images.json"
+
+    # every external command goes through one of these three, each pinned to the minikube context
+    def kubectl(self, *args: str, stdin: str | None = None, timeout: int = 900) -> str:
+        rc, out, err = self.run(["kubectl", "--context", CONTEXT, *args], stdin, timeout)
+        if rc:
+            raise Refused(f"kubectl {' '.join(args[:4])}: {err.strip()[-400:] or out.strip()[-400:]}")
+        return out
+
+    def pin_recreate(self) -> None:
+        """Upstream polaris and trino charts roll with a surge pod; one more pod exceeds the quota. Use Recreate."""
+        patch = '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+        for name in ("polaris", "trino-coordinator"):
+            try:
+                self.kubectl("-n", ns("core"), "patch", "deployment", name, "--type=merge", "-p", patch)
+            except Refused:
+                pass  # not installed yet
+
+    def helm(self, *args: str, timeout: int = 1200) -> str:
+        rc, out, err = self.run(["helm", "--kube-context", CONTEXT, *args], None, timeout)
+        if rc:
+            raise Refused(f"helm {' '.join(args[:3])}: {err.strip()[-600:]}")
+        return out
+
+    def minikube(self, *args: str, timeout: int = 900) -> str:
+        rc, out, err = self.run(["minikube", "-p", CONTEXT, *args], None, timeout)
+        if rc:
+            raise Refused(f"minikube {' '.join(args[:3])}: {err.strip()[-400:] or out.strip()[-400:]}")
+        return out
+
+    def guard(self) -> None:
+        rc, out, _ = self.run(["kubectl", "config", "get-contexts", "-o", "name"], None, 30)
+        contexts = out.split() if rc == 0 else []
+        nodes: list[str] = []
+        if CONTEXT in contexts:
+            rc, out, _ = self.run(
+                ["kubectl", "--context", CONTEXT, "get", "nodes", "-o", "name", "--request-timeout=10s"], None, 30
+            )
+            nodes = [n.removeprefix("node/") for n in out.split()] if rc == 0 else []
+        require_minikube(contexts, nodes)
+
+    def apply(self, *objs: dict) -> None:
+        # server-side: the rag-corpus ConfigMap is larger than the 256 KiB annotation client-side apply would add
+        if not objs:  # core alone has no cross-namespace aliases, and kubectl rejects an empty List
+            return
+        self.kubectl(
+            "apply",
+            "--server-side",
+            "--force-conflicts",
+            "--field-manager=lakehouse-k8s",
+            "-f",
+            "-",
+            stdin=json.dumps({"apiVersion": "v1", "kind": "List", "items": list(objs)}),
+        )
+
+    def mem_total(self) -> int:
+        node = json.loads(self.kubectl("get", "node", NODE, "-o", "json"))
+        v = node["status"]["capacity"]["memory"]
+        return int(v[:-2]) * 1024 if v.endswith("Ki") else int(v)
+
+    def env_file(self) -> str:
+        return os.environ.get("LAKEHOUSE_ENV_FILE") or str(self.root / ".env")
+
+    # ---- commands ----
+
+    def node_cpus(self) -> int:
+        """`[k8s] node_cpus`, capped at Docker's CPU count: minikube refuses to ask for more (4 on the CI runner)."""
+        want = self.budgets["k8s"]["node_cpus"]
+        rc, out, _ = self.run(["docker", "info", "--format", "{{.NCPU}}"], None, 30)
+        have = out.strip()
+        return min(want, int(have)) if rc == 0 and have.isdigit() and int(have) > 0 else want
+
+    def start_minikube(self) -> None:
+        rc, out, _ = self.run(["minikube", "-p", CONTEXT, "status", "-f", "{{.Host}}"], None, 60)
+        if rc == 0 and out.strip() == "Running":
+            return
+        cpus = self.node_cpus()
+        print(f"starting minikube (docker driver, {cpus} cpus)")
+        self.minikube(
+            "start",
+            "--driver=docker",
+            f"--cpus={cpus}",
+            "--memory=no-limit",
+            "--kubernetes-version=v1.35.1",
+            "--wait=all",
+            timeout=1200,
+        )
+
+    def enable_metrics(self) -> None:
+        """metrics-server (a minikube addon, off on a new cluster): `kubectl top` and the RAM checks read it."""
+        self.minikube("addons", "enable", "metrics-server", timeout=300)
+
+    def up(self, profiles: Sequence[str]) -> None:
+        self.start_minikube()
+        self.enable_metrics()
+        self.guard()
+        budget_guard(profiles, self.budgets, self.mem_total())
+        self.apply(
+            *[
+                o
+                for p in profiles
+                for o in (render_namespace(p), render_quota(p, self.budgets), render_limitrange(p, self.budgets))
+            ]
+        )
+        changed = self.sync_images(profiles)
+        self.apply(*self.config_objects(profiles))
+        self.apply(*[render_alias(n, o, p) for p, names in alias_map(profiles).items() for n, o in names.items()])
+        catalog = self.root / "deploy/config/trino/catalog/catalog.properties.tmpl"
+        values = read_env(Path(self.env_file()))
+        for p in profiles:
+            chart = self.root / "deploy" / "k8s" / p
+            if not (chart / "charts").is_dir():
+                raise Refused("chart dependencies are missing: run make k8s-deps")
+            args = ["upgrade", "--install", f"lh-{p}", str(chart), "-n", ns(p), "--wait", "--timeout", "20m"]
+            if p == "core":
+                args += ["--set-file", f"trino.catalogs.{values['POLARIS_CATALOG']}={catalog}"]
+                # subPath mounts into the chart's read-only /etc/trino fail on the node (runc "not a directory"): ship
+                # every file in the chart's own ConfigMap instead (a same-named key overrides the generated one).
+                t = self.root / "deploy/config/trino"
+                mode = "oauth2" if "governance" in profiles else "none"
+                for key, src in (
+                    ("config\\.properties", self.trino_config(t / f"config.{mode}.properties", values)),
+                    ("jvm\\.config", t / "jvm.config"),
+                    ("node\\.properties", t / "node.properties"),
+                    ("access-control\\.properties", t / f"access-control.{mode}.properties"),
+                    ("rules\\.json", t / "rules.json"),
+                    ("http-event-listener\\.properties", t / "http-event-listener.properties"),
+                ):
+                    args += ["--set-file", f"trino.coordinator.additionalConfigFiles.{key}={src}"]
+            if p == "core":
+                self.pin_recreate()  # before: an upgrade would otherwise surge a second pod past the namespace quota
+            self.helm(*args)
+            if p == "core":
+                self.pin_recreate()
+            if changed:
+                self.kubectl("-n", ns(p), "rollout", "restart", "deployment", "statefulset")
+        self.kubectl(
+            "-n",
+            ns("core"),
+            "wait",
+            "--for=condition=complete",
+            "job/polaris-bootstrap",
+            "job/polaris-catalog-init",
+            "--timeout=10m",
+        )
+        print("up: " + ", ".join(profiles))
+
+    def deps(self) -> None:
+        charts = [self.root / "deploy/k8s" / p / "Chart.yaml" for p in SUPPORTED]
+        with tempfile.TemporaryDirectory() as tmp:
+            repos = Path(tmp) / "repositories.yaml"
+            repos.write_text(repo_config(charts))
+            for p in SUPPORTED:
+                rc, _, err = self.run(
+                    [
+                        "helm",
+                        "dependency",
+                        "build",
+                        str(self.root / "deploy/k8s" / p),
+                        "--repository-config",
+                        str(repos),
+                        "--repository-cache",
+                        str(Path(tmp) / "cache"),
+                    ],
+                    None,
+                    600,
+                )
+                if rc:  # the lock may be older than a library change; update re-resolves the file:// dependency
+                    rc, _, err = self.run(
+                        [
+                            "helm",
+                            "dependency",
+                            "update",
+                            str(self.root / "deploy/k8s" / p),
+                            "--repository-config",
+                            str(repos),
+                            "--repository-cache",
+                            str(Path(tmp) / "cache"),
+                        ],
+                        None,
+                        600,
+                    )
+                if rc:
+                    raise Refused(f"helm dependency {p}: {err.strip()[-400:]}")
+        print("deps: charts fetched")
+
+    def down(self, profiles: Sequence[str] = SUPPORTED) -> None:
+        self.guard()
+        for p in reversed(profiles):
+            rc, _, _ = self.run(["helm", "--kube-context", CONTEXT, "status", f"lh-{p}", "-n", ns(p)], None, 60)
+            if rc == 0:
+                # wait for the pods too, so a following `up` finds the quota free
+                self.helm("uninstall", f"lh-{p}", "-n", ns(p), "--cascade", "foreground", "--wait")
+        print("down: releases removed (volumes, namespaces and secrets are kept)")
+
+    def reset(self) -> None:
+        if os.environ.get("CONFIRM") != "yes":
+            raise Refused("refusing: this deletes the minikube cluster and all its data; rerun with CONFIRM=yes")
+        self.minikube("delete")
+        if self.state.exists():
+            self.state.unlink()
+        print("reset: minikube cluster deleted")
+
+    def doctor(self) -> list[str]:
+        problems = []
+        for tool in ("docker", "kubectl", "helm", "minikube", "kustomize"):
+            rc, _, _ = self.run(["which", tool], None, 10)
+            if rc:
+                problems.append(f"{tool} is not installed")
+        rc, out, _ = self.run(["docker", "ps", "--format", "{{.Names}}"], None, 30)
+        if rc == 0 and any(n.startswith(COMPOSE_PREFIX) for n in out.split()):
+            problems.append("Compose stack containers are running; run make down first (ports and RAM)")
+        rc, out, _ = self.run(["docker", "run", "--rm", "alpine:3", "df", "-k", "/"], None, 120)
+        if rc == 0:
+            try:
+                free_kb = int(out.strip().splitlines()[-1].split()[3])
+                need = self.budgets["k8s"]["min_free_disk_gb"]
+                if free_kb / 1e6 < need:
+                    problems.append(f"Docker VM has {free_kb / 1e6:.0f} GB free, need {need} GB")
+            except (ValueError, IndexError):
+                pass
+        return problems
