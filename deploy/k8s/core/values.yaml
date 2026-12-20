@@ -16,7 +16,7 @@ commonEnvFrom: &envFrom # every own workload reads the non-secret .env values an
 workloads:
   postgres:
     kind: StatefulSet
-    image: lakehouse/postgres:17.12-pgvector0.8.7 # built from deploy/compose/postgres by scripts/k8s.py (minikube image build)
+    image: lakehouse/postgres:17.12-pgvector0.8.7 # built from deploy/images/postgres by scripts/k8s.py (minikube image build)
     ports: {postgres: 5432}
     envFrom: *envFrom
     env:
@@ -152,7 +152,7 @@ trino: # trinodb/trino 484, coordinator only; /etc/trino comes from the Compose 
   server:
     workers: 0
   catalogs: {}
-  additionalCatalogs: {} # trino.catalogs.<POLARIS_CATALOG> is set from deploy/compose/trino/catalog by scripts/k8s.py
+  additionalCatalogs: {} # trino.catalogs.<POLARIS_CATALOG> is set from deploy/config/trino/catalog by scripts/k8s.py
   envFrom: *envFrom
   env:
     - {name: TRINO_HTTP_PORT, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: CPORT_TRINO}}}

@@ -99,6 +99,6 @@ def test_the_eval_scores_are_reported_in_one_line():
 
 
 def test_cube_does_not_log_the_token_of_a_failed_authentication():
-    cube = (Path(__file__).resolve().parents[2] / "deploy/compose/cube/cube.js").read_text()
+    cube = (Path(__file__).resolve().parents[2] / "deploy/config/cube/cube.js").read_text()
     assert '"token" in params ? { ...params, token: "[redacted]" }' in cube
     assert "module.exports = {\n  logger," in cube

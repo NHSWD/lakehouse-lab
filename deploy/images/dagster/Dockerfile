@@ -11,11 +11,11 @@ ENV PYTHONUNBUFFERED=1 \
     DBT_SEND_ANONYMOUS_USAGE_STATS=false
 
 RUN useradd --create-home --uid 1000 dagster
-COPY deploy/compose/dagster/requirements.txt /tmp/requirements.txt
+COPY deploy/images/dagster/requirements.txt /tmp/requirements.txt
 RUN pip install --require-hashes -r /tmp/requirements.txt && rm /tmp/requirements.txt
 # the storage directory is a named volume shared by both services; it takes this ownership on first use
 RUN mkdir -p /opt/dagster/home/storage /opt/dagster/code && chown -R dagster:dagster /opt/dagster
-COPY --chmod=0755 deploy/compose/dagster/entrypoint-code.sh /opt/dagster/entrypoint-code.sh
+COPY --chmod=0755 deploy/images/dagster/entrypoint-code.sh /opt/dagster/entrypoint-code.sh
 
 USER dagster
 WORKDIR /opt/dagster/home

@@ -11,8 +11,8 @@ from governance import rules
 from scripts import gen_env
 
 ROOT = Path(__file__).resolve().parents[2]
-CUBE = ROOT / "deploy" / "compose" / "cube"
-REALM = json.loads((ROOT / "deploy" / "compose" / "keycloak" / "realm.json").read_text())
+CUBE = ROOT / "deploy" / "config" / "cube"
+REALM = json.loads((ROOT / "deploy" / "config" / "keycloak" / "realm.json").read_text())
 RULES = json.loads(rules.RULES_PATH.read_text())
 COMPOSE = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
 AGENT_PERSONAS = ("analyst", "regional_analyst", "data_scientist", "business_user")

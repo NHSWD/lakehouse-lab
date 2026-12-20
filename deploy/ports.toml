@@ -1,4 +1,5 @@
-# Single source of truth for host ports, read by scripts/doctor.py and scripts/gen_env.py (compose .env).
+# Single source of truth for host ports, read by scripts/doctor.py,
+# scripts/gen_env.py (compose .env) and scripts/k8s.py.
 # Mapping decided in ADR-0002 section 5, one table per profile. Services whose ADR is still pending are left out (see comments).
 # `[host_native.<profile>]` lists ports owned by host processes outside Docker (e.g. Ollama): doctor never probes them,
 # so a running host service is not reported as a conflict. They still count for the no-duplicates unit test.
@@ -58,7 +59,7 @@ trino-https = 8443
 spark-ui = 4040
 spark-connect = 15002
 dagster = 3000
-dagster-grpc = 4000 # also literal in deploy/compose/dagster/workspace.yaml (no env support there; a unit test keeps them equal)
+dagster-grpc = 4000 # also literal in deploy/config/dagster/workspace.yaml (no env support there; a unit test keeps them equal)
 shop-api = 8000
 redpanda-kafka = 9092
 jupyterlab = 8888

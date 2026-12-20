@@ -1,4 +1,4 @@
-"""deploy/compose/polaris/bootstrap.sh run against a stub admin tool. No Docker needed."""
+"""deploy/config/polaris/bootstrap.sh run against a stub admin tool. No Docker needed."""
 
 import os
 import shutil
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[2] / "deploy" / "compose" / "polaris" / "bootstrap.sh"
+SCRIPT = Path(__file__).resolve().parents[2] / "deploy" / "config" / "polaris" / "bootstrap.sh"
 SHELLS = [s for s in ("sh", "bash", "dash") if shutil.which(s)]
 
 

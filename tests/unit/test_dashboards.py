@@ -14,9 +14,10 @@ from orchestration import exporter
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_DIR = ROOT / "deploy" / "compose"
+CONFIG_DIR = ROOT / "deploy" / "config"
 SERVICES = yaml.safe_load((COMPOSE_DIR / "docker-compose.yml").read_text())["services"]
-ASSETS = COMPOSE_DIR / "superset" / "assets"
-GRAFANA = COMPOSE_DIR / "grafana"
+ASSETS = CONFIG_DIR / "superset" / "assets"
+GRAFANA = CONFIG_DIR / "grafana"
 CUBES = {
     c["name"]: {x["name"] for key in ("dimensions", "measures") for x in c.get(key, [])}
     for f in (ROOT / "semantic" / "model" / "cubes").glob("*.yml")
@@ -52,7 +53,7 @@ def test_superset_assets_refer_to_each_other_and_to_the_cube_models():
 
 
 def test_superset_import_fills_the_port_and_superset_init_runs_it():
-    spec = importlib.util.spec_from_file_location("import_assets", COMPOSE_DIR / "superset" / "import_assets.py")
+    spec = importlib.util.spec_from_file_location("import_assets", CONFIG_DIR / "superset" / "import_assets.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     files = module.contents(ASSETS, {"CPORT_CUBE_SQL": "1234"})
@@ -60,7 +61,7 @@ def test_superset_import_fills_the_port_and_superset_init_runs_it():
     assert not any("${" in text for text in files.values())
     init = SERVICES["superset-init"]
     assert "python /app/import_assets.py" in str(init["command"])
-    assert "./superset/assets:/app/assets:ro" in init["volumes"]
+    assert "../config/superset/assets:/app/assets:ro" in init["volumes"]
 
 
 def render(*sources) -> str:
@@ -167,13 +168,13 @@ def test_four_grafana_dashboards_are_provisioned_and_use_the_datasource():
         for p in board["panels"]:
             assert {p["datasource"]["uid"], *(t["datasource"]["uid"] for t in p["targets"])} == {"prometheus"}
     provider = yaml.safe_load((GRAFANA / "provisioning" / "dashboards" / "repository.yml").read_text())["providers"][0]
-    assert f"./grafana/dashboards:{provider['options']['path']}:ro" in SERVICES["grafana"]["volumes"]
+    assert f"../config/grafana/dashboards:{provider['options']['path']}:ro" in SERVICES["grafana"]["volumes"]
 
 
 def test_dashboards_query_only_metrics_the_exporter_and_the_trino_job_provide():
     exprs = [t["expr"] for b in dashboards().values() for p in b["panels"] for t in p["targets"]]
     assert {m for e in exprs for m in re.findall(r"lakehouse_\w+", e)} <= set(exporter.HELP)
-    fragment = yaml.safe_load((COMPOSE_DIR / "prometheus" / "trino.yml.tmpl").read_text().replace("${", "{"))
+    fragment = yaml.safe_load((CONFIG_DIR / "prometheus" / "trino.yml.tmpl").read_text().replace("${", "{"))
     keep = re.compile(fragment[0]["metric_relabel_configs"][0]["regex"])
     used = {m for e in exprs for m in re.findall(r"trino_\w+", e)}
     assert used and all(keep.fullmatch(m) for m in used), used
@@ -194,7 +195,7 @@ def test_container_dashboard_matches_the_budgets_and_the_profiles():
 
 def test_trino_scrape_job_logs_in_as_svc_prom_over_https():
     prom = SERVICES["prometheus"]
-    assert "./prometheus/trino.yml.tmpl" in str(prom["volumes"]) and "BI_SSO" in prom["environment"]
-    fragment = (COMPOSE_DIR / "prometheus" / "trino.yml.tmpl").read_text()
+    assert "../config/prometheus/trino.yml.tmpl" in str(prom["volumes"]) and "BI_SSO" in prom["environment"]
+    fragment = (CONFIG_DIR / "prometheus" / "trino.yml.tmpl").read_text()
     assert "scheme: https" in fragment and "client_id: svc-prom" in fragment and "insecure_skip_verify" not in fragment
     assert "client_secret:" not in fragment  # the secret comes from a file written at start

@@ -8,6 +8,8 @@ from scripts import budget, gen_env
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_DIR = ROOT / "deploy" / "compose"
+CONFIG_DIR = ROOT / "deploy" / "config"
+IMAGES_DIR = ROOT / "deploy" / "images"
 COMPOSE = (COMPOSE_DIR / "docker-compose.yml").read_text()
 _text = COMPOSE.split("\nservices:\n", 1)[1].split("\nvolumes:\n", 1)[0]
 _parts = re.split(r"^  ([a-z][a-z0-9-]*):\n", _text, flags=re.M)
@@ -52,7 +54,7 @@ def test_only_the_adr_ports_are_published():
 
 
 def test_prometheus_targets_use_container_port_variables():
-    text = (COMPOSE_DIR / "prometheus" / "prometheus.yml.tmpl").read_text()
+    text = (CONFIG_DIR / "prometheus" / "prometheus.yml.tmpl").read_text()
     names = ("prometheus", "cadvisor", "postgres-exporter", "polaris-mgmt", "seaweedfs-metrics", "dagster-exporter")
     used = set(re.findall(r"\$\{(CPORT_[A-Z_]+)\}", text))
     assert used == {gen_env.port_var(n, "CPORT_") for n in names}
@@ -65,13 +67,13 @@ def test_prometheus_targets_use_container_port_variables():
 
 
 def test_exited_containers_leave_the_ram_panels():
-    text = (COMPOSE_DIR / "prometheus" / "prometheus.yml.tmpl").read_text()
+    text = (CONFIG_DIR / "prometheus" / "prometheus.yml.tmpl").read_text()
     job = text.split("- job_name: cadvisor")[1].split("- job_name:")[0]
     assert "track_timestamps_staleness: true" in job
 
 
 def test_superset_image_pins_base_and_extras():
-    text = (COMPOSE_DIR / "superset" / "Dockerfile").read_text()
+    text = (IMAGES_DIR / "superset" / "Dockerfile").read_text()
     assert re.search(r"^FROM apache/superset:6\.1\.0@sha256:[0-9a-f]{64}$", text, re.M)
     for pkg in ("psycopg2-binary", "trino", "authlib"):
         assert re.search(rf"\b{pkg}==\d", text), pkg
@@ -84,5 +86,5 @@ def test_cube_runs_without_cube_store_and_on_the_https_listener():
 
 
 def test_seaweedfs_serves_metrics():
-    assert "-metricsPort" in (COMPOSE_DIR / "seaweedfs" / "entrypoint.sh").read_text()
+    assert "-metricsPort" in (CONFIG_DIR / "seaweedfs" / "entrypoint.sh").read_text()
     assert "SEAWEEDFS_METRICS_PORT: ${CPORT_SEAWEEDFS_METRICS:" in SERVICES["seaweedfs"]

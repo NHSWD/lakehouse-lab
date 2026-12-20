@@ -23,10 +23,10 @@ pytest.importorskip("playwright")
 ROOT = Path(__file__).resolve().parents[2]
 ENV = read_values(Path(os.environ.get("LAKEHOUSE_ENV_FILE", ROOT / ".env")).read_text())
 SUPERSET = f"http://localhost:{ENV['PORT_SUPERSET']}"
-# dashboard slug -> number of charts (deploy/compose/superset/assets)
+# dashboard slug -> number of charts (deploy/config/superset/assets)
 DASHBOARDS = {"sales": 6, "funnel": 6}
 VIEWERS = ("data_engineer", "analyst", "regional_analyst", "data_scientist", "business_user")
-# the regional_analyst row filter (deploy/compose/trino/rules.json)
+# the regional_analyst row filter (deploy/config/trino/rules.json)
 REGION = {"Springfield", "Riverton", "Fairview", "Lakeside"}
 CHART_TIMEOUT = 180
 

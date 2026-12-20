@@ -149,7 +149,7 @@ def test_tls_pem_is_created_once_with_the_sans(tmp_path):
 
 def test_gitignore_covers_env():
     assert re.search(r"^\.env$", (ROOT / ".gitignore").read_text(), re.M)
-    assert re.search(r"^deploy/compose/trino/tls/$", (ROOT / ".gitignore").read_text(), re.M)
+    assert re.search(r"^deploy/config/trino/tls/$", (ROOT / ".gitignore").read_text(), re.M)
 
 
 HARD_CODED = re.compile(

@@ -8,7 +8,8 @@ from ingestion import landing
 from spark import bronze, clickstream
 
 ROOT = Path(__file__).resolve().parents[2]
-DAGSTER = ROOT / "deploy" / "compose" / "dagster"
+DAGSTER = ROOT / "deploy" / "images" / "dagster"
+DAGSTER_CONFIG = ROOT / "deploy" / "config" / "dagster"
 COMPOSE = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
 
 
@@ -27,8 +28,8 @@ def test_the_image_copies_every_part_of_the_code_location():
 # the whole context, in order: a later rule wins, so the deny rules must stay after the allow rules
 BUILD_CONTEXT_RULES = [
     "**",
-    "!deploy/compose/dagster/requirements.txt",
-    "!deploy/compose/dagster/entrypoint-code.sh",
+    "!deploy/images/dagster/requirements.txt",
+    "!deploy/images/dagster/entrypoint-code.sh",
     "!ingestion/*.py",
     "!orchestration/*.py",
     "!spark/*.py",
@@ -88,4 +89,4 @@ def test_maintenance_shares_the_pool_and_stays_out_of_the_pipelines():
     assert "def iceberg_maintenance" in text
     assert "PIPELINE_SELECTION = dg.AssetSelection.all() - MAINTENANCE_SELECTION" in text
     assert "FreshnessPolicy.time_window" in text and "weekly_maintenance" in text
-    assert "default_limit: 1" in (DAGSTER / "dagster.yaml").read_text()
+    assert "default_limit: 1" in (DAGSTER_CONFIG / "dagster.yaml").read_text()

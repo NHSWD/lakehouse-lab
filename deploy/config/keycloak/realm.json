@@ -8,7 +8,7 @@
   "eventsListeners": ["jboss-logging"],
   "roles": {
     "realm": [
-      {"name": "superset-admin", "description": "Superset Admin (AUTH_ROLES_MAPPING in deploy/compose/superset/superset_config.py)"},
+      {"name": "superset-admin", "description": "Superset Admin (AUTH_ROLES_MAPPING in deploy/images/superset/superset_config.py)"},
       {"name": "superset-alpha", "description": "Superset Alpha: build charts and dashboards on every dataset"},
       {"name": "superset-gamma", "description": "Superset Gamma: view the dashboards and datasets granted to the role (business_user)"},
       {"name": "grafana-admin", "description": "Grafana server admin (GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH)"},

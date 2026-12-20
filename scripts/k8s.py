@@ -27,22 +27,38 @@ ROOT = Path(__file__).resolve().parent.parent
 CONTEXT = "minikube"
 COMPOSE_PREFIX = "lakehouse-"  # Compose project name; the minikube node container is not matched
 NODE = "minikube"
-RENAMED = {"seaweedfs-s3": "core"}  # Compose hostnames that name a chart Service, not a Compose service (ADR-0010 s4)
+RENAMED = {
+    "seaweedfs-s3": "core"
+}  # hostnames in .env that name a chart Service, not a service of SERVICES (ADR-0010 s4)
+# service name (the hostname in .env URLs) -> profile (= namespace); tests/e2e/stack.py shares this map (ADR-0011 s4)
+SERVICES = {
+    name: profile
+    for profile, names in {
+        "core": "postgres polaris polaris-bootstrap polaris-catalog-init seaweedfs trino",
+        "etl": "spark dagster-daemon dagster-webserver shop-api redpanda jupyterlab clickstream-producer",
+        "governance": "keycloak oauth2-proxy-dagster oauth2-proxy-jupyter audit-writer opensearch openmetadata-server",
+        "bi": "cube superset superset-init",
+        "ai": "chat rag-index",
+        "obs": "prometheus grafana postgres-exporter dagster-exporter",
+    }.items()
+    for name in names.split()
+}
+JOBS = {"polaris-bootstrap", "polaris-catalog-init", "clickstream-producer", "superset-init", "rag-index"}  # one-shots
 SUPPORTED = ("core", "etl", "governance", "bi", "ai", "obs")
 GIB = 2**30
 MIB = 2**20
 NS_PREFIX = "lakehouse-"
 SECRET_KEY_RE = re.compile(r"(SECRET|PASSWORD|TOKEN|_KEY)(_|$)")
 IMAGES = {  # tag -> (build context, dockerfile), relative to the repo root; the profile that needs it
-    "lakehouse/postgres:17.12-pgvector0.8.7": ("deploy/compose/postgres", "deploy/compose/postgres/Dockerfile", "core"),
-    "lakehouse/spark:4.1.4-iceberg1.12.0": ("deploy/compose/spark", "deploy/compose/spark/Dockerfile", "etl"),
-    "lakehouse/dagster:1.13.33": (".", "deploy/compose/dagster/Dockerfile", "etl"),
-    "lakehouse/jupyterlab:4.6.7": ("deploy/compose/jupyter", "deploy/compose/jupyter/Dockerfile", "etl"),
-    "lakehouse/superset:6.1.0": ("deploy/compose/superset", "deploy/compose/superset/Dockerfile", "bi"),
-    "lakehouse/ai:1": ("deploy/compose/ai", "deploy/compose/ai/Dockerfile", "ai"),
+    "lakehouse/postgres:17.12-pgvector0.8.7": ("deploy/images/postgres", "deploy/images/postgres/Dockerfile", "core"),
+    "lakehouse/spark:4.1.4-iceberg1.12.0": ("deploy/images/spark", "deploy/images/spark/Dockerfile", "etl"),
+    "lakehouse/dagster:1.13.33": (".", "deploy/images/dagster/Dockerfile", "etl"),
+    "lakehouse/jupyterlab:4.6.7": ("deploy/images/jupyter", "deploy/images/jupyter/Dockerfile", "etl"),
+    "lakehouse/superset:6.1.0": ("deploy/images/superset", "deploy/images/superset/Dockerfile", "bi"),
+    "lakehouse/ai:1": ("deploy/images/ai", "deploy/images/ai/Dockerfile", "ai"),
     "lakehouse/dagster-exporter:0.1.0": (
-        "deploy/compose/dagster-exporter",
-        "deploy/compose/dagster-exporter/Dockerfile",
+        "deploy/images/dagster-exporter",
+        "deploy/images/dagster-exporter/Dockerfile",
         "obs",
     ),
 }
@@ -74,7 +90,7 @@ CONTAINER_KEY = {
     "oauth2-proxy-dagster": "oauth2-proxy",
     "oauth2-proxy-jupyter": "oauth2-proxy",
 }  # ports.toml [container]  # noqa: E501
-DB_SCRIPTS = {  # profile -> script whose heredoc SQL bootstraps the roles and databases (single source with Compose)
+DB_SCRIPTS = {  # profile -> script whose heredoc SQL bootstraps the roles and databases (single source)
     "governance": "governance_db.sh",
     "bi": "bi_obs_db.sh",
     "obs": "bi_obs_db.sh",
@@ -184,7 +200,7 @@ def is_secret_key(name: str) -> bool:
 
 
 def derived_env(values: dict[str, str], profiles: Sequence[str]) -> dict[str, str]:
-    """Values Compose computes in the service definitions; here they are plain ConfigMap keys of the same names."""
+    """Values derived from .env and the selected profiles, as plain ConfigMap keys."""
     realm = values.get("KEYCLOAK_REALM", "")
     cp = lambda n: values[f"CPORT_{n}"]  # noqa: E731
     out = {
@@ -215,18 +231,11 @@ def split_env(values: dict[str, str], profiles: Sequence[str]) -> tuple[dict[str
     return plain, secret
 
 
-def one_shot(svc: dict) -> bool:
-    return svc.get("restart") == "no" or svc.get("scale") == 0 or "healthcheck" not in svc
-
-
-def alias_map(compose: dict, profiles: Sequence[str]) -> dict[str, dict[str, str]]:
-    """namespace profile -> {Compose service name: owning profile} for each long-running service of another profile.
-    Rendered as ExternalName Services, so each Compose URL in .env resolves in every namespace (ADR-0010 s4)."""
-    owner: dict[str, str] = dict(RENAMED)
-    for name, svc in compose.get("services", {}).items():
-        own = [p for p in svc.get("profiles", []) if p in profiles]
-        if own and not one_shot(svc):
-            owner[name] = own[0]
+def alias_map(profiles: Sequence[str]) -> dict[str, dict[str, str]]:
+    """namespace profile -> {service name: owning profile} for each long-running service of another profile.
+    Rendered as ExternalName Services, so each URL in .env resolves in every namespace (ADR-0010 s4)."""
+    owner = dict(RENAMED)
+    owner.update({n: p for n, p in SERVICES.items() if p in profiles and n not in JOBS})
     return {p: {n: o for n, o in sorted(owner.items()) if o != p} for p in profiles}
 
 
@@ -386,29 +395,6 @@ class Cluster:
         v = node["status"]["capacity"]["memory"]
         return int(v[:-2]) * 1024 if v.endswith("Ki") else int(v)
 
-    def compose_config(self) -> dict:
-        env = {**os.environ, "COMPOSE_ENV_FILES": self.env_file(), "TRINO_AUTH": "none", "BI_SSO": "false"}
-        p = subprocess.run(
-            [
-                "docker",
-                "compose",
-                "-f",
-                str(self.root / "deploy/compose/docker-compose.yml"),
-                "--profile",
-                "*",
-                "config",
-                "--format",
-                "json",
-            ],
-            capture_output=True,
-            text=True,
-            env=env,
-            check=False,
-        )
-        if p.returncode:
-            raise Refused(f"docker compose config: {p.stderr.strip()[-300:]}")
-        return json.loads(p.stdout)
-
     def env_file(self) -> str:
         return os.environ.get("LAKEHOUSE_ENV_FILE") or str(self.root / ".env")
 
@@ -483,8 +469,8 @@ class Cluster:
     def config_objects(self, profiles: Sequence[str]) -> list[dict]:
         values = read_env(Path(self.env_file()))
         plain, secret = split_env(values, profiles)
-        comp = self.root / "deploy" / "compose"
-        tls = comp / "trino" / "tls" / "trino.pem"
+        conf = self.root / "deploy" / "config"
+        tls = conf / "trino" / "tls" / "trino.pem"
         mode = "oauth2" if "governance" in profiles else "none"
         objs: list[dict] = []
         for p in profiles:
@@ -494,7 +480,7 @@ class Cluster:
                 objs.append(render_secret("trino-tls", n, {"trino.pem": tls.read_text()}))
         n = ns("core")
         txt = lambda path: path.read_text()  # noqa: E731
-        t = comp / "trino"
+        t = conf / "trino"
         objs += [
             render_configmap(
                 "trino-config",
@@ -512,11 +498,11 @@ class Cluster:
                 "polaris-scripts",
                 n,
                 {
-                    "bootstrap.sh": txt(comp / "polaris/bootstrap.sh"),
-                    "catalog-init.sh": txt(comp / "polaris/catalog-init.sh"),
+                    "bootstrap.sh": txt(conf / "polaris/bootstrap.sh"),
+                    "catalog-init.sh": txt(conf / "polaris/catalog-init.sh"),
                 },
             ),
-            render_configmap("postgres-init", n, {"init.sh": txt(comp / "postgres/init.sh")}),
+            render_configmap("postgres-init", n, {"init.sh": txt(conf / "postgres/init.sh")}),
             render_secret(
                 "polaris-persistence",
                 n,
@@ -535,17 +521,17 @@ class Cluster:
                     "dagster-config",
                     ns("etl"),
                     {
-                        "dagster.yaml": txt(comp / "dagster/dagster.yaml"),
-                        "workspace.yaml": txt(comp / "dagster/workspace.yaml"),
+                        "dagster.yaml": txt(conf / "dagster/dagster.yaml"),
+                        "workspace.yaml": txt(conf / "dagster/workspace.yaml"),
                     },
                 ),
-                render_configmap("spark-scripts", ns("etl"), {"entrypoint.sh": txt(comp / "spark/entrypoint.sh")}),
+                render_configmap("spark-scripts", ns("etl"), {"entrypoint.sh": txt(conf / "spark/entrypoint.sh")}),
             ]
-        objs += self.profile_objects(profiles, values, comp, txt)
+        objs += self.profile_objects(profiles, values, conf, txt)
         return objs
 
-    def profile_objects(self, profiles: Sequence[str], values: dict[str, str], comp: Path, txt) -> list[dict]:
-        """ConfigMaps and Secrets of governance, bi, ai and obs; one per Compose bind mount or env interpolation."""
+    def profile_objects(self, profiles: Sequence[str], values: dict[str, str], conf: Path, txt) -> list[dict]:
+        """ConfigMaps and Secrets of governance, bi, ai and obs; one per mounted file or env interpolation."""
         root, objs = self.root, []
         for p in profiles:
             if p in DB_SCRIPTS:
@@ -603,16 +589,16 @@ class Cluster:
                     ),
                 ]
             objs += [
-                render_configmap("keycloak-realm", n, {"realm.json": txt(comp / "keycloak/realm.json")}),
+                render_configmap("keycloak-realm", n, {"realm.json": txt(conf / "keycloak/realm.json")}),
                 render_configmap("audit-writer-code", n, {"audit_writer.py": txt(root / "governance/audit_writer.py")}),
             ]
         if "bi" in profiles:
             n = ns("bi")
             objs += [
-                render_configmap("cube-conf", n, {"cube.js": txt(comp / "cube/cube.js")}),
+                render_configmap("cube-conf", n, {"cube.js": txt(conf / "cube/cube.js")}),
                 render_configmap("cube-model", n, tree_files(root / "semantic", ["model/**/*"])),
-                render_configmap("superset-assets", n, tree_files(comp / "superset" / "assets", ["**/*"])),
-                render_configmap("superset-code", n, {"import_assets.py": txt(comp / "superset/import_assets.py")}),
+                render_configmap("superset-assets", n, tree_files(conf / "superset" / "assets", ["**/*"])),
+                render_configmap("superset-code", n, {"import_assets.py": txt(conf / "superset/import_assets.py")}),
             ]
         if "ai" in profiles:
             n = ns("ai")
@@ -627,10 +613,10 @@ class Cluster:
             n = ns("obs")
             prom = fill(txt(root / "deploy/k8s/obs/prometheus.yml.tmpl"), values)
             if "governance" in profiles:
-                prom += fill(txt(comp / "prometheus/trino.yml.tmpl"), values).replace(
+                prom += fill(txt(conf / "prometheus/trino.yml.tmpl"), values).replace(
                     "/tmp/svc-prom.secret", "/etc/prom-secrets/svc-prom.secret"
                 )
-            dash = {f.name: f.read_text() for f in sorted((comp / "grafana/dashboards").glob("*.json"))}
+            dash = {f.name: f.read_text() for f in sorted((conf / "grafana/dashboards").glob("*.json"))}
             dash.pop("containers.json")  # the cAdvisor docker-label series do not exist here: the Kubernetes variant
             dash["containers.json"] = txt(root / "deploy/k8s/obs/dashboards/containers-k8s.json")
             realm = values["KEYCLOAK_REALM"]
@@ -683,11 +669,8 @@ class Cluster:
         )
         changed = self.sync_images(profiles)
         self.apply(*self.config_objects(profiles))
-        compose = self.compose_config()
-        self.apply(
-            *[render_alias(n, o, p) for p, names in alias_map(compose, profiles).items() for n, o in names.items()]
-        )
-        catalog = self.root / "deploy/compose/trino/catalog/catalog.properties.tmpl"
+        self.apply(*[render_alias(n, o, p) for p, names in alias_map(profiles).items() for n, o in names.items()])
+        catalog = self.root / "deploy/config/trino/catalog/catalog.properties.tmpl"
         values = read_env(Path(self.env_file()))
         for p in profiles:
             chart = self.root / "deploy" / "k8s" / p
@@ -698,7 +681,7 @@ class Cluster:
                 args += ["--set-file", f"trino.catalogs.{values['POLARIS_CATALOG']}={catalog}"]
                 # subPath mounts into the chart's read-only /etc/trino fail on the node (runc "not a directory"): ship
                 # every file in the chart's own ConfigMap instead (a same-named key overrides the generated one).
-                t = self.root / "deploy/compose/trino"
+                t = self.root / "deploy/config/trino"
                 mode = "oauth2" if "governance" in profiles else "none"
                 for key, src in (
                     ("config\\.properties", self.trino_config(t / f"config.{mode}.properties", values)),
@@ -962,7 +945,7 @@ class Smoke:
         self.sh(
             "etl",
             "deploy/dagster-daemon",
-            (self.c.root / "deploy/compose/dagster/smoke_etl.py").read_text(),
+            (self.c.root / "deploy/config/dagster/smoke_etl.py").read_text(),
             python=True,
         )
         self.ok("data path (smoke_etl.py)")

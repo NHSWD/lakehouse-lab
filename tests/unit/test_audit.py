@@ -14,9 +14,9 @@ from governance import rules
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
-REALM = json.loads((ROOT / "deploy" / "compose" / "keycloak" / "realm.json").read_text())
+REALM = json.loads((ROOT / "deploy" / "config" / "keycloak" / "realm.json").read_text())
 RULES = json.loads(rules.RULES_PATH.read_text())
-TRINO = ROOT / "deploy" / "compose" / "trino"
+TRINO = ROOT / "deploy" / "config" / "trino"
 
 
 def first_match(user, schema, table):

@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -125,43 +126,37 @@ def test_secret_objects_are_base64_and_never_logged_as_plain():
     assert s["data"]["a"] != "hunter2" and "hunter2" not in json.dumps(s)
 
 
-COMPOSE = {
-    "services": {
-        "postgres": {"profiles": ["core"], "healthcheck": {}},
-        "trino": {"profiles": ["core"], "healthcheck": {}},
-        "polaris-bootstrap": {"profiles": ["core"], "restart": "no"},
-        "spark": {"profiles": ["etl"], "healthcheck": {}},
-        "clickstream-producer": {"profiles": ["etl"], "healthcheck": {}, "scale": 0},
-        "keycloak": {"profiles": ["governance"], "healthcheck": {}},
-    }
-}
-
-
 def test_alias_map_covers_other_profiles_only():
-    m = k8s.alias_map(COMPOSE, ["core", "etl"])
-    assert m["etl"] == {"postgres": "core", "seaweedfs-s3": "core", "trino": "core"}
-    assert m["core"] == {"spark": "etl"}
+    m = k8s.alias_map(["core", "etl"])
+    assert m["etl"] == {
+        "polaris": "core",
+        "postgres": "core",
+        "seaweedfs": "core",
+        "seaweedfs-s3": "core",
+        "trino": "core",
+    }
+    assert set(m["core"]) == {"dagster-daemon", "dagster-webserver", "jupyterlab", "redpanda", "shop-api", "spark"}
     a = k8s.render_alias("trino", "core", "etl")
     assert a["spec"] == {"type": "ExternalName", "externalName": "trino.lakehouse-core.svc.cluster.local"}
 
 
-def test_alias_map_covers_every_cross_profile_reference_in_compose():
-    """Every etl service that depends on a core service resolves that name in lakehouse-etl."""
+def test_static_service_map_matches_the_long_running_compose_services():
+    """Until Compose is removed (M7): the map lists what docker-compose.yml keeps running, except cAdvisor."""
     compose = yaml.safe_load((ROOT / "deploy/compose/docker-compose.yml").read_text())["services"]
-    aliases = k8s.alias_map({"services": compose}, ["core", "etl"])["etl"]
-    core = {n for n, s in compose.items() if "core" in s.get("profiles", [])}
-    for name, svc in compose.items():
-        if "etl" not in svc.get("profiles", []):
-            continue
-        deps = svc.get("depends_on", {})
-        deps = list(deps) if isinstance(deps, (dict, list)) else []
-        for dep in deps:
-            if dep in core and "healthcheck" in compose[dep] and compose[dep].get("restart") != "no":
-                assert dep in aliases, f"{name} depends on core service {dep} without an alias"
+    long_running = {
+        name: svc["profiles"][0]
+        for name, svc in compose.items()
+        if svc.get("restart") != "no" and svc.get("scale") != 0 and "healthcheck" in svc
+    }
+    del long_running["cadvisor"]  # the kubelet serves these series on Kubernetes
+    assert {n: p for n, p in k8s.SERVICES.items() if n not in k8s.JOBS} == long_running
+
+
+def test_every_env_url_host_resolves_in_every_namespace():
     env = (ROOT / ".env.example").read_text()
     for host in ("postgres", "polaris", "seaweedfs-s3", "trino"):
-        assert host in aliases or host + ":" not in env
-    assert {"postgres", "polaris", "trino"} <= set(aliases)
+        if host + ":" in env:
+            assert host in k8s.alias_map(list(k8s.SUPPORTED))["etl"]
 
 
 def test_repo_config_lists_https_repositories_only(tmp_path):
@@ -304,3 +299,8 @@ def test_up_enables_metrics_server_for_kubectl_top():
 
     k8s.Cluster(runner=fake).enable_metrics()
     assert calls == [["minikube", "-p", "minikube", "addons", "enable", "metrics-server"]]
+
+
+def test_the_driver_neither_runs_compose_nor_reads_the_compose_directory():
+    source = (ROOT / "scripts" / "k8s.py").read_text()
+    assert not re.search(r'deploy/compose|"compose"|docker compose', source)

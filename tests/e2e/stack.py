@@ -22,19 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy" / "compose" / "docker-compose.yml"
 SIZES = {"B": 1, "kB": 10**3, "KiB": 2**10, "MB": 10**6, "MiB": 2**20, "GB": 10**9, "GiB": 2**30}
 K8S_SIZES = {"Ki": 2**10, "Mi": 2**20, "Gi": 2**30}
-# Compose service -> profile (= namespace) on K8s
-SERVICES = {
-    name: profile
-    for profile, names in {
-        "core": "postgres polaris polaris-bootstrap polaris-catalog-init seaweedfs trino",
-        "etl": "spark dagster-daemon dagster-webserver shop-api redpanda jupyterlab clickstream-producer",
-        "governance": "keycloak oauth2-proxy-dagster oauth2-proxy-jupyter audit-writer opensearch openmetadata-server",
-        "bi": "cube superset superset-init",
-        "ai": "chat rag-index",
-        "obs": "prometheus grafana postgres-exporter dagster-exporter",
-    }.items()
-    for name in names.split()
-}
+SERVICES = k8s.SERVICES  # Compose service -> profile (= namespace) on K8s
 # where the chart's workload is not named after the Compose service, or is not a Deployment
 WORKLOADS = {
     "seaweedfs": "seaweedfs-all-in-one",
@@ -42,7 +30,7 @@ WORKLOADS = {
     "openmetadata-server": "openmetadata",
 }
 STATEFULSETS = {"postgres", "redpanda", "keycloak", "opensearch"}
-JOBS = {"polaris-bootstrap", "polaris-catalog-init", "clickstream-producer", "superset-init", "rag-index"}
+JOBS = k8s.JOBS
 
 
 class StackError(RuntimeError):

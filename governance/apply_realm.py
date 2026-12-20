@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Re-applies deploy/compose/keycloak/realm.json to a running Keycloak (issue #146). Stdlib only.
+"""Re-applies deploy/config/keycloak/realm.json to a running Keycloak (issue #146). Stdlib only.
 
 `start --import-realm` skips a realm that already exists, so a change to the realm file never reaches an existing stack.
 This overwrites the roles, clients and users of the file through the admin API (partial import, same ${VAR}
@@ -21,7 +21,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-REALM_FILE = ROOT / "deploy" / "compose" / "keycloak" / "realm.json"
+REALM_FILE = ROOT / "deploy" / "config" / "keycloak" / "realm.json"
 
 
 def render(text: str, env: dict[str, str]) -> dict:

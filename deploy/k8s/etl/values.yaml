@@ -18,7 +18,7 @@ commonEnvFrom: &envFrom
 workloads:
   spark:
     kind: Deployment
-    image: lakehouse/spark:4.1.4-iceberg1.12.0 # built from deploy/compose/spark by scripts/k8s.py
+    image: lakehouse/spark:4.1.4-iceberg1.12.0 # built from deploy/images/spark by scripts/k8s.py
     command: [/bin/sh, -c, "unset SPARK_REMOTE; exec /bin/sh /spark-entrypoint.sh"] # SPARK_REMOTE is for clients; the server rejects it
     ports: {spark-ui: 4040, spark-connect: 15002}
     envFrom: *envFrom
@@ -125,7 +125,7 @@ workloads:
 
   jupyterlab: # token login (ADR-0005 s7); holds the pipeline principal and the static S3 key
     kind: Deployment
-    image: lakehouse/jupyterlab:4.6.7 # built from deploy/compose/jupyter by scripts/k8s.py
+    image: lakehouse/jupyterlab:4.6.7 # built from deploy/images/jupyter by scripts/k8s.py
     command: [jupyter, lab, --ip=0.0.0.0, --port=8888, --no-browser]
     ports: {http: 8888}
     envFrom: *envFrom

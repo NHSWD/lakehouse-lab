@@ -78,7 +78,7 @@ LATE_SECRETS = (
     "KEYCLOAK_CLIENT_CHAT_SECRET",  # the chat login client (G5)
 )
 USER_SUPPLIED = ("LANGSMITH_API_KEY",)  # stays empty: the user brings the key (ADR-0009 s4), never generated
-TLS_DIR = ROOT / "deploy" / "compose" / "trino" / "tls"
+TLS_DIR = ROOT / "deploy" / "config" / "trino" / "tls"
 TLS_SANS = "DNS:localhost,DNS:trino,IP:127.0.0.1"  # ADR-0006 s3: host clients and the Compose service name
 
 
