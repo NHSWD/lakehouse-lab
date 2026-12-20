@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kubernetes (minikube) driver behind the `make k8s-*` targets (ADR-0010). Stdlib only; `python3 -I scripts/k8s.py`.
+"""Kubernetes (minikube) driver behind `make up`, `smoke`, `down` and friends (ADR-0010). Stdlib only; `python3 -I scripts/k8s.py`.
 
 Every kubectl, helm and minikube call is pinned to the context `minikube`; any other context, or a node not named
 `minikube`, is refused before anything is changed (`require_minikube`). Secrets are native Secrets rendered here from

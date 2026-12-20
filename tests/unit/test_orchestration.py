@@ -1,4 +1,4 @@
-"""Static checks of the Dagster code location (issue #39). Dagster itself is only in the image, so `make smoke-etl`
+"""Static checks of the Dagster code location (issue #39). Dagster itself is only in the image, so `scripts/smoke_etl.sh`
 verifies the graph live."""
 
 import re

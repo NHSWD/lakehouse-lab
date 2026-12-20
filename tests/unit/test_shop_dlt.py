@@ -1,5 +1,5 @@
 """Manifest building of the dlt shop pipeline (issue #119). Files are fake; the dlt run itself is verified live by
-`make smoke-etl` and by the demo in the PR."""
+`scripts/smoke_etl.sh` and by the demo in the PR."""
 
 import json
 
