@@ -7,6 +7,7 @@
 - Deciders: Staff Engineer; executive (plan, VM size, secrets)
 - Inputs: `docs/milestones/M6.md`, `docs/research/0007-m6-k8s.md` (R6, cited as r6 s1..s4), ADR-0002, ADR-0008
 - Amends: ADR-0002 (K8s section, see the amendment there)
+- Compose parts superseded by ADR-0011 (2026-12-20)
 
 ## Context
 M6 runs all six profiles on minikube from Helm charts. The plan fixed the policy (upstream charts first, one namespace per profile,
@@ -90,7 +91,7 @@ do it. A PR that adds an overlay without a row fails QA.
 - Node allocatable is the **whole VM**, not `--memory` (r6 s2), and a node over the cgroup limit is OOM-killed, not evicted. So
   `scripts/k8s.py` computes the guard itself: `sum(requests) + control_plane <= MemTotal - margin`, with the numbers in `[k8s]`.
   Today that is 14.75 + 1.0 against 21.4 - 2.0 (the requests sum to 14.75 since P7 raised core to 5.0).
-- Limits may overcommit up to the 25.25 GiB sum of the profile budgets on K8s only; the Compose rule is unchanged.
+- Limits may overcommit up to the 25.25 GiB (25.5 GiB since the close-out amendment) sum of the profile budgets on K8s only; the Compose rule is unchanged.
 - Disk: `k8s-doctor` requires >= 20 GB free in the Docker VM disk (the images exist up to three times, r6 s2).
 - Compose and minikube never run together (stack-lock). At a 22 GiB VM the Compose combinations above 21 GiB of limits do not
   fit; running them again needs the VM raised to 26 GiB first (ADR-0002 unchanged for Compose).
@@ -208,3 +209,8 @@ the guard is within 10% of the VM.
 - **Trino request.** It stays at 2928Mi, above the measured peak. This is an exception to "peak x 1.25" (about 3390Mi), which would
   exceed the new limit. `[k8s]` numbers are unchanged.
 - **Not re-measured.** The demo runs above used the 3072 MiB limit; the change only adds headroom.
+
+## M7 amendment (2026-12-20, #262)
+
+- **Etcd encryption at rest (section 5) is not implemented.** `scripts/k8s.py` configures no encryption provider, so Secrets are
+  stored unencrypted in etcd. The fix is decided in #263 and planned for M7 PR2.

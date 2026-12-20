@@ -1,6 +1,6 @@
 # ADR-0002: RAM budget and Compose profile strategy
 
-- Status: accepted, amended 2026-12-14 (M2: `etl` 7 to 8 GiB), 2026-12-15 (M3: limits trimmed, `core` 5.5, `etl` 7), 2026-12-16 (M4: cap 24 GiB, VM 26 GiB, **executive**) and 2026-12-18 (M6: K8s budget model, VM 22 GiB, **executive**)
+- Status: accepted, amended 2026-12-14 (M2: `etl` 7 to 8 GiB), 2026-12-15 (M3: limits trimmed, `core` 5.5, `etl` 7), 2026-12-16 (M4: cap 24 GiB, VM 26 GiB, **executive**) and 2026-12-18 (M6: K8s budget model, VM 22 GiB, **executive**), 2026-12-20 (M6 close-out: `core` 6.25; M7: Compose rule retired, **executive**)
 - Tag: **team** (ratifies the master-plan guard-rail; no scope change)
 - Date: 2026-12-11
 - Deciders: Staff Engineer
@@ -147,6 +147,10 @@ K8s budget model applies **on minikube only**. The Compose rule (sum of `mem_lim
 `trino` goes from 3072 to **3328 MiB** on Compose and K8s (`-Xmx1700m` unchanged) and the `core` budget from 6 to **6.25 GiB**
 (limits 6.06). "M4 full" becomes **23.5 GiB** of budget, "M5 full" **23.75 GiB**, 0.25 GiB under the 24 GiB cap, which does not move.
 The six K8s quotas now sum to **25.5 GiB**.
+
+**Amendment (2026-12-20, M7 Kubernetes only; tag: executive, #262; ADR-0011):** the Compose rule (sum of `mem_limit` <= 24 GiB)
+and the 26 GiB VM requirement are retired once M7 removes Compose. `[profiles]` remain the namespace quota limits, the VM stays at
+22 GiB, and the guard is the requests rule of the 2026-12-18 amendment.
 
 ## Alternatives considered
 - **Sum observed usage instead of limits**: reflects reality, but is not reproducible and cannot run before the stack is up.

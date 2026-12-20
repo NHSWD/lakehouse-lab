@@ -22,9 +22,9 @@ Milestone 0 is **agent-team bootstrap only**, proven on a tiny task, before any 
 | AI | Text-to-SQL agent over the semantic layer, RAG over metadata/docs; Claude API, with Ollama as local fallback and for embeddings; pgvector |
 | Identity | Keycloak SSO (OIDC) with demo personas mapped to Polaris, Trino, the semantic layer and the catalog |
 | Front-ends | Superset, a chat UI (Streamlit/Chainlit), JupyterLab, Prometheus + Grafana |
-| Deploy model | Docker Compose with profiles first; Helm on minikube in M6, with Kustomize overlays where an upstream chart needs patching |
+| Deploy model | Helm on minikube, with Kustomize overlays where an upstream chart needs patching. Docker Compose was used up to M6 and is removed in M7 (ADR-0011) |
 | Tooling | **Architect decides** in ADR-0001 (expected: Python 3.12 + uv + ruff + pytest, Makefile/Taskfile, pinned multi-arch images) |
-| Quality bar | Strong: lint, unit tests, Compose smoke test in CI, QA review, docs/runbook updates on every PR; a scripted e2e demo for each milestone |
+| Quality bar | Strong: lint, unit tests, chart checks and nightly minikube demos in CI, QA review, docs/runbook updates on every PR; a scripted e2e demo for each milestone |
 | Tracking | GitHub Issues + Project board, branch per task, PRs, GitHub Actions; ADRs/specs as markdown |
 | Communication | Chat with the Staff Engineer, which keeps the pinned `status` issue and the `decision` issues up to date |
 | Autonomy | Milestone gates: you approve each milestone plan, ADRs marked *executive*, and the end-of-milestone demo. **You merge every PR**, based on the Staff Engineer's merge recommendation and management summary |
@@ -41,7 +41,7 @@ Agent definitions live in `.claude/agents/`. Each file has frontmatter (name, de
 |---|---|---|---|
 | **staff-engineer** (main session via `CLAUDE.md`) | Opus | `docs/adr`, `docs/milestones`, the GitHub board (pinned `status` issue, `decision` issues) | Turns your intent into milestone plans and issues; writes ADRs; hands out tasks; integrates work; holds the escalation gate; reports to you |
 | **researcher** | Sonnet | `docs/research/` | Reads external docs (versions, ARM64 images, config, compatibility matrices); writes short research notes with sources; runs spikes on request. Read-mostly |
-| **platform-engineer** | Sonnet | `deploy/compose`, `deploy/k8s`, `Makefile`, `.github/workflows` | Compose profiles, networking, secrets via `.env`, health checks, RAM budget, Keycloak, observability, the later Helm/minikube work |
+| **platform-engineer** | Sonnet | `deploy/`, `Makefile`, `.github/workflows` | Profiles, networking, secrets via `.env`, health checks, RAM budget, Keycloak, observability, Helm/minikube |
 | **data-engineer** | Sonnet | `ingestion/`, `transform/` (dbt), `orchestration/` (Dagster), `spark/` | Data generator, bronze/silver/gold, Iceberg maintenance, streaming, Dagster assets |
 | **governance-engineer** | Sonnet | `governance/` | Polaris/Trino RBAC, masks and row filters, metadata platform, lineage, DQ and contracts, PII tagging, audit |
 | **ai-engineer** | Sonnet | `semantic/`, `ai/`, `apps/chat` | Semantic layer, text-to-SQL agent, RAG + pgvector, LLM provider abstraction, evals |
@@ -85,9 +85,10 @@ Agent definitions live in `.claude/agents/`. Each file has frontmatter (name, de
 - **M4: Semantic layer + BI**: semantic-layer ADR and implementation, governed metrics, Superset dashboards, Prometheus + Grafana.
 - **M5: AI layer**: an LLM provider abstraction (Ollama by default; the Claude adapter is built but off, per M5 decision 2), a text-to-SQL agent through the semantic layer that respects personas, RAG over metadata/docs in pgvector, the chat UI, and an eval suite for SQL accuracy.
 - **M6: Kubernetes**: Helm/Kustomize to minikube (upstream charts first, Kustomize overlays for patches, one umbrella chart and one namespace per profile, all six profiles together), parity tests against Compose, and a K8s runbook. Plan: `docs/milestones/M6.md`.
-- **M7: Portfolio polish**: architecture diagrams, README, a recorded demo walkthrough, a hardening pass.
+- **M7: Kubernetes only**: Docker Compose is removed; minikube is the one deployment path. Plan: `docs/milestones/M7.md`.
+- **M8: Portfolio polish**: architecture diagrams, README, a recorded demo walkthrough, a hardening pass.
 
-RAM guard-rail: the running services' `mem_limit` sum stays at or under 24 GiB of the 32 GB (ADR-0002). Profiles are `core`, `etl`, `governance`, `bi`, `ai`, `obs`, and the Docker Desktop VM needs at least 26 GiB. The full stack doesn't need to run at once; each milestone demo states which profiles it uses.
+RAM guard-rail (ADR-0002, ADR-0011): the Docker Desktop VM is 22 GiB. Pod requests plus the control plane stay within the VM's memory minus a 2 GiB margin, and each profile's namespace quota caps its limits. Profiles are `core`, `etl`, `governance`, `bi`, `ai`, `obs`; each milestone demo states which it uses.
 
 ## Immediate next step after approval (M0 only)
 1. Create the public GitHub repo. You run `gh repo create` on your Mac, or authorize access from this session. Also create the bot GitHub account, add it as a Write collaborator on this repo only and give it a classic PAT (`repo` + `workflow` scopes; never reuse it elsewhere). Then set up branch protection on `main`.
