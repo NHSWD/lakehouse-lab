@@ -210,15 +210,22 @@ def test_demo_m2_installs_etl_then_runs_the_demo():
     r = make("-n", "demo-m2", "ORDERS=1000")
     assert r.returncode == 0
     assert "tests.e2e.demo_m2" in r.stdout and '--orders "$ORDERS"' in r.stdout
-    assert r.stdout.index("profiles=etl") < r.stdout.index("tests.e2e.demo_m2")
+    assert r.stdout.index("up PROFILES=etl") < r.stdout.index("tests.e2e.demo_m2")
     assert "demo-m2" in make("help").stdout
 
 
-def test_demo_m2_keeps_governance_when_it_is_installed():
-    """#167: demo-m2 must not switch Trino to no login under an installed governance profile."""
-    out = make("-n", "demo-m2").stdout
-    assert "lakehouse-governance get statefulset keycloak" in out and "profiles=etl,governance" in out
-    assert out.index("statefulset keycloak") < out.index('up PROFILES="$profiles"')
+def test_demo_m2_on_a_stopped_cluster_does_not_decide_the_profiles_itself(tmp_path, monkeypatch):
+    """#283: kubectl fails on a stopped cluster; demo-m2 must leave the governance check to `up`, not assume `etl`."""
+    kubectl = tmp_path / "kubectl"
+    kubectl.write_text("#!/bin/sh\necho 'connection refused' >&2\nexit 1\n")
+    kubectl.chmod(0o755)
+    stub = tmp_path / "k8s.py"
+    calls = tmp_path / "calls"
+    stub.write_text(f"import sys\nopen({str(calls)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n")
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    r = make("demo-m2", f"K8S_PY={stub}", "UV=true", f"LAKEHOUSE_ENV_FILE={tmp_path / '.env'}")
+    assert r.returncode == 0, r.stderr
+    assert calls.read_text() == "up --profiles etl --keep-governance\n"
 
 
 @pytest.mark.parametrize(
