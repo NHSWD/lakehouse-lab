@@ -1,3 +1,6 @@
+import json
+import subprocess
+
 import pytest
 
 from tests.e2e import demo_m6, stack, verify_m6
@@ -64,3 +67,22 @@ def test_memory_tables_sum_per_namespace():
     text = "\n".join(demo_m6.memory_tables(res, {"trino": 2**29}, budgets))
     assert "| lakehouse-core | trino | 1024 | 2048 | 512 |" in text
     assert "| core | 1.00 | 1 | 2.00 | 1 | 0.50 |" in text
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stderr", "ok"),
+    [(1, "pods is forbidden: exceeded quota: budget", True), (0, "", False), (1, "connection refused", False)],
+)
+def test_quota_checks_need_the_quota_to_refuse_the_pod(returncode, stderr, ok):
+    budgets = {"profiles": {p: 2.5 for p in demo_m6.k8s.SUPPORTED}}
+    status = {"hard": {"limits.memory": "2560Mi"}, "used": {"limits.memory": "1Gi"}}
+
+    def kubectl(*args, stdin=None, timeout=0):
+        if "get" in args:
+            return subprocess.CompletedProcess(args, 0, json.dumps({"status": status}), "")
+        assert "--dry-run=server" in args and '"2561Mi"' in stdin
+        return subprocess.CompletedProcess(args, returncode, "", stderr)
+
+    checks = demo_m6.quota_checks(budgets, kubectl)
+    assert len(checks) == len(demo_m6.k8s.SUPPORTED)
+    assert all(passed is ok for _, passed, _ in checks)

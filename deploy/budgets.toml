@@ -7,7 +7,7 @@
 limit_gib = 24 # ADR-0002 s1 (20) as amended 2026-12-16, executive: sum of mem_limit of running services must be <= this
 
 [profiles] # per-profile budgets, ADR-0002 s2; `core` is always selected
-core = 6 # ADR-0002 amendments: 5.5 in M3 (2026-12-15), 6 after M4 (2026-12-18: Trino 3072 MiB)
+core = 6.25 # ADR-0002 amendments: 5.5 in M3 (2026-12-15), 6 after M4, 6.25 at M6 close (2026-12-20: Trino 3328 MiB)
 etl = 7 # ADR-0002 amendments: 8 in M2 (2026-12-14), 7 in M3 (2026-12-15, trimmed from M2 measurements)
 governance = 6 # ADR-0006: Keycloak, OpenMetadata + OpenSearch, one-shots, proxies, audit writer (no slack inside)
 bi = 2.5 # ADR-0007 s7, was 3 in ADR-0002: superset 1024 + init 768 + cube 768 = 2.5
@@ -15,7 +15,7 @@ ai = 2 # ADR-0008 s8: chat 1024 + rag-index 768 = 1.75; Ollama is host-native an
 obs = 1.75 # ADR-0007 s7, was 1.5 in ADR-0002: limits sum to 1.59
 
 # Kubernetes (minikube) only. ADR-0002 amendment 2026-12-18 and ADR-0010 s4, s7. Read by scripts/k8s.py (P7); scripts/budget.py ignores it.
-# Quota limits.memory per namespace = [profiles] above (they sum to 25.25); requests.memory = [k8s.requests] below.
+# Quota limits.memory per namespace = [profiles] above (they sum to 25.5); requests.memory = [k8s.requests] below.
 [k8s]
 vm_gib = 22 # Docker Desktop VM (executive, 2026-12-18); MemTotal is about 21.4
 control_plane_gib = 1.0 # measured about 0.9 idle plus metrics-server (R6, docs/research/0007-m6-k8s.md s2)
@@ -52,4 +52,4 @@ profiles = ["core", "etl", "governance", "bi", "obs"]
 
 [[combination]]
 name = "M5 full"
-profiles = ["core", "etl", "governance", "bi", "ai"] # ADR-0008 s8: 6 + 7 + 6 + 2.5 + 2 = 23.5
+profiles = ["core", "etl", "governance", "bi", "ai"] # ADR-0008 s8: 6.25 + 7 + 6 + 2.5 + 2 = 23.75

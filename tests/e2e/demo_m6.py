@@ -6,7 +6,8 @@
    the same pipeline
 3. verify_m2 (reconciliation, dropped file, maintenance), verify_m3 (gates), verify_m4 (with the obs checks against
    `kubectl top`), verify_m5 and the live eval, all with STACK=k8s
-4. `verify_m6 snapshot k8s` and `compare`; requests, limits and peaks go to build/m6-demo-report.md; `make k8s-down`
+4. `verify_m6 snapshot k8s` and `compare`; a pod over a namespace quota must be refused; requests, limits and
+   peaks go to build/m6-demo-report.md; `make k8s-down`
 
 Clean state: no minikube cluster (`make k8s-reset CONFIRM=yes`) and no running Compose stack. The `lakehouse` project's
 volumes are not touched. `--from k8s` reuses build/m6-snapshot-compose.json and the running cluster (for reruns).
@@ -163,6 +164,41 @@ def memory_tables(res: dict[str, tuple[str, int, int]], peak: dict[str, int], bu
     return lines
 
 
+def quota_checks(budgets: dict, kubectl) -> list[Check]:
+    """Each namespace quota equals its budget and refuses a pod over it (server dry run: nothing starts)."""
+    checks = []
+    for profile in k8s.SUPPORTED:
+        namespace = k8s.ns(profile)
+        p = kubectl("-n", namespace, "get", "resourcequota", "budget", "-o", "json", timeout=60)
+        if p.returncode:
+            checks.append((f"quota {profile}", False, p.stderr.strip()[-200:]))
+            continue
+        status = json.loads(p.stdout)["status"]
+        hard, used = (quantity(status[k]["limits.memory"]) for k in ("hard", "used"))
+        want = int(budgets["profiles"][profile] * budget.GIB)
+        over = f"{hard // 2**20 + 1}Mi"
+        pod = {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {"name": "quota-probe", "namespace": namespace},
+            "spec": {
+                "containers": [
+                    {
+                        "name": "probe",
+                        "image": "registry.k8s.io/pause:3.10",
+                        "resources": {"requests": {"memory": "64Mi"}, "limits": {"memory": over}},
+                    }
+                ]
+            },
+        }
+        r = kubectl("create", "--dry-run=server", "-f", "-", stdin=json.dumps(pod), timeout=60)
+        refused = bool(r.returncode) and "exceeded quota" in r.stderr
+        detail = f"used {used / budget.GIB:.2f} of {hard / budget.GIB:g} GiB (budget {want / budget.GIB:g}); "
+        detail += f"a {over} pod was {'refused' if refused else 'not refused by the quota'}"
+        checks.append((f"quota {profile}", hard == want and used <= hard and refused, detail))
+    return checks
+
+
 def node_size() -> str:
     cluster = k8s.Cluster()
     top = cluster.kubectl("top", "node", "--no-headers").split()
@@ -210,6 +246,7 @@ def k8s_side(orders: int, days: int, events: int, resume: bool, skip_eval: bool,
                 checks.append(check)
             checks += script_check("verify_m6 snapshot k8s", "tests.e2e.verify_m6", "snapshot", "k8s")
         checks += script_check("verify_m6 compare", "tests.e2e.verify_m6", "compare")
+        checks += quota_checks(k8s.Cluster().budgets, stack.backend(()).kubectl)
         res = pod_resources()
         after = demo_m2.sample(ids)
         peak = {s: max(after.get(s, 0), watch.peak.get(s, 0)) for s in after.keys() | watch.peak.keys()}

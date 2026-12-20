@@ -231,7 +231,7 @@ def test_parse_size():
 
 @pytest.mark.parametrize(("gib", "verdict"), [(6.5, "| within |"), (7.2, "OVER by more than 15%")])
 def test_memory_report_flags_more_than_15_percent_over(gib, verdict):
-    table = budget.load_table()  # core budget: 6 GiB
+    table = budget.load_table()  # core budget: 6.25 GiB
     rendered = budget.Report(["core"], {"trino": ("core", 8 * budget.GIB, 1)}, [], 20 * budget.GIB, table)
     use = {"trino": int(gib * budget.GIB)}
     assert verdict in "\n".join(demo_m2.memory_report(use, use, rendered))

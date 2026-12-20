@@ -43,10 +43,14 @@ Not covered on Kubernetes: the OpenMetadata ingestion (`scripts/metadata_ingest.
 only; the image has no workload in the charts), so the catalog is empty there. `verify_m2` to `verify_m5` do not need it.
 
 ## Measured results
-2026-12-19, M1 Max, 10000 orders, all six profiles, `qwen2.5:7b` on the host. One `make demo-m6` run from a clean state passed.
+2026-12-20, M1 Max, 10000 orders, all six profiles, `qwen2.5:7b` on the host. One `make demo-m6` run from a clean state passed
+all 72 checks. The Docker VM had the 22 GiB of ADR-0010 s7 (the node shows 21.48 GiB). Requests 13.00 GiB, peaks 11.86 GiB.
 
-**Node size:** the Docker VM had 25.4 GiB (`MemTotal`), not the 22 GiB of ADR-0010 s7, so the node shows 25.40 GiB and this run
-does not show behaviour at 22 GiB. For comparison: requests 13.00 GiB, peaks 11.77 GiB.
+**Trino limit:** the run used 3072 MiB and Trino peaked at 2751 MiB (89.6%). The limit was raised to 3328 MiB and the `core`
+budget to 6.25 GiB afterwards (ADR-0010, close-out amendment); the run was not repeated.
+
+**Quotas:** in each of the six namespaces the hard limit equalled the profile budget, and a server dry run of a pod 1 MiB over it
+was refused (`exceeded quota`).
 
 **Eval on Kubernetes:** execution accuracy 85.0% on 40 golden cases (bar 70%); persona and adversarial cases 100% of 9 (bar 100%).
 
@@ -54,43 +58,43 @@ does not show behaviour at 22 GiB. For comparison: requests 13.00 GiB, peaks 11.
 Peaks are `kubectl top` samples over the checks. metrics-server refreshes every 60 s, so a short peak can be missed. Finished
 Jobs are not listed.
 
-Node `minikube`: 25.40 GiB memory, `kubectl top node` at the end: 12914Mi used (49%).
+Node `minikube`: 21.48 GiB memory, `kubectl top node` at the end: 13032Mi used (59%).
 
 | namespace | service | request MiB | limit MiB | peak MiB |
 |---|---|---|---|---|
-| lakehouse-ai | chat | 448 | 1024 | 228 |
-| lakehouse-bi | cube | 640 | 768 | 301 |
-| lakehouse-bi | superset | 256 | 1024 | 201 |
-| lakehouse-core | polaris | 672 | 1024 | 805 |
-| lakehouse-core | postgres | 272 | 512 | 204 |
-| lakehouse-core | seaweedfs | 512 | 768 | 443 |
-| lakehouse-core | trino | 2928 | 3072 | 2712 |
-| lakehouse-etl | dagster-daemon | 1024 | 1536 | 943 |
-| lakehouse-etl | dagster-webserver | 176 | 512 | 150 |
-| lakehouse-etl | jupyterlab | 96 | 512 | 281 |
-| lakehouse-etl | redpanda | 192 | 768 | 208 |
+| lakehouse-ai | chat | 448 | 1024 | 154 |
+| lakehouse-bi | cube | 640 | 768 | 569 |
+| lakehouse-bi | superset | 256 | 1024 | 204 |
+| lakehouse-core | polaris | 672 | 1024 | 791 |
+| lakehouse-core | postgres | 272 | 512 | 206 |
+| lakehouse-core | seaweedfs | 512 | 768 | 461 |
+| lakehouse-core | trino | 2928 | 3072 | 2751 |
+| lakehouse-etl | dagster-daemon | 1024 | 1536 | 1069 |
+| lakehouse-etl | dagster-webserver | 176 | 512 | 148 |
+| lakehouse-etl | jupyterlab | 96 | 512 | 284 |
+| lakehouse-etl | redpanda | 192 | 768 | 207 |
 | lakehouse-etl | shop-api | 64 | 128 | 16 |
-| lakehouse-etl | spark | 2080 | 3072 | 2576 |
+| lakehouse-etl | spark | 2080 | 3072 | 2196 |
 | lakehouse-governance | audit-writer | 64 | 128 | 16 |
-| lakehouse-governance | keycloak | 736 | 1024 | 544 |
-| lakehouse-governance | oauth2-proxy-dagster | 64 | 64 | 5 |
-| lakehouse-governance | oauth2-proxy-jupyter | 64 | 64 | 8 |
-| lakehouse-governance | openmetadata-server | 1232 | 1536 | 940 |
-| lakehouse-governance | opensearch | 1216 | 1280 | 969 |
+| lakehouse-governance | keycloak | 736 | 1024 | 590 |
+| lakehouse-governance | oauth2-proxy-dagster | 64 | 64 | 11 |
+| lakehouse-governance | oauth2-proxy-jupyter | 64 | 64 | 15 |
+| lakehouse-governance | openmetadata-server | 1232 | 1536 | 963 |
+| lakehouse-governance | opensearch | 1216 | 1280 | 985 |
 | lakehouse-obs | dagster-exporter | 64 | 128 | 25 |
-| lakehouse-obs | grafana | 192 | 768 | 363 |
-| lakehouse-obs | postgres-exporter | 64 | 64 | 11 |
-| lakehouse-obs | prometheus | 256 | 512 | 105 |
+| lakehouse-obs | grafana | 192 | 768 | 350 |
+| lakehouse-obs | postgres-exporter | 64 | 64 | 15 |
+| lakehouse-obs | prometheus | 256 | 512 | 121 |
 
 | profile | requests GiB | quota GiB | limits GiB | quota GiB | peak GiB |
 |---|---|---|---|---|---|
-| core | 4.28 | 5 | 5.25 | 6 | 4.07 |
-| etl | 3.55 | 3.75 | 6.38 | 7 | 4.08 |
-| governance | 3.30 | 3.5 | 4.00 | 6 | 2.42 |
-| bi | 0.88 | 1.25 | 1.75 | 2.5 | 0.49 |
-| ai | 0.44 | 0.5 | 1.00 | 2 | 0.22 |
-| obs | 0.56 | 0.75 | 1.44 | 1.75 | 0.49 |
-| total | 13.00 | | 19.81 | | 11.77 |
+| core | 4.28 | 5 | 5.25 | 6 | 4.11 |
+| etl | 3.55 | 3.75 | 6.38 | 7 | 3.83 |
+| governance | 3.30 | 3.5 | 4.00 | 6 | 2.52 |
+| bi | 0.88 | 1.25 | 1.75 | 2.5 | 0.75 |
+| ai | 0.44 | 0.5 | 1.00 | 2 | 0.15 |
+| obs | 0.56 | 0.75 | 1.44 | 1.75 | 0.50 |
+| total | 13.00 | | 19.81 | | 11.86 |
 
 ### Parity output
 `build/m6-parity.md` of that run. Checksums leave out `_ingested_at` and `_source_file` (the file name holds the dlt load id, a
