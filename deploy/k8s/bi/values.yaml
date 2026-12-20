@@ -1,5 +1,5 @@
-# bi profile, release lh-bi, namespace lakehouse-bi (ADR-0010). Images, memory limits and ports mirror
-# deploy/compose/docker-compose.yml; tests/unit/test_k8s_drift.py fails when they drift. Requests are the measured peak
+# bi profile, release lh-bi, namespace lakehouse-bi (ADR-0010). tests/unit/test_k8s_drift.py checks images, memory
+# limits and ports against scripts/k8s.py, the Dockerfiles, deploy/ports.toml and deploy/budgets.toml. Requests are the measured peak
 # (docs/runbooks/m5.md) x 1.25 rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
 # Own templates for Cube and Superset (ADR-0010 s2 fallback, see the s2 amendment): the Superset operator pod would not fit this
 # namespace quota. scripts/k8s.py creates cube-conf, cube-model, superset-assets and superset-code (ConfigMaps), db-bootstrap

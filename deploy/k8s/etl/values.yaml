@@ -1,5 +1,5 @@
-# etl profile, release lh-etl, namespace lakehouse-etl (ADR-0010). Images, memory limits and ports mirror
-# deploy/compose/docker-compose.yml; tests/unit/test_k8s_drift.py fails when they drift. Requests are the measured
+# etl profile, release lh-etl, namespace lakehouse-etl (ADR-0010). tests/unit/test_k8s_drift.py checks images, memory
+# limits and ports against scripts/k8s.py, the Dockerfiles, deploy/ports.toml and deploy/budgets.toml. Requests are the measured
 # peak (docs/runbooks/m5.md) x 1.25, at least 64Mi, rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
 # Own templates only (see the ADR-0010 s3 note on etl): Dagster runs our image as one code-server plus daemon pod exactly
 # like Compose, and the upstream Dagster chart cannot express that. Redpanda is one broker in dev-container mode.
