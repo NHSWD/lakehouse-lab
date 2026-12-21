@@ -106,7 +106,7 @@ class GovernanceSmoke(SmokeBase):
             form = urllib.parse.urlencode({"username": persona, "password": password}).encode()
             with browser.open(html.unescape(action.group(1)), form, timeout=60) as r:
                 back = urllib.parse.urlsplit(r.url)
-            token = urllib.parse.parse_qs(back.query).get("id_token", [""])[0]
+            token = urllib.parse.parse_qs(back.fragment or back.query).get("id_token", [""])[0]
             if not token:
                 self.fail(f"OpenMetadata sign-in: no token at {back.path}")
         except OSError as e:
