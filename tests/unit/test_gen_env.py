@@ -20,7 +20,8 @@ NAMES = [
     "JUPYTER_TOKEN",
     "KEYCLOAK_DB_PASSWORD",
     "OPENMETADATA_DB_PASSWORD",
-    "OPENMETADATA_ADMIN_PASSWORD",
+    "KEYCLOAK_CLIENT_OPENMETADATA_SECRET",
+    "KEYCLOAK_SVC_OM_INGEST_SECRET",
     "KEYCLOAK_ADMIN_PASSWORD",
     "KEYCLOAK_CLIENT_TRINO_SECRET",
     "KEYCLOAK_CLIENT_DAGSTER_PROXY_SECRET",
@@ -80,7 +81,6 @@ NON_SECRET = {
     "RUNTIME__DLTHUB_TELEMETRY": "false",
     "KEYCLOAK_REALM": "lakehouse",
     "KEYCLOAK_ADMIN_USER": "admin",
-    "OPENMETADATA_ADMIN_EMAIL": "admin@open-metadata.org",
     "CUBE_SQL_PERSONAS": "data_engineer,analyst,regional_analyst,business_user,data_scientist",
     "OLLAMA_URL": "http://host.docker.internal:11434",
     "OLLAMA_CHAT_MODEL": "qwen2.5:7b",
@@ -219,21 +219,3 @@ def test_no_hard_coded_endpoints_or_catalog_name_outside_env_example():
                     if is_hard_coded(line):
                         offenders.append(f"{f.relative_to(ROOT)}:{n}: {line.strip()}")
     assert not offenders, offenders
-
-
-def test_openmetadata_admin_password_meets_the_product_rule_and_is_shell_safe():
-    for _ in range(20):
-        pw = gen_env.random_value("OPENMETADATA_ADMIN_PASSWORD")
-        assert gen_env.om_password_ok(pw)
-        assert re.fullmatch(r"[A-Za-z0-9@]+", pw)  # nothing that .env, Compose or sh would treat specially
-
-
-def test_a_noncompliant_existing_admin_password_is_regenerated(tmp_path):
-    env = tmp_path / ".env"
-    env.write_text("KEEP=1\nOPENMETADATA_ADMIN_PASSWORD=" + "ab12" * 8 + "\n")
-    gen_env.add_missing(env, {})
-    values = gen_env.read_values(env.read_text())
-    assert values["KEEP"] == "1" and gen_env.om_password_ok(values["OPENMETADATA_ADMIN_PASSWORD"])
-    good = values["OPENMETADATA_ADMIN_PASSWORD"]
-    gen_env.add_missing(env, {})
-    assert gen_env.read_values(env.read_text())["OPENMETADATA_ADMIN_PASSWORD"] == good  # a compliant one is kept

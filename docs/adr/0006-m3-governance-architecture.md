@@ -81,6 +81,7 @@ sessions are proved in P4.
   hot file `orchestration/definitions.py` (issue #147). Both count in the `make up` guard.
 - UI on host port 8585. **Sign-in is OpenMetadata's own basic auth in M3**; Keycloak SSO for it is [U] and is a follow-up, not
   an acceptance criterion. This is a documented gap: the metadata UI is not behind the personas.
+  **Gap closed by the amendment below (#260).**
 - Ingestion sources and what they give: Trino (22 records at 5 s) [V], dbt `manifest.json` (descriptions, tests, table lineage,
   PII tags) [V], Dagster (pipelines and tasks, no table edges) [V]. The dbt config path must contain a file literally named `manifest.json` [V].
 
@@ -148,3 +149,21 @@ port is in `deploy/ports.toml`.
 ## Review
 Revisit at the end of M3: replace the [U] figures with the `docker stats` of the live `governance` profile (Q3) and amend
 ADR-0002 if a service exceeds 85% of its limit.
+
+## Amendment (2026-12-21, #260): OpenMetadata signs in through Keycloak
+
+Tag: **team** (inside M8 as added by the executive; no new port, dependency or RAM). Closes the gap of section 4.
+
+- OpenMetadata 2.1.1 `custom-oidc`, confidential client `openmetadata` of the `lakehouse` realm. Discovery uses the in-cluster name, the
+  browser `localhost:8180` (`KC_HOSTNAME_BACKCHANNEL_DYNAMIC`, as for Grafana). Every realm user can sign in; an account is created
+  at the first sign-in. Roles and policies are not mapped, so **no persona is an OpenMetadata admin**.
+- Password login is off, so the admin password and its rotation are gone. The only admin is the service account of the new client
+  `svc-om-ingest` (client credentials, `KEYCLOAK_SVC_OM_INGEST_SECRET`). `governance/ingest.py` uses it to read the token of
+  OpenMetadata's `ingestion-bot` and does the ingestion and the checks as that bot.
+- Accounts are named after `preferred_username`. The default order starts with `email`, which a Keycloak user can change in the
+  account console and could so take the name of another account.
+- OpenMetadata accepts only tokens whose audience is its client, so `svc-om-ingest` has an audience mapper for `openmetadata`.
+- `svc-om-ingest` has no `email` scope: OpenMetadata refuses a token with `email_verified=false`, which a service account has.
+- A running realm is not re-imported: apply the two new clients with `python3 governance/apply_realm.py` (runbook `k8s.md`).
+- Unchanged: OpenMetadata signs its own tokens with the key pair bundled in the upstream image, and its port is on loopback only.
+

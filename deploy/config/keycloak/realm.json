@@ -69,6 +69,44 @@
       ]
     },
     {
+      "clientId": "openmetadata",
+      "name": "OpenMetadata UI sign-in (issue #260)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_CLIENT_OPENMETADATA_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:${PORT_OPENMETADATA}/callback"
+      ]
+    },
+    {
+      "clientId": "svc-om-ingest",
+      "name": "OpenMetadata admin of metadata-ingest (client credentials). No email scope: OpenMetadata refuses a token that says email_verified=false",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_SVC_OM_INGEST_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": ["basic", "profile", "roles", "web-origins", "acr"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "openmetadata-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "openmetadata",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
       "clientId": "ai-agent",
       "name": "M5 text-to-SQL agent (may only run queries as a persona, see governance/rules.py)",
       "enabled": true,
@@ -507,6 +545,11 @@
       "username": "ai-agent",
       "enabled": true,
       "serviceAccountClientId": "ai-agent"
+    },
+    {
+      "username": "service-account-svc-om-ingest",
+      "enabled": true,
+      "serviceAccountClientId": "svc-om-ingest"
     },
     {
       "username": "service-account-svc-dbt",

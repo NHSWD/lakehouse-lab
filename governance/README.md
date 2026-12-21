@@ -49,9 +49,9 @@ pod and runs the `openmetadata-ingestion` Job (`ingest.py`; disabled in the gove
   reports these (Spark and dlt emit no lineage; Spark OpenLineage is out of scope), so `ingest.py` writes them, mirroring `LANDING`.
 Result: landing -> bronze -> silver -> gold in the OpenMetadata UI (port 8585). `python -m governance.ingest --verify` (run by
 `make smoke` once the ingestion ran) checks the PII tags and the upstream of `gold.fct_order_items`.
-The ingestion signs in as the OpenMetadata admin with the generated `OPENMETADATA_ADMIN_PASSWORD`. OpenMetadata has no setting
-for the initial password, so on a fresh server the first run rotates the product's initial one (`INITIAL_ADMIN_PASSWORD`, used
-only for that) to the generated one. The UI is on loopback only; its own basic auth is the documented M3 gap.
+OpenMetadata signs in through Keycloak only (issue #260, ADR-0006 amendment): a persona uses the UI with its realm password, and
+nobody has a password login. The ingestion gets the token of the service account `svc-om-ingest` (the only OpenMetadata admin,
+`KEYCLOAK_SVC_OM_INGEST_SECRET`), reads the `ingestion-bot` token with it and runs as that bot.
 
 ## BI identities (issue #180, ADR-0007 s2, s4, s5, s6)
 - **Realm** (`deploy/config/keycloak/realm.json`): clients `superset` and `grafana` (login, standard flow, secrets generated), `svc-cube`

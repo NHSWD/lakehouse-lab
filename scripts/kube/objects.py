@@ -152,7 +152,9 @@ class Objects:
                         },
                     ),
                 ]
+            oidc = {"client-id": "openmetadata", "client-secret": values["KEYCLOAK_CLIENT_OPENMETADATA_SECRET"]}
             objs += [
+                render_secret("openmetadata-oidc", n, oidc),
                 render_configmap("keycloak-realm", n, {"realm.json": txt(conf / "keycloak/realm.json")}),
                 render_configmap("audit-writer-code", n, {"audit_writer.py": txt(root / "governance/audit_writer.py")}),
             ]

@@ -3,7 +3,7 @@
 # (docs/runbooks/m5.md) x 1.25 rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
 # Upstream charts: keycloakx, oauth2-proxy (two releases), opensearch, openmetadata. Own template: audit-writer.
 # scripts/k8s.py creates the ConfigMaps lakehouse-env, keycloak-realm, audit-writer-code, oauth2-proxy-dagster-env and
-# oauth2-proxy-jupyter-env and the Secrets lakehouse-secrets, trino-tls, oauth2-proxy-dagster and oauth2-proxy-jupyter.
+# oauth2-proxy-jupyter-env and the Secrets lakehouse-secrets, trino-tls, oauth2-proxy-dagster, oauth2-proxy-jupyter and openmetadata-oidc.
 # Secrets are never in values: the charts read them from lakehouse-secrets (native Secret rendered from .env).
 
 waitImages:
@@ -102,7 +102,32 @@ openmetadata:
       pipelineServiceClientConfig: {enabled: false, airflow: {auth: {enabled: false}}}
       deployPipelinesConfig: {enabled: false} # no Airflow, no ingestion pipelines (ADR-0006 s5: metadata-ingest runs on demand)
       reindexConfig: {enabled: false}
+      # Sign-in is Keycloak only (issue #260): password login is off. The OM admin is the service account of svc-om-ingest (governance/ingest.py).
+      # Accounts are named after preferred_username, which a user cannot edit; an email claim would let one take another's name.
+      authorizer: {initialAdmins: [service-account-svc-om-ingest]}
+      authentication:
+        clientType: confidential
+        provider: custom-oidc
+        clientId: openmetadata
+        callbackUrl: "http://localhost:8585/callback"
+        jwtPrincipalClaims: [preferred_username]
+        oidcConfiguration:
+          enabled: true
+          oidcType: Keycloak
+          clientId: {secretRef: openmetadata-oidc, secretKey: client-id}
+          clientSecret: {secretRef: openmetadata-oidc, secretKey: client-secret}
+          callbackUrl: "http://localhost:8585/callback"
+          serverUrl: "http://localhost:8585"
+          disablePkce: false
+          promptType: "" # the chart's default asks for consent at every sign-in
+          maxAge: ""
   extraEnvs:
+    - {name: KEYCLOAK_REALM, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: KEYCLOAK_REALM}}}
+    - {name: CUSTOM_OIDC_AUTHENTICATION_PROVIDER_NAME, value: Keycloak}
+    # the browser uses localhost:8180 and the pod keycloak:8080; discovery over the in-cluster name serves both (KC_HOSTNAME_BACKCHANNEL_DYNAMIC)
+    - {name: AUTHENTICATION_AUTHORITY, value: "http://localhost:8180/realms/$(KEYCLOAK_REALM)"}
+    - {name: OIDC_DISCOVERY_URI, value: "http://keycloak:8080/realms/$(KEYCLOAK_REALM)/.well-known/openid-configuration"}
+    - {name: AUTHENTICATION_PUBLIC_KEYS, value: "[http://localhost:8585/api/v1/system/config/jwks,http://keycloak:8080/realms/$(KEYCLOAK_REALM)/protocol/openid-connect/certs]"}
     - {name: OPENMETADATA_HEAP_OPTS, value: "-Xmx768m -Xms384m"}
     - {name: SERVER_HOST_API_URL, value: "http://localhost:8585/api"}
 
@@ -164,7 +189,7 @@ workloads:
       - {name: DAGSTER_URL, value: "http://dagster-webserver:3000"}
       - {name: SUPERSET_URL, value: "http://superset:8088"} # skipped when the bi profile is not installed
       - {name: KEYCLOAK_SVC_E2E_SECRET, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: KEYCLOAK_SVC_E2E_SECRET}}}
-      - {name: OPENMETADATA_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: OPENMETADATA_ADMIN_PASSWORD}}}
+      - {name: KEYCLOAK_SVC_OM_INGEST_SECRET, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: KEYCLOAK_SVC_OM_INGEST_SECRET}}}
       - {name: SUPERSET_OM_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: SUPERSET_OM_PASSWORD}}}
     resources: {requests: {memory: 128Mi}, limits: {memory: 1024Mi}}
     initContainers:
