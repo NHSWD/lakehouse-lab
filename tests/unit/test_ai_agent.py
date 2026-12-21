@@ -1,7 +1,6 @@
 """AI2 (#211): LLM factory, Cube client, agent graph, redaction and RAG chunking. No model, Cube or Docker needed."""
 
 import json
-import re
 import time
 from pathlib import Path
 from unittest import mock
@@ -347,11 +346,3 @@ def test_launch_writes_the_oidc_secrets_from_the_environment_and_nothing_else():
     assert auth["client_secret"] == 'sec"ret' and len(auth["cookie_secret"]) == 64
     assert auth["server_metadata_url"] == "http://keycloak:8180/realms/lakehouse/.well-known/openid-configuration"
     assert "AI_AGENT_JWT_SECRET" not in launch.auth_secrets({**env, "AI_AGENT_JWT_SECRET": "x"})
-
-
-def test_chat_container_never_gets_the_cube_api_secret():
-    compose = (ROOT / "deploy/compose/docker-compose.yml").read_text()
-    chat = compose.split("\n  chat:\n", 1)[1].split("\n  rag-index:\n", 1)[0]
-    env_keys = {line.split(":")[0].strip() for line in chat.splitlines() if re.match(r"^      [A-Z_]+: ", line)}
-    assert "AI_AGENT_JWT_SECRET" in env_keys and not env_keys & {"CUBE_API_SECRET", "CUBEJS_API_SECRET"}
-    assert "${CUBE_API_SECRET" not in chat

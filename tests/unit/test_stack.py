@@ -30,29 +30,8 @@ def calls(monkeypatch):
     return seen
 
 
-def test_compose_is_the_default_and_keeps_the_commands(calls):
-    s = stack.backend(("core", "etl"))
-    base = ["docker", "compose", "-f", str(stack.COMPOSE), "--profile", "core", "--profile", "etl"]
-    s.exec("postgres", "psql", env={"PGPASSWORD": "pw"})
-    s.run("openmetadata-ingestion", "--verify", options=("-T",))
-    s.logs("cube", "2026-01-01T00:00:00Z")
-    s.ps("rag-index", all=True)
-    assert [argv for argv, _ in calls] == [
-        [*base, "exec", "-T", "-e", "PGPASSWORD", "postgres", "psql"],
-        [*base, "run", "--rm", "--no-deps", "-T", "openmetadata-ingestion", "--verify"],
-        [*base, "logs", "--no-color", "--since", "2026-01-01T00:00:00Z", "cube"],
-        [*base, "ps", "-a", "--format", "json", "rag-index"],
-    ]
-    assert calls[0][1]["env"]["PGPASSWORD"] == "pw"
-    assert calls[1][1]["env"] is None
-
-
-def test_compose_memory_and_errors(calls):
-    calls.out = json.dumps({"Name": "x-trino-1", "MemUsage": "1.5GiB / 2GiB"})
-    assert stack.backend(()).memory({"x-trino-1": "trino"}) == {"trino": 3 * 2**29}
-    calls.code = 1
-    with pytest.raises(stack.StackError, match="boom"):
-        stack.backend(()).ps()
+def test_k8s_is_the_default_backend(calls):
+    assert isinstance(stack.backend(("core", "etl")), stack.K8s)
 
 
 def test_unknown_stack_is_refused(monkeypatch):

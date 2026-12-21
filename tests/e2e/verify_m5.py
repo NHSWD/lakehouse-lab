@@ -53,7 +53,7 @@ BY_COUNTRY = {"measures": [REVENUE], "dimensions": ["fct_order_items.customer_co
 CUSTOMERS = {"dimensions": [f"dim_customer.{c}" for c in check_pii.COLUMNS], "limit": 5}
 
 
-def backend() -> stack.Compose | stack.K8s:
+def backend() -> stack.K8s:
     return stack.backend(("*",), {"TRINO_AUTH": "oauth2", "BI_SSO": "true"})
 
 

@@ -11,7 +11,6 @@ from governance import ingest, rules
 from scripts import k8s
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPOSE = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
 ENV = {
     "TRINO_HOST": "trino",
     "TRINO_TLS_PORT": "8443",
@@ -89,35 +88,6 @@ def test_verify_helpers():
     assert ingest.check_lineage(full - {"landing.order_items"}, "polaris") == ["landing.order_items"]
 
 
-def test_ingestion_service_is_a_governance_one_shot_that_make_up_never_starts():
-    block = COMPOSE[COMPOSE.index("  openmetadata-ingestion:") :]
-    block = block[: block.index("\nvolumes:")]
-    assert "profiles: [governance]" in block
-    assert re.search(r"^    scale: 0$", block, re.M)
-    assert "mem_limit: 1g" in block
-    assert "KEYCLOAK_SVC_E2E_SECRET" in block and "KEYCLOAK_SVC_DBT_SECRET" not in block
-    assert ":ro" in block  # governance code, manifest and certificate are read-only mounts
-
-
-def test_the_image_pins_the_server_version_with_hashes():
-    base = ROOT / "deploy" / "images" / "openmetadata-ingestion"
-    assert "openmetadata-ingestion[trino,dbt,dagster]==2.1.1.0" in (base / "requirements.in").read_text()
-    assert "openmetadata/server:2.1.1@" in COMPOSE
-    assert "--require-hashes" in (base / "Dockerfile").read_text()
-    assert "--hash=sha256:" in (base / "requirements.txt").read_text()
-
-
-def test_admin_password_is_generated_and_never_defaults():
-    from scripts import gen_env  # noqa: PLC0415
-
-    assert "OPENMETADATA_ADMIN_PASSWORD" in gen_env.LATE_SECRETS
-    assert "OPENMETADATA_ADMIN_PASSWORD=\n" in (ROOT / ".env.example").read_text()
-    assert "OPENMETADATA_ADMIN_PASSWORD:?" in COMPOSE
-    assert not re.search(r"OPENMETADATA_ADMIN_[A-Z]+:-", COMPOSE)  # no fallback value in Compose
-    src = (ROOT / "governance" / "ingest.py").read_text()
-    assert src.count("INITIAL_ADMIN_PASSWORD") >= 3 and 'get("OPENMETADATA_ADMIN_PASSWORD"' not in src
-
-
 def test_om_token_rotates_the_initial_password_once(monkeypatch):
     calls = []
 
@@ -163,17 +133,6 @@ def test_request_tolerates_empty_and_non_json_bodies(monkeypatch):
 
 def test_verify_asks_for_upstream_depth_3():
     assert "upstreamDepth=3" in Path(ingest.__file__).read_text()
-
-
-def test_superset_source_reads_through_the_api_as_svc_om_and_links_to_trino():
-    env = ENV | {"SUPERSET_URL": "http://superset:8088", "SUPERSET_OM_PASSWORD": "pw"}
-    cfg = ingest.superset_source(env)
-    conn = cfg["serviceConnection"]["config"]
-    assert conn["type"] == "Superset" and conn["hostPort"] == "http://superset:8088"
-    assert conn["connection"] == {"provider": "db", "username": "svc-om", "password": "pw"}
-    assert cfg["sourceConfig"]["config"]["lineageInformation"] == {"dbServicePrefixes": [ingest.TRINO_SERVICE]}
-    assert "SUPERSET_OM_PASSWORD" in COMPOSE.split("\n  openmetadata-ingestion:\n", 1)[1].split("\n  cube:", 1)[0]
-    assert "svc-om" in COMPOSE and "SUPERSET_OM_PASSWORD" in COMPOSE.split("\n  superset-init:\n", 1)[1]
 
 
 def test_superset_is_skipped_when_bi_is_not_running(monkeypatch):

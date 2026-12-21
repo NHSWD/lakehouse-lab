@@ -228,8 +228,6 @@ __marimo__/
 
 # Trino self-signed TLS material (make env)
 deploy/config/trino/tls/
-# the pre-M7 location: existing checkouts still hold a private key there
-deploy/compose/trino/tls/
 
 # dbt run logs
 transform/logs/

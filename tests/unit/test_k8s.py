@@ -151,16 +151,12 @@ def test_alias_map_covers_other_profiles_only():
     assert a["spec"] == {"type": "ExternalName", "externalName": "trino.lakehouse-core.svc.cluster.local"}
 
 
-def test_static_service_map_matches_the_long_running_compose_services():
-    """Until Compose is removed (M7): the map lists what docker-compose.yml keeps running, except cAdvisor."""
-    compose = yaml.safe_load((ROOT / "deploy/compose/docker-compose.yml").read_text())["services"]
-    long_running = {
-        name: svc["profiles"][0]
-        for name, svc in compose.items()
-        if svc.get("restart") != "no" and svc.get("scale") != 0 and "healthcheck" in svc
-    }
-    del long_running["cadvisor"]  # the kubelet serves these series on Kubernetes
-    assert {n: p for n, p in k8s.SERVICES.items() if n not in k8s.JOBS} == long_running
+def test_static_service_map_matches_the_charts_workloads():
+    """The map lists the long-running workloads of the charts (the drift test's MAP, minus Jobs)."""
+    from tests.unit.test_k8s_drift import MAP
+
+    running = {name: chart for name, (chart, kind, *_) in MAP.items() if kind != "Job"}
+    assert {n: p for n, p in k8s.SERVICES.items() if n not in k8s.JOBS} == running
 
 
 def test_every_env_url_host_resolves_in_every_namespace():

@@ -1,8 +1,8 @@
 """The running stack as the verify and demo scripts see it: exec, logs, ps and memory (issue #233).
 
-`STACK=compose` (default) talks to Docker Compose, `STACK=k8s` to the minikube cluster of `make up` (ADR-0010).
-Services keep their Compose names on both. Stdlib only; kubectl is pinned to the context `minikube` and refused for any
-other cluster (scripts/k8s.py). K8s memory needs metrics-server;
+The backend is the minikube cluster of `make up` (ADR-0010); `STACK=k8s` is accepted and is the default.
+Services keep the names they had under Compose (the keys of SERVICES in scripts/kube). Stdlib only; kubectl is
+pinned to the context `minikube` and refused for any other cluster (scripts/k8s.py). K8s memory needs metrics-server;
 of the one-off `run`s only the clickstream producer exists there.
 """
 
@@ -20,7 +20,6 @@ from pathlib import Path
 from scripts import k8s
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPOSE = ROOT / "deploy" / "compose" / "docker-compose.yml"
 SIZES = {"B": 1, "kB": 10**3, "KiB": 2**10, "MB": 10**6, "MiB": 2**20, "GB": 10**9, "GiB": 2**30}
 K8S_SIZES = {"Ki": 2**10, "Mi": 2**20, "Gi": 2**30}
 DECIMAL_SIZES = {"K": 10**3, "M": 10**6, "G": 10**9}
@@ -67,44 +66,6 @@ def _checked(p: subprocess.CompletedProcess, what: str) -> str:
 
 def _json_lines(text: str) -> list[dict]:
     return [json.loads(line) for line in text.splitlines() if line.strip()]
-
-
-class Compose:
-    """`docker compose` with the given profiles; `env` is added to the environment Compose renders the file with."""
-
-    def __init__(self, profiles: Iterable[str], env: Mapping[str, str] | None = None):
-        self.profiles, self.env = list(profiles), dict(env or {})
-
-    def compose(self, *args: str, stdin: str | None = None, timeout: int = 900, env: Mapping | None = None):
-        argv = ["docker", "compose", "-f", str(COMPOSE), *[a for p in self.profiles for a in ("--profile", p)], *args]
-        extra = self.env | dict(env or {})
-        return _run(argv, timeout, stdin, os.environ | extra if extra else None)
-
-    def exec(self, service: str, *cmd: str, stdin: str | None = None, env: Mapping | None = None, timeout: int = 900):
-        """`env` reaches the command in the container by name (`-e NAME`), so no value is on the command line."""
-        flags = [a for name in env or {} for a in ("-e", name)]
-        return self.compose("exec", "-T", *flags, service, *cmd, stdin=stdin, env=env, timeout=timeout)
-
-    def run(self, service: str, *args: str, options: Sequence[str] = (), timeout: int = 900):
-        """A one-off container of `service`."""
-        return self.compose("run", "--rm", "--no-deps", *options, service, *args, timeout=timeout)
-
-    def logs(self, service: str, since: str, timeout: int = 600):
-        return self.compose("logs", "--no-color", "--since", since, service, timeout=timeout)
-
-    def ps(self, service: str | None = None, *, all: bool = False) -> list[dict]:
-        args = ["ps", *(["-a"] if all else []), "--format", "json", *([service] if service else [])]
-        return _json_lines(_checked(self.compose(*args), "docker compose ps"))
-
-    def memory(self, ids: Mapping[str, str]) -> dict[str, int]:
-        """service -> bytes in use now. `ids` maps the `Name` of a ps row -> service."""
-        p = _run(["docker", "stats", "--no-stream", "--format", "{{json .}}", *ids], 60)
-        rows = _json_lines(_checked(p, "docker stats"))
-        return {ids[r["Name"]]: parse_size(r["MemUsage"].split("/")[0].strip()) for r in rows}
-
-    def address(self, service: str, container_port: str) -> str:
-        """host:port under which the host reaches a published port."""
-        return _checked(self.compose("port", service, str(container_port)), "docker compose port").strip()
 
 
 @functools.cache
@@ -228,11 +189,9 @@ def forwarded(profiles: Iterable[str]) -> Iterator[None]:
             os.environ["STACK"] = before
 
 
-def backend(profiles: Iterable[str], env: Mapping[str, str] | None = None) -> Compose | K8s:
-    """The backend named by `STACK`; `profiles` and `env` only matter to Compose."""
-    name = os.environ.get("STACK") or "compose"
-    if name == "compose":
-        return Compose(profiles, env)
-    if name == "k8s":
-        return K8s()
-    raise StackError(f"STACK must be compose or k8s, not {name!r}")
+def backend(profiles: Iterable[str] = (), env: Mapping[str, str] | None = None) -> K8s:
+    """The cluster; `profiles` and `env` are kept for the callers and unused."""
+    name = os.environ.get("STACK") or "k8s"
+    if name != "k8s":
+        raise StackError(f"STACK must be k8s, not {name!r}")
+    return K8s()

@@ -23,15 +23,6 @@ def test_no_endpoint_or_catalog_name_is_hard_coded():
         assert not re.search(r"(database|catalog):\s*[\"']?lakehouse\b|\blakehouse\.(bronze|silver|gold)\b", text), path
 
 
-def test_compose_passes_every_variable_dbt_reads_to_the_container_that_runs_it():
-    used = {name for path in SOURCES for name in re.findall(r"env_var\('([A-Z0-9_]+)'\)", path.read_text())}
-    assert used == {"TRINO_HOST", "TRINO_PORT", "TRINO_CA", "POLARIS_CATALOG"}
-    compose = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
-    service = compose.split("\n  dagster-daemon:\n", 1)[1].split("\n  dagster-webserver:\n", 1)[0]
-    for name in used:
-        assert f"      {name}: " in service, name
-
-
 def test_the_minimum_tables_of_adr_0003_exist():
     models = {f"{p.parent.name}.{p.stem}" for p in (TRANSFORM / "models").rglob("*.sql")}
     assert {"silver.orders", "gold.daily_revenue", "gold.orders_by_status"} <= models

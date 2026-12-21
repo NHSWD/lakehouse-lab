@@ -14,7 +14,6 @@ from pathlib import Path
 
 from . import encryption, kubelet
 from .common import (
-    COMPOSE_PREFIX,
     CONTEXT,
     KUBERNETES_VERSION,
     NODE,
@@ -409,9 +408,6 @@ class Cluster(Images, Metadata, Objects):
             rc, _, _ = self.run(["which", tool], None, 10)
             if rc:
                 problems.append(f"{tool} is not installed")
-        rc, out, _ = self.run(["docker", "ps", "--format", "{{.Names}}"], None, 30)
-        if rc == 0 and any(n.startswith(COMPOSE_PREFIX) for n in out.split()):
-            problems.append("Compose stack containers are running; run make compose-down first (ports and RAM)")
         rc, out, _ = self.run(["docker", "run", "--rm", "alpine:3", "df", "-k", "/"], None, 120)
         if rc == 0:
             try:

@@ -1,6 +1,5 @@
 import errno
 import json
-import re
 import socket
 import subprocess
 import tomllib
@@ -93,29 +92,6 @@ def test_failed_info_never_read_as_memtotal_zero():
     r = d.check_ram(ARM, failed)
     assert r.status == d.FAIL and "unavailable" in r.message
     assert "0.0" not in r.message
-
-
-# ---- compose
-
-
-@pytest.mark.parametrize(
-    ("rc", "out", "status"),
-    [
-        (0, "v5.8.1\n", d.PASS),
-        (0, "2.0.0", d.PASS),
-        (0, "1.29.2", d.FAIL),
-        (1, "", d.FAIL),
-        (0, "", d.FAIL),
-        (0, "dev", d.WARN),
-    ],
-)
-def test_compose(rc, out, status):
-    assert d.check_compose(runner_for(rc, out, "unknown command"), info_ok()).status == status
-
-
-def test_compose_runner_errors_and_no_docker():
-    assert d.check_compose(runner_for(exc=FileNotFoundError()), info_ok()).status == d.FAIL
-    assert d.check_compose(runner_for(), d.DockerInfo(False, "unreachable")).status == d.FAIL
 
 
 # ---- RAM thresholds (boundaries)
@@ -295,35 +271,9 @@ def test_check_ports_busy_without_lsof():
     assert r.status == d.FAIL and "a:1001" in r.message
 
 
-def test_check_ports_own_stack_is_pass():
-    r = d.check_ports(PORTS, "core", factory({(V4, 1001): errno.EADDRINUSE}), NO_RUN, True, stack_up=True)
-    assert r.status == d.PASS and "running" in r.message
-
-
 def test_check_ports_unknown_warns():
     r = d.check_ports(PORTS, "core", factory({(V4, 1001): errno.EACCES}), NO_RUN, True)
     assert r.status == d.WARN
-
-
-def test_stack_running():
-    assert d.stack_running(runner_for(0, "abc\n"), info_ok())
-    assert not d.stack_running(runner_for(0, "\n"), info_ok())
-    assert not d.stack_running(runner_for(1, "abc"), info_ok())
-    assert not d.stack_running(runner_for(exc=FileNotFoundError()), info_ok())
-    assert not d.stack_running(runner_for(0, "abc"), d.DockerInfo(False, "unreachable"))
-
-
-def test_stack_running_filters_on_the_compose_project_name():
-    compose = (Path(__file__).resolve().parents[2] / "deploy" / "compose" / "docker-compose.yml").read_text()
-    name = re.search(r"^name: (\S+)$", compose, re.M).group(1)
-    seen = []
-
-    def run(argv, t):
-        seen.append(argv)
-        return 0, "abc\n", ""
-
-    assert d.stack_running(run, info_ok())
-    assert f"label=com.docker.compose.project={name}" in seen[0]
 
 
 def test_port_owner_edge_cases():
@@ -415,14 +365,12 @@ def test_run_checks_all_healthy():
     def run(argv, t):
         if argv[:2] == ["docker", "info"]:
             return 0, json.dumps(info_ok().data), ""
-        if argv[:2] == ["docker", "compose"]:
-            return 0, "5.8.1\n", ""
         if argv[0] == "kustomize":
             return 0, "v5.8.3\n", ""
         return 0, "", ""
 
     res = d.run_checks(run, factory(), ARM, PORTS, "core", which=which_ok, has_ipv6=True)
-    assert [r.id for r in res] == ["docker_cli", "docker_daemon", "docker_compose", "kustomize", "arch", "ram", "ports"]
+    assert [r.id for r in res] == ["docker_cli", "docker_daemon", "kustomize", "arch", "ram", "ports"]
     assert all(r.status == d.PASS for r in res)
 
 

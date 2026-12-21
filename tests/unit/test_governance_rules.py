@@ -11,7 +11,6 @@ import pytest
 from governance import check_personas, rules
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPOSE = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
 REALM = json.loads((ROOT / "deploy" / "config" / "keycloak" / "realm.json").read_text())
 RULES = json.loads(rules.RULES_PATH.read_text())
 
@@ -186,26 +185,6 @@ def test_bi_clients_and_app_roles():
     assert app_roles == set().union(*roles.values())
 
 
-def test_superset_and_grafana_role_mappings_cover_the_realm_roles():
-    realm_roles = {r["name"] for r in REALM["roles"]["realm"]}
-    superset = (ROOT / "deploy" / "images" / "superset" / "superset_config.py").read_text()
-    mapped = set(re.findall(r'"(superset-[a-z]+)": \[', superset))
-    assert mapped == {r for r in realm_roles if r.startswith("superset-")}
-    grafana = COMPOSE.split("\n  grafana:\n", 1)[1].split("\n  cadvisor", 1)[0]
-    path = re.search(r"ROLE_ATTRIBUTE_PATH: \"(.+)\"", grafana).group(1)
-    assert set(re.findall(r"'(grafana-[a-z]+)'", path)) == {r for r in realm_roles if r.startswith("grafana-")}
-    assert 'ROLE_ATTRIBUTE_STRICT: "true"' in grafana  # no mapped role, no login
-    assert "BI_SSO=true" in (ROOT / "Makefile").read_text()
-
-
-def test_cube_connects_to_trino_as_svc_cube_with_the_persona_as_user():
-    js = (ROOT / "deploy" / "config" / "cube" / "cube.js").read_text()
-    assert 'client_id: "svc-cube"' in js and "user," in js and "custom_auth" in js and 'engine: "trino"' in js
-    cube = COMPOSE.split("\n  cube:\n", 1)[1].split("\n  superset-init:", 1)[0]
-    for name in ("KEYCLOAK_TOKEN_URL", "KEYCLOAK_SVC_CUBE_SECRET"):
-        assert f"      {name}: " in cube
-
-
 def test_realm_has_the_six_personas_and_the_agent():
     users = {u["username"]: u for u in REALM["users"]}
     names = ("dbt", "dagster", "e2e", "notebooks", "audit-writer", "cube", "prom", "exporter")
@@ -253,33 +232,6 @@ def test_region_filter_covers_exactly_the_customer_tables():
     assert {r["user"] for r in RULES["tables"] if "filter" in r} == {rules.REGIONAL}
 
 
-def test_realm_placeholders_are_all_passed_to_keycloak():
-    kc = COMPOSE.split("\n  keycloak:\n", 1)[1].split("\n  oauth2-proxy-dagster:", 1)[0]
-    for name in set(re.findall(r"\$\{(\w+)\}", json.dumps(REALM))):
-        assert f"      {name}: " in kc, name
-    assert not re.search(r'"(?:secret|value)": "(?!\$\{)', json.dumps(REALM, indent=1))
-
-
-def test_trino_wiring():
-    trino_dir = ROOT / "deploy" / "config" / "trino"
-    config = (trino_dir / "config.oauth2.properties").read_text()
-    assert "http-server.authentication.type=oauth2" in config
-    assert "principal-field=preferred_username" in config and "access-control.config-files=" in config
-    assert "internal-communication.https.required=true" in config
-    assert "authentication" not in (trino_dir / "config.none.properties").read_text()  # core works without governance
-    assert "security.config-file=/etc/trino/rules.json" in (trino_dir / "access-control.oauth2.properties").read_text()
-    assert "allow-all" in (trino_dir / "access-control.none.properties").read_text()
-    trino = COMPOSE.split("\n  trino:\n", 1)[1].split("\n  spark:", 1)[0]
-    assert "../config/trino/rules.json:/etc/trino/rules.json:ro" in trino
-    assert "config.${TRINO_AUTH:?" in trino and "access-control.${TRINO_AUTH:?" in trino  # fail closed, no default
-    assert "create_host_path: false" in trino and "${TRINO_AUTH:-" not in COMPOSE
-    for name in re.findall(r"\$\{ENV:(\w+)\}", config):
-        assert f"      {name}: " in trino, name  # every variable the config reads reaches the container
-    assert (
-        "TRINO_AUTH=oauth2" in (ROOT / "Makefile").read_text()
-    )  # `make up` switches it on with the governance profile
-
-
 def test_service_accounts_exist_and_have_only_their_grants():
     clients = {c["clientId"]: c for c in REALM["clients"]}
     for svc in ("svc-dbt", "svc-dagster", "svc-e2e", "svc-notebooks"):
@@ -291,14 +243,6 @@ def test_service_accounts_exist_and_have_only_their_grants():
     assert first_match(notebooks, "silver", "customers") is None and first_match(notebooks, "bronze", "x") is None
     assert first_match("somebody-else", "gold", "x") is None  # no legacy full-access rule
     assert first_match("dbt", "silver", "x") is None
-
-
-def test_polaris_roles_exist_for_the_denial_demo():
-    script = (ROOT / "deploy" / "config" / "polaris" / "catalog-init.sh").read_text()
-    assert "data_scientist_role" in script and "gold_reader" in script and "TABLE_READ_DATA" in script
-    assert '"namespace":["gold"]' in script and '["silver"]' not in script  # reads gold, nothing else
-    init = COMPOSE.split("\n  polaris-catalog-init:\n", 1)[1].split("\n  trino:", 1)[0]
-    assert "POLARIS_DATA_SCIENTIST_CLIENT_SECRET" in init
 
 
 class _Trino(BaseHTTPRequestHandler):

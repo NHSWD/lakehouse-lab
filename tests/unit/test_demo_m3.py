@@ -135,7 +135,7 @@ def test_gate_selection_is_the_silver_model_and_the_gold_models_that_read_only_i
 
 
 def test_memory_report_flags_a_profile_over_budget_by_more_than_15_percent():
-    table = budget.Table(20, {"core": 5.5, "etl": 7, "governance": 6})
+    table = budget.Table({"core": 5.5, "etl": 7, "governance": 6})
     per = {"trino": ("core", 2 * budget.GIB, 1), "spark": ("etl", 3 * budget.GIB, 1)}
     rendered = budget.Report(["core", "etl"], per, [], 20 * budget.GIB, table)
     lines = demo_m3.memory_report({"trino": 7 * budget.GIB, "spark": budget.GIB}, {"trino": 1, "spark": 1}, rendered)

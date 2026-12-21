@@ -7,7 +7,8 @@ Every kubectl, helm and minikube call is pinned to the context `minikube`; any o
 `minikube`, is refused before anything is changed (`require_minikube`). Secrets are native Secrets rendered here from
 `.env`; they never enter Git, Helm values or release history.
 
-Subcommands: doctor, deps, up --profiles, forward, smoke --profiles, down, reset (needs CONFIRM=yes in the environment).
+Subcommands: normalize --profiles, doctor, budget (static, every combination of budgets.toml), deps, up --profiles,
+forward, smoke --profiles, down, reset (needs CONFIRM=yes in the environment).
 """
 
 from __future__ import annotations
@@ -20,7 +21,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves 
 
 from kube.cluster import Cluster  # noqa: E402
 from kube.common import (  # noqa: E402, F401
-    COMPOSE_PREFIX,
     CONTEXT,
     GIB,
     JOBS,
@@ -47,6 +47,7 @@ from kube.render import (  # noqa: E402, F401
     SECRET_KEY_RE,
     alias_map,
     budget_guard,
+    budget_static,
     db_bootstrap,
     derived_env,
     fill,
@@ -72,8 +73,9 @@ def main(argv: list[str] | None = None, cluster: Cluster | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("up", "smoke", "forward"):
         sub.add_parser(name).add_argument("--profiles", default="core")
+    sub.add_parser("normalize").add_argument("--profiles", default="core")
     sub.choices["up"].add_argument("--keep-governance", action="store_true", help="add governance if it is installed")
-    for name in ("doctor", "deps", "down", "reset", "metadata-ingest"):
+    for name in ("doctor", "budget", "deps", "down", "reset", "metadata-ingest"):
         sub.add_parser(name)
     a = ap.parse_args(argv)
     c = cluster or Cluster()
@@ -85,6 +87,14 @@ def main(argv: list[str] | None = None, cluster: Cluster | None = None) -> int:
             if not problems:
                 print("k8s doctor: ok")
             return 1 if problems else 0
+        if a.cmd == "normalize":
+            print(",".join(normalize_profiles(a.profiles)))
+            return 0
+        if a.cmd == "budget":
+            rows = budget_static(c.budgets)
+            for name, ok, detail in rows:
+                print(f"[{'ok' if ok else 'FAIL'}] {name}: {detail}")
+            return 0 if rows and all(ok for _, ok, _ in rows) else 1
         if a.cmd == "deps":
             c.deps()
         elif a.cmd == "up":

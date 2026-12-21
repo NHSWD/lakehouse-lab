@@ -73,10 +73,3 @@ def test_every_setting_is_required_and_named_in_the_error(name):
     with pytest.raises(SystemExit, match=name):
         job.settings({**ENV, name: ""})
     assert job.settings(ENV) == ENV
-
-
-def test_compose_passes_every_setting_to_the_container_that_runs_the_job():
-    compose = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
-    service = compose.split("\n  dagster-daemon:\n", 1)[1].split("\n  dagster-webserver:\n", 1)[0]
-    for name in job.REQUIRED_ENV:
-        assert f"      {name}: " in service, name

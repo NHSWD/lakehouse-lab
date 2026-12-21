@@ -13,7 +13,6 @@ from governance import audit_writer as aw
 from governance import rules
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPOSE = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
 REALM = json.loads((ROOT / "deploy" / "config" / "keycloak" / "realm.json").read_text())
 RULES = json.loads(rules.RULES_PATH.read_text())
 TRINO = ROOT / "deploy" / "config" / "trino"
@@ -212,12 +211,3 @@ def test_trino_posts_completed_queries_to_the_writer_in_oauth2_mode_only():
     props = (TRINO / "http-event-listener.properties").read_text()
     assert "http-event-listener.log-completed=true" in props and "event-listener.name=http" in props
     assert "audit-writer:${ENV:CPORT_AUDIT_WRITER}" in props and "Bearer ${ENV:AUDIT_INGEST_TOKEN}" in props
-
-
-def test_audit_writer_service_is_pinned_limited_and_checked():
-    svc = COMPOSE.split("\n  audit-writer:\n", 1)[1].split("\n  # OpenSearch", 1)[0]
-    assert re.search(r"image: python:[\d.]+-alpine@sha256:[0-9a-f]{64}", svc)
-    assert "profiles: [governance]" in svc and "mem_limit: 128m" in svc and "healthcheck:" in svc
-    assert "ports:" not in svc  # internal only
-    trino = COMPOSE.split("\n  trino:\n", 1)[1].split("\n  spark:", 1)[0]
-    assert "audit-writer" not in trino.split("depends_on:")[1]  # a dead writer must never block or fail Trino
