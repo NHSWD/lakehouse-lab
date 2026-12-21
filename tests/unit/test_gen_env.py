@@ -161,7 +161,9 @@ HARD_CODED = re.compile(
 )
 # Uses of those words that are not the configured value
 NOT_A_SETTING = re.compile(
-    r"^node\.environment=lakehouse$"  # Trino node environment
+    r"^name: lakehouse$"  # Compose project
+    r'|^COMPOSE_PROJECT = "lakehouse"'  # doctor's copy of the Compose project
+    r"|^node\.environment=lakehouse$"  # Trino node environment
     r'|"identities":\[\{"name":"lakehouse"'  # SeaweedFS S3 identity
     r"|\bpipeline (principal|credentials)\b"  # log messages
 )
