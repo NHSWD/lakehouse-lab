@@ -88,5 +88,27 @@
       "Bash(git fetch*--exec*)",
       "Bash(git fetch*--u*)"
     ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".claude/hooks/scope-search.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".claude/hooks/block-generated.sh"
+          }
+        ]
+      }
+    ]
   }
 }
