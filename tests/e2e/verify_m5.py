@@ -295,7 +295,6 @@ def main(argv: list[str] | None = None) -> int:
     if len(window) != 2:
         ap.error("--audit-window needs START,END")
     env = read_values(Path(args.env).read_text())
-    os.environ.setdefault("COMPOSE_ENV_FILES", args.env)
     verify_m4.failures.clear()
     checks = {
         "scope": lambda: scope(env),

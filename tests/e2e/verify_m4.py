@@ -312,7 +312,6 @@ def main(argv: list[str] | None = None) -> int:
     if unknown := set(wanted) - set(PARTS):
         ap.error(f"unknown parts: {sorted(unknown)}")
     env = read_values(Path(args.env).read_text())
-    os.environ.setdefault("COMPOSE_ENV_FILES", args.env)
     failures.clear()
     checks = {
         "parity": lambda: parity(env),
