@@ -82,6 +82,15 @@ governance chart, so `make up` never starts it), copies `governance/ingest.py` a
 replaces the previous Job, waits for it and prints its log. Superset dashboards are ingested when `bi` is installed. A failed run
 keeps its pod: `kubectl -n lakehouse-governance logs job/openmetadata-ingestion`. `make smoke` verifies tags and lineage once it ran.
 
+## OpenMetadata sign-in
+Open http://localhost:8585 (with `make forward`), choose the Keycloak sign-in and use a persona (`KEYCLOAK_PERSONA_PASSWORD_<PERSONA>` in
+`.env`). There is no password login and no persona is an OpenMetadata admin (ADR-0006 amendment, #260).
+
+On a stack installed before #260 the running realm lacks the two new clients (`--import-realm` skips an existing realm). After
+`make up`, which adds the secrets to `.env`, run this once with `make forward` running in another terminal:
+`python3 governance/apply_realm.py`. It overwrites the realm's clients and users from `realm.json`. Until then the sign-in and
+`make metadata-ingest` fail.
+
 ## Measured results
 2026-12-20, M1 Max, 10000 orders, all six profiles, `qwen2.5:7b` on the host. One `make demo-m6` run from a clean state passed
 all 72 checks. The Docker VM had the 22 GiB of ADR-0010 s7 (the node shows 21.48 GiB). Requests 13.00 GiB, peaks 11.86 GiB.

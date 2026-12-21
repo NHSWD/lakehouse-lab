@@ -185,6 +185,18 @@ def test_bi_clients_and_app_roles():
     assert app_roles == set().union(*roles.values())
 
 
+def test_openmetadata_sign_in_and_its_headless_admin():
+    """Issue #260: accounts are named after preferred_username, and the only OM admin is the svc-om-ingest account."""
+    clients = {c["clientId"]: c for c in REALM["clients"]}
+    assert not clients["openmetadata"]["publicClient"] and not clients["openmetadata"]["directAccessGrantsEnabled"]
+    svc = clients["svc-om-ingest"]
+    assert svc["serviceAccountsEnabled"] and not svc["standardFlowEnabled"]
+    assert "email" not in svc["defaultClientScopes"]  # OpenMetadata refuses email_verified=false
+    chart = (ROOT / "deploy" / "k8s" / "governance" / "values.yaml").read_text()
+    assert "initialAdmins: [service-account-svc-om-ingest]" in chart
+    assert "jwtPrincipalClaims: [preferred_username]" in chart
+
+
 def test_realm_has_the_six_personas_and_the_agent():
     users = {u["username"]: u for u in REALM["users"]}
     names = ("dbt", "dagster", "e2e", "notebooks", "audit-writer", "cube", "prom", "exporter")

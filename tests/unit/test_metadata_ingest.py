@@ -88,28 +88,21 @@ def test_verify_helpers():
     assert ingest.check_lineage(full - {"landing.order_items"}, "polaris") == ["landing.order_items"]
 
 
-def test_om_token_rotates_the_initial_password_once(monkeypatch):
-    calls = []
-
+def test_om_token_reads_the_bot_token_as_the_keycloak_service_account(monkeypatch):
     def fake(method, url, body=None, headers=None, timeout=60):
-        calls.append((method, url.rsplit("/", 1)[1], body and body.get("password")))
-        if url.endswith("/login") and body["password"] == ingest.b64("initial-not-it"):
-            return {"accessToken": "T"}
-        if url.endswith("/login") and body["password"] == ingest.b64(ingest.INITIAL_ADMIN_PASSWORD) and not rotated:
-            return {"accessToken": "T0"}
-        if url.endswith("/login") and rotated:
-            return {"accessToken": "T1"}
-        if url.endswith("changePassword"):
-            rotated.append(1)
-            assert body["newPassword"] == "gen" and body["username"] == "admin"
-            return {}
-        raise RuntimeError("POST x: HTTP 401")
+        assert method == "GET" and headers == {"Authorization": "Bearer admin-jwt"}
+        if url.endswith("/users/name/ingestion-bot"):
+            return {"id": "b1"}
+        assert url.endswith("/users/auth-mechanism/b1")
+        return {"authType": "JWT", "config": {"JWTToken": "bot-jwt"}}
 
-    rotated: list[int] = []
+    def token(client_id, secret, env):
+        assert (client_id, secret) == ("svc-om-ingest", "s3")
+        return "admin-jwt"
+
     monkeypatch.setattr(ingest, "request", fake)
-    env = {"OPENMETADATA_ADMIN_EMAIL": "admin@open-metadata.org", "OPENMETADATA_ADMIN_PASSWORD": "gen"}
-    assert ingest.om_token("http://om/api", env) == "T1"
-    assert ("PUT", "changePassword", None) in calls
+    monkeypatch.setattr(ingest, "keycloak_token", token)
+    assert ingest.om_token("http://om/api", {"KEYCLOAK_SVC_OM_INGEST_SECRET": "s3"}) == "bot-jwt"
 
 
 def test_request_tolerates_empty_and_non_json_bodies(monkeypatch):

@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import html
+import http.cookiejar
 import json
+import re
+import urllib.parse
+import urllib.request
 
 from ..common import ns
 from .base import SmokeBase
@@ -78,6 +83,38 @@ class GovernanceSmoke(SmokeBase):
             self.ok(f"SSO proxy {name} redirects to the Keycloak login")
         version = self.get(self.url("openmetadata", "/api/v1/system/version"))
         self.ok(f"OpenMetadata API answers on the host: {version}")
+        self.openmetadata_sso("data_engineer")
+
+    def openmetadata_sso(self, persona: str) -> None:
+        """A persona signs in to OpenMetadata the way the browser does (issue #260); password login is off."""
+        om = self.url("openmetadata")
+        body = json.dumps({"email": "admin@open-metadata.org", "password": "YWRtaW4="}).encode()  # admin:admin
+        status, _, _ = self.http(f"{om}/api/v1/users/login", data=body, headers={"Content-Type": "application/json"})
+        if status != 403:
+            self.fail(f"OpenMetadata password login: HTTP {status}, want 403")
+        # Keycloak marks its cookies Secure; a browser sends them to http://localhost, so this jar does too
+        policy = http.cookiejar.DefaultCookiePolicy(secure_protocols=("http", "https"))
+        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar(policy)))
+        try:
+            query = urllib.parse.urlencode({"redirectUri": f"{om}/auth/callback"})
+            with browser.open(f"{om}/api/v1/auth/login?{query}", timeout=30) as r:
+                page, login_url = r.read().decode(errors="replace"), r.url
+            action = re.search(r'<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"', page)
+            if not (login_url.startswith(self.url("keycloak", "/realms/")) and action):
+                self.fail(f"OpenMetadata sign-in: no Keycloak login form at {login_url.split('?')[0]}")
+            password = self.env[f"KEYCLOAK_PERSONA_PASSWORD_{persona.upper()}"]
+            form = urllib.parse.urlencode({"username": persona, "password": password}).encode()
+            with browser.open(html.unescape(action.group(1)), form, timeout=60) as r:
+                back = urllib.parse.urlsplit(r.url)
+            token = urllib.parse.parse_qs(back.query).get("id_token", [""])[0]
+            if not token:
+                self.fail(f"OpenMetadata sign-in: no token at {back.path}")
+        except OSError as e:
+            self.fail(f"OpenMetadata sign-in: {e}")
+        user = self.get_json(f"{om}/api/v1/users/loggedInUser", headers={"Authorization": f"Bearer {token}"})
+        if user.get("name") != persona or user.get("isAdmin"):
+            self.fail(f"OpenMetadata signed in {user.get('name')} (admin: {user.get('isAdmin')}), want {persona}")
+        self.ok(f"persona {persona} signs in to OpenMetadata through Keycloak; password login is refused")
 
     def trino_logins(self) -> None:
         pem = str(self.c.root / "deploy/config/trino/tls/trino.pem")

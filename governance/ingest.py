@@ -11,7 +11,6 @@ Everything environment-specific comes from the environment. The `metadata` CLI d
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 import subprocess
@@ -42,10 +41,6 @@ LANDING = {
 PII_COLUMNS = ("name", "email", "phone", "address")
 
 
-def b64(text: str) -> str:
-    return base64.b64encode(text.encode()).decode()
-
-
 def request(method: str, url: str, body: dict | None = None, headers: dict | None = None, timeout: int = 60) -> dict:
     data = json.dumps(body).encode() if body is not None else None
     hdrs = {"Content-Type": "application/json", **(headers or {})}
@@ -57,7 +52,7 @@ def request(method: str, url: str, body: dict | None = None, headers: dict | Non
         raise RuntimeError(f"{method} {url}: HTTP {e.code} {e.read()[:300].decode(errors='replace')}") from None
     try:
         return json.loads(raw) if raw else {}
-    except ValueError:  # e.g. changePassword answers with an empty or plain-text body
+    except ValueError:  # an empty or plain-text body
         return {}
 
 
@@ -73,47 +68,26 @@ def wait_for(url: str, seconds: int = 300) -> None:
             time.sleep(3)
 
 
-# OpenMetadata creates its admin with this password and has no setting to choose another (v2.1 docs). Used once, to
-# rotate to the generated OPENMETADATA_ADMIN_PASSWORD; after that the product default no longer works.
-INITIAL_ADMIN_PASSWORD = "admin"
-
-
-def om_login(api: str, email: str, password: str) -> str:
-    return request("POST", f"{api}/v1/users/login", {"email": email, "password": b64(password)})["accessToken"]
+def keycloak_token(client_id: str, secret: str, env=os.environ) -> str:
+    """Access token of a Keycloak service account (client credentials)."""
+    form = {"grant_type": "client_credentials", "client_id": client_id, "client_secret": secret}
+    req = urllib.request.Request(env["KEYCLOAK_TOKEN_URL"], data=urllib.parse.urlencode(form).encode())
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)["access_token"]
 
 
 def om_token(api: str, env=os.environ) -> str:
-    """JWT of the OpenMetadata admin, signed in with the generated password (`make env`). On a fresh server the admin
-    still has the product's initial password: the first call rotates it to the generated one."""
-    email, password = env["OPENMETADATA_ADMIN_EMAIL"], env["OPENMETADATA_ADMIN_PASSWORD"]
-    try:
-        return om_login(api, email, password)
-    except RuntimeError as err:
-        if "HTTP 40" not in str(err):  # 400/401: the generated password is not set yet
-            raise
-    token = om_login(api, email, INITIAL_ADMIN_PASSWORD)
-    body = {
-        "username": email.split("@", 1)[0],
-        "oldPassword": INITIAL_ADMIN_PASSWORD,
-        "newPassword": password,
-        "confirmPassword": password,
-        "requestType": "SELF",
-    }
-    request("PUT", f"{api}/v1/users/changePassword", body, {"Authorization": f"Bearer {token}"})
-    print("openmetadata: admin password rotated to the generated one", flush=True)
-    return om_login(api, email, password)
+    """JWT of OpenMetadata's ingestion bot. OpenMetadata signs in through Keycloak only, and its admin is the service
+    account of `svc-om-ingest`; that token expires within minutes, so it is only used to read the bot's own token."""
+    jwt = keycloak_token("svc-om-ingest", env["KEYCLOAK_SVC_OM_INGEST_SECRET"], env)
+    admin = {"Authorization": f"Bearer {jwt}"}
+    bot = request("GET", f"{api}/v1/users/name/ingestion-bot", headers=admin)
+    return request("GET", f"{api}/v1/users/auth-mechanism/{bot['id']}", headers=admin)["config"]["JWTToken"]
 
 
 def trino_token(env=os.environ) -> str:
     """Access token of the `svc-e2e` service account (it reads the metadata of every schema)."""
-    form = {
-        "grant_type": "client_credentials",
-        "client_id": "svc-e2e",
-        "client_secret": env["KEYCLOAK_SVC_E2E_SECRET"],
-    }
-    req = urllib.request.Request(env["KEYCLOAK_TOKEN_URL"], data=urllib.parse.urlencode(form).encode())
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)["access_token"]
+    return keycloak_token("svc-e2e", env["KEYCLOAK_SVC_E2E_SECRET"], env)
 
 
 def workflow(source: dict, om_api: str, om_jwt: str) -> dict:
