@@ -1,5 +1,5 @@
 """Measurements for `make demo-m2`, run inside the code-location container (`python - <mode> ...` through
-`docker compose exec`).
+`kubectl exec`).
 
 Collects counts, differences and query results only and prints them as one JSON line; tests/e2e/demo_m2.py judges them.
 Every endpoint, name and credential comes from the container environment. Module level is stdlib only, so the unit

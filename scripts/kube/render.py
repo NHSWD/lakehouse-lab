@@ -18,7 +18,7 @@ DB_SCRIPTS = {  # profile -> script whose heredoc SQL bootstraps the roles and d
     "obs": "bi_obs_db.sh",
     "ai": "ai_db.sh",
 }
-HOST_OLLAMA = "host.minikube.internal"  # the host from a minikube pod; Compose uses host.docker.internal
+HOST_OLLAMA = "host.minikube.internal"  # the host from a minikube pod
 
 
 def quantity_mi(gib: float) -> str:

@@ -1,4 +1,4 @@
-"""Runs inside the `chat` container (`docker compose exec -T chat python - ...` with this file on stdin), issue #213.
+"""Runs inside the `chat` container (`kubectl exec -i deploy/chat -- python - ...` with this file on stdin), issue #213.
 
 It is the chat's own code path without the browser: the real model (Ollama), the real pgvector retriever and a Cube
 client that mints the same agent token. Only `ai.*` is imported, so it needs nothing the image does not have.

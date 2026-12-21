@@ -2,7 +2,7 @@
 """Proves #202 against the running stack: dim_customer PII through Cube, one persona token each, REST and SQL.
 
 Expectations come from `rules.json` (the masks Trino enforces): `analyst`, `regional_analyst` and `business_user`
-see masked PII, `data_scientist` sees SHA-256 hashes. Cube only passes the values through. Needs `make compose-up
+see masked PII, `data_scientist` sees SHA-256 hashes. Cube only passes the values through. Needs `make up
 PROFILES=etl,governance,bi` with the M2 pipeline run. The SQL half runs `psql` inside the postgres container (the
 Cube SQL API is internal, no host port).
 Usage: uv run python -m semantic.check_pii [--env PATH]   Exit 0 = every expectation held.
@@ -14,9 +14,7 @@ import argparse
 import csv
 import io
 import json
-import os
 import re
-import subprocess
 import sys
 import time
 import urllib.parse
@@ -26,7 +24,6 @@ from pathlib import Path
 import jwt
 
 ROOT = Path(__file__).resolve().parent.parent
-COMPOSE = ROOT / "deploy/compose/docker-compose.yml"
 RULES = ROOT / "deploy/config/trino/rules.json"
 env_file_path = ROOT / ".env"
 COLUMNS = ("name", "email", "phone", "address")
@@ -76,19 +73,13 @@ def rest_rows(base: str, secret: str, persona: str, agent: bool = False) -> list
 
 
 def sql_rows(env: dict[str, str], persona: str) -> list[dict]:
-    """The Cube SQL API has no host port (ports.toml), so psql runs in the postgres container (compose network)."""
+    """The Cube SQL API has no host port (ports.toml), so psql runs in the postgres pod."""
     query = f"SELECT {', '.join(COLUMNS)} FROM dim_customer LIMIT 5"
     psql = ["psql", "--csv", "-h", "cube", "-p", str(env["CPORT_CUBE_SQL"]), "-U", persona, "-d", "cube", "-c", query]
     secret = {"PGPASSWORD": env["CUBE_SQL_PASSWORD"]}
-    if os.environ.get("STACK") == "k8s":
-        from tests.e2e import stack  # kubectl exec, pinned to minikube; only this path needs it
+    from tests.e2e import stack  # kubectl exec, pinned to minikube
 
-        out = stack.K8s().exec("postgres", *psql, env=secret, timeout=90)
-    else:
-        cmd = ["docker", "compose", "-f", str(COMPOSE), "--profile", "*", "exec", "-T", "-e", "PGPASSWORD", "postgres"]
-        run_env = {**os.environ, **secret, "TRINO_AUTH": os.environ.get("TRINO_AUTH", "none")}
-        run_env["COMPOSE_ENV_FILES"] = os.environ.get("COMPOSE_ENV_FILES", str(env_file_path))
-        out = subprocess.run([*cmd, *psql], env=run_env, capture_output=True, text=True, timeout=90, check=False)
+    out = stack.K8s().exec("postgres", *psql, env=secret, timeout=90)
     if out.returncode:
         # kubectl adds its own last line, which would hide what psql said
         lines = [x for x in out.stderr.strip().splitlines() if not x.startswith("command terminated")]

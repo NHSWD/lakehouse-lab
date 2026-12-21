@@ -1,7 +1,7 @@
 """The running stack as the verify and demo scripts see it: exec, logs, ps and memory (issue #233).
 
 The backend is the minikube cluster of `make up` (ADR-0010); `STACK=k8s` is accepted and is the default.
-Services keep the names they had under Compose (the keys of SERVICES in scripts/kube). Stdlib only; kubectl is
+Services keep the names of the original Compose stack (the keys of SERVICES in scripts/kube). Stdlib only; kubectl is
 pinned to the context `minikube` and refused for any other cluster (scripts/k8s.py). K8s memory needs metrics-server;
 of the one-off `run`s only the clickstream producer exists there.
 """
@@ -23,8 +23,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SIZES = {"B": 1, "kB": 10**3, "KiB": 2**10, "MB": 10**6, "MiB": 2**20, "GB": 10**9, "GiB": 2**30}
 K8S_SIZES = {"Ki": 2**10, "Mi": 2**20, "Gi": 2**30}
 DECIMAL_SIZES = {"K": 10**3, "M": 10**6, "G": 10**9}
-SERVICES = k8s.SERVICES  # Compose service -> profile (= namespace) on K8s
-# where the chart's workload is not named after the Compose service, or is not a Deployment
+SERVICES = k8s.SERVICES  # service -> profile (= namespace) on K8s
+# where the chart's workload is not named after the service, or is not a Deployment
 WORKLOADS = {
     "seaweedfs": "seaweedfs-all-in-one",
     "trino": "trino-coordinator",
@@ -77,7 +77,7 @@ def _require_minikube() -> None:
 
 
 class K8s:
-    """The minikube cluster. A `ps` row has the keys of a Compose row; `Name` is "<namespace>/<pod>"."""
+    """The minikube cluster. A `ps` row has the keys of a `docker compose ps` row; `Name` is "<namespace>/<pod>"."""
 
     def __init__(self):
         _require_minikube()
@@ -86,7 +86,7 @@ class K8s:
         return _run(["kubectl", "--context", k8s.CONTEXT, *args], timeout, stdin)
 
     def target(self, service: str) -> tuple[str, str]:
-        """(namespace, kind/workload) of a Compose service."""
+        """(namespace, kind/workload) of a service."""
         if service not in SERVICES:
             raise StackError(f"no K8s workload for service {service!r}")
         kind = "statefulset" if service in STATEFULSETS else "job" if service in JOBS else "deployment"

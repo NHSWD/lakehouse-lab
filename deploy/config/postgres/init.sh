@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs once on first init of the data volume (ADR-0003 s2). Passwords come from the container environment, which Compose
+# Runs once on first init of the data volume (ADR-0003 s2). Passwords come from the container environment, which the chart
 # fills from .env; they are passed as psql variables, never written to a file.
 set -eu
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \

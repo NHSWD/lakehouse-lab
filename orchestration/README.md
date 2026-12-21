@@ -15,12 +15,12 @@ Dagster code location with the asset graph (ADR-0003 s6, ADR-0005). Two schedule
 | `iceberg_maintenance` | `spark/maintenance.py` | per table: `rewrite_data_files`, `rewrite_manifests`, `expire_snapshots`, `remove_orphan_files` (dry run by default, `prefix_listing`, orphans older than 24 h at least); pool `iceberg_writes`, so it never overlaps the sink. Job `maintenance`; run config `snapshot_max_age_hours`, `retain_last`, `tables`, `orphan_dry_run` |
 
 ## Run
-`make compose-up PROFILES=etl`, open the Dagster UI at http://127.0.0.1:3010 and choose **Materialize all** (or launch the job
+`make up PROFILES=etl` and `make forward PROFILES=etl`, open the Dagster UI at http://127.0.0.1:3010 and choose **Materialize all** (or launch the job
 `orders_pipeline`). From the command line:
 
 ```sh
-COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.yml --profile core --profile etl \
-  exec -T dagster-daemon dagster job launch -w /opt/dagster/home/workspace.yaml -j orders_pipeline
+kubectl --context minikube -n lakehouse-etl exec deploy/dagster-daemon -- \
+  dagster job launch -w /opt/dagster/home/workspace.yaml -j orders_pipeline
 ```
 
 The job `orders_pipeline` does not include the shop assets; launch `shop_pipeline` for them. Its run config is `day` of
@@ -43,13 +43,13 @@ ops:
 `day` (default 0) lands the simulated days up to that one. Changing `orders`, `seed`, `days` or `start_date` on a loaded
 stack needs a reset (`ingestion/README.md`).
 
-The code is baked into the image, so run `make compose-up PROFILES=etl` again after changing `ingestion/`, `orchestration/`,
+The code is baked into the image, so run `make up PROFILES=etl` again after changing `ingestion/`, `orchestration/`,
 `spark/` or `transform/`. The graph is checked by `sh scripts/smoke_etl.sh`.
 
 `daily_batch` runs the whole graph except maintenance. Maintenance: launch job `maintenance`; to expire fresh snapshots in a demo set `snapshot_max_age_hours: 0` and `retain_last: 1` under `ops.iceberg_maintenance.config`. Set `orphan_dry_run: false` only after a dry run reported the planted orphan.
 
 ## Exporter
 `exporter.py` publishes runs, asset checks and Iceberg table statistics for Prometheus (service `dagster-exporter`, profile
-`obs`, see `deploy/compose/README.md`). It uses `prometheus_client` and the `trino` client (image in
+`obs`, see `docs/runbooks/m4.md`). It uses `prometheus_client` and the `trino` client (image in
 `deploy/images/dagster-exporter/`) and does not import Dagster. A new dbt model or bronze table must be added to `TABLES`
 (a unit test fails otherwise).

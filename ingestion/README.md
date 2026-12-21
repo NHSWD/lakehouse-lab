@@ -38,14 +38,14 @@ generated with another seed, start date or number of days, start the API with th
 PII columns (`shop.PII_COLUMNS`: name, email, phone, address) are fake and are tagged in dbt for M3 masking.
 
 ## Clickstream producer
-A one-shot Compose service that `make up` never starts (`scale: 0`, 64 MiB, the budget guard counts it as 0 and ADR-0005 s8
+A one-shot Job of the `etl` chart that `make up` never starts (`enabled: false`, 64 MiB, the budget guard counts it as 0 and ADR-0005 s8
 reserves it by hand). It creates the topic `clickstream` with 3 partitions if missing (so a consumer cannot create it with the
 wrong count), sends the events keyed by `session_id`, waits for every acknowledgement and exits non-zero if one fails.
 Run it from the repo root with the stack up:
 
 ```sh
-COMPOSE_ENV_FILES="$PWD/.env" docker compose -f deploy/compose/docker-compose.yml --profile core --profile etl \
-  run --rm --no-deps clickstream-producer [--events N] [--seed S]
+kubectl --context minikube -n lakehouse-etl exec deploy/dagster-daemon -- \
+  python -m ingestion.clickstream [--events N] [--seed S]
 ```
 
 Default 100,000 events, seed 42 (`CLICKSTREAM_EVENTS` overrides the default); `event_id` is `E` + the 1-based position, so the

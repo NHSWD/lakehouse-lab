@@ -2,7 +2,7 @@
 # Idempotent: buckets, catalog, pipeline principal + grants, namespaces (ADR-0003 s3, s4). Safe to re-run.
 # Uses only curl (image curlimages/curl has no jq): JSON is built with printf and tokens are cut out with sed.
 set -eu
-# Endpoints, region and catalog name come from the container environment (Compose, from .env): nothing is hard-coded.
+# Endpoints, region and catalog name come from the container environment (the chart, from .env): nothing is hard-coded.
 POLARIS="${POLARIS_URL:?}"
 S3="${S3_ENDPOINT:?}"
 REGION="${S3_REGION:?}"
@@ -38,7 +38,7 @@ api() {
 ok_or_exists() { case "$2" in 2??|409) echo "$1: ok ($2)";; *) echo "$1: HTTP $2" >&2; cat /tmp/resp >&2; exit 1;; esac; }
 
 # --- catalog (drop-with-purge: Trino and dbt-trino drop tables with purge=true, which Polaris refuses by default;
-# the property applies at creation, an existing catalog keeps its properties: `make compose-down` + volume removal to reset)
+# the property applies at creation, an existing catalog keeps its properties: `make reset CONFIRM=yes` to reset)
 body=$(printf '{"catalog":{"name":"%s","type":"INTERNAL","properties":{"default-base-location":"s3://%s/","polaris.config.drop-with-purge.enabled":"true"},"storageConfigInfo":{"storageType":"S3","allowedLocations":["s3://%s/"],"endpoint":"%s","endpointInternal":"%s","pathStyleAccess":true,"stsUnavailable":true,"region":"%s"}}}' "$CAT" "$WAREHOUSE" "$WAREHOUSE" "$S3" "$S3" "$REGION")
 ok_or_exists "catalog $CAT" "$(api POST /catalogs "$body")"
 

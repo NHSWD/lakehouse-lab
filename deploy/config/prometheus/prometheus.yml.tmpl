@@ -1,6 +1,6 @@
 # Prometheus scrape config (ADR-0007 s6). The ${CPORT_*} placeholders are filled from the container
-# environment by the service entrypoint in docker-compose.yml (Prometheus has no env expansion of its own). Targets are Compose service names; nothing here is published to the host.
-# trino.yml.tmpl (the Trino job) is appended when `make compose-up` starts governance, so it must stay the last section here.
+# environment by the service entrypoint in deploy/k8s/obs (Prometheus has no env expansion of its own). Targets are service names; nothing here is published to the host.
+# trino.yml.tmpl (the Trino job) is appended when `make up` installs governance, so it must stay the last section here.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s

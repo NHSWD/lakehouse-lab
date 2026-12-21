@@ -2,7 +2,7 @@
 
 `AI_LLM_PROVIDER`: `ollama` (default, host-native), `anthropic` (off: needs ANTHROPIC_API_KEY, paid use is a `decision`
 issue) or `fake` (unit tests and CI).
-Model names and the Ollama URL have no defaults here: they come from .env (see .env.example; compose passes them).
+Model names and the Ollama URL have no defaults here: they come from .env (see .env.example; the chart passes them).
 Heavy imports are lazy so the chat container only loads what it uses.
 """
 

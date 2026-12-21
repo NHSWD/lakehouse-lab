@@ -20,5 +20,5 @@ COPY --chown=jupyter:jupyter notebooks/ /home/jupyter/work/
 # installed as the runtime user, else DuckDB does not find them; nothing is downloaded at run time
 RUN python -c "import duckdb; c = duckdb.connect(); c.execute('INSTALL httpfs'); c.execute('INSTALL iceberg'); c.execute('INSTALL avro')"
 
-# login is by JUPYTER_TOKEN from the environment; Compose refuses to start without it
+# login is by JUPYTER_TOKEN from the environment; the pod does not start without it
 CMD ["jupyter", "lab", "--ip=0.0.0.0", "--no-browser"]

@@ -27,7 +27,7 @@ class SecuritySmoke(SmokeBase):
         return json.loads(self.c.kubectl("get", kind, "-A", "-o", "json"))["items"]
 
     def not_published(self) -> None:
-        """The Compose checks on published ports: here nothing leaves the cluster except through a port-forward."""
+        """Nothing leaves the cluster except through a port-forward."""
         ours = lambda o: o["metadata"]["namespace"].startswith(NS_PREFIX)  # noqa: E731
         bad = [
             f"service {s['metadata']['name']}"

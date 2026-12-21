@@ -4,14 +4,8 @@
 # volume works without `make reset`. Passwords reach psql through the container environment (`\getenv`), never on a command
 # line or in a file; an existing role gets the current .env password.
 set -eu
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-COMPOSE_ENV_FILES="${COMPOSE_ENV_FILES:-$ROOT/.env}"
-export COMPOSE_ENV_FILES
-set -a; . "$COMPOSE_ENV_FILES"; set +a
-: "${SUPERSET_DB_PASSWORD:?run make env}" "${EXPORTER_DB_PASSWORD:?run make env}"
-docker compose -f "$ROOT/deploy/compose/docker-compose.yml" --profile core exec -T \
-  -e SUPERSET_DB_PASSWORD -e EXPORTER_DB_PASSWORD postgres \
-  sh -c 'psql -v ON_ERROR_STOP=1 --quiet --username "${POSTGRES_USER:-postgres}" --dbname postgres' <<'SQL'
+: "${SUPERSET_DB_PASSWORD:?set}" "${EXPORTER_DB_PASSWORD:?set}"
+sh -c 'psql -v ON_ERROR_STOP=1 --quiet --username "${POSTGRES_USER:-postgres}" --dbname postgres' <<'SQL'
 \getenv ss_pw SUPERSET_DB_PASSWORD
 \getenv ex_pw EXPORTER_DB_PASSWORD
 SELECT 'CREATE ROLE superset LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'superset') \gexec

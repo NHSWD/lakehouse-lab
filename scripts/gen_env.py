@@ -79,7 +79,7 @@ LATE_SECRETS = (
 )
 USER_SUPPLIED = ("LANGSMITH_API_KEY",)  # stays empty: the user brings the key (ADR-0009 s4), never generated
 TLS_DIR = ROOT / "deploy" / "config" / "trino" / "tls"
-TLS_SANS = "DNS:localhost,DNS:trino,IP:127.0.0.1"  # ADR-0006 s3: host clients and the Compose service name
+TLS_SANS = "DNS:localhost,DNS:trino,IP:127.0.0.1"  # ADR-0006 s3: host clients and the in-cluster service name
 
 
 def port_var(name: str, prefix: str = "PORT_") -> str:
@@ -97,7 +97,7 @@ def read_values(text: str) -> dict[str, str]:
 
 
 def load_ports(path: Path) -> dict[str, int]:
-    """`PORT_<NAME>` -> port for every `[profiles.*]` entry; of every profile, as Compose interpolates all services."""
+    """`PORT_<NAME>` -> port for every `[profiles.*]` entry; of every profile, one `.env` serves every profile."""
     with open(path, "rb") as f:
         data = tomllib.load(f)
     profiles, container = data.get("profiles", {}), data.get("container", {})
@@ -130,7 +130,7 @@ def om_password_ok(value: str) -> bool:
 
 def random_value(name: str) -> str:
     if name == "OPENMETADATA_ADMIN_PASSWORD":
-        # "Om1@" supplies upper, lower, digit and special; `@` needs no quoting in .env, Compose or sh
+        # "Om1@" supplies upper, lower, digit and special; `@` needs no quoting in .env, the chart or sh
         return "Om1@" + secrets.token_hex(24)
     # hex: safe in JDBC URLs, JSON and shell; S3 access key is 20 chars, everything else 32 or 48
     if name.endswith("COOKIE_SECRET"):

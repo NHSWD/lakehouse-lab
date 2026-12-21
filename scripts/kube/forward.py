@@ -76,7 +76,7 @@ def forwarding(c: Cluster, profiles: Sequence[str], timeout: float = 60) -> Iter
     ports = tomllib.loads((c.root / "deploy" / "ports.toml").read_text())
     busy = [hp for _, _, hp, _ in forward_plan(ports, profiles) if listening(hp)]
     if busy:
-        raise Refused(f"ports {busy} are in use: stop make forward (or the Compose stack) first")
+        raise Refused(f"ports {busy} are in use: stop make forward first")
     procs = start(c, profiles)
     try:
         end = time.monotonic() + timeout
