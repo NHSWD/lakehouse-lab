@@ -164,5 +164,5 @@ trino: # trinodb/trino 484, coordinator only; /etc/trino comes from deploy/confi
       https: {servicePort: 8443, name: https, port: 8443, protocol: TCP}
     resources:
       requests: {memory: 2928Mi}
-      limits: {memory: 3328Mi}
+      limits: {memory: 3520Mi}
   serviceAccount: {create: false}

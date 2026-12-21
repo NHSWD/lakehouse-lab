@@ -152,9 +152,10 @@ def test_container_ports_match_ports_toml(rendered, workload):
 
 @needs_charts
 def test_requests_never_exceed_limits_and_fit_the_quota(rendered):
-    """The quota counts every pod that has not finished: the long-running ones plus, at worst, the largest Job."""
+    """The quota counts every pod that has not finished: the long-running ones plus, at worst, the largest Job.
+    core is the exception: a fresh install creates both Polaris Jobs together."""
     for chart, docs in rendered.items():
-        req = lim = job = 0
+        req = lim = job = jobs = 0
         for d in workloads(docs):
             for c in containers(d)[0]:
                 r = mem_bytes(c["resources"]["requests"]["memory"])
@@ -162,10 +163,12 @@ def test_requests_never_exceed_limits_and_fit_the_quota(rendered):
                 assert r <= limit, f"{d['metadata']['name']}/{c['name']}"
                 if d["kind"] == "Job":
                     job = max(job, limit)
+                    jobs += limit
                 else:
                     req, lim = req + r, lim + limit
         assert req <= BUDGETS["k8s"]["requests"][chart] * 2**30, f"{chart}: requests exceed [k8s.requests]"
-        assert lim + job <= BUDGETS["profiles"][chart] * 2**30, f"{chart}: limits exceed [profiles]"
+        peak = lim + (jobs if chart == "core" else job)
+        assert peak <= BUDGETS["profiles"][chart] * 2**30, f"{chart}: limits exceed [profiles]"
 
 
 @needs_charts

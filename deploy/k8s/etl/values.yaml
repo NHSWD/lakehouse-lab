@@ -24,7 +24,7 @@ workloads:
     envFrom: *envFrom
     env:
       - {name: SPARK_CONF_DIR, value: /run/spark-conf}
-    resources: {requests: {memory: 2080Mi}, limits: {memory: 3072Mi}}
+    resources: {requests: {memory: 2080Mi}, limits: {memory: 3456Mi}}
     podSecurityContext: {fsGroup: 185}
     waitFor: [{name: wait-catalog-init, http: "http://polaris-mgmt.lakehouse-core.svc.cluster.local:8182/q/health/ready"}]
     volumeMounts:
