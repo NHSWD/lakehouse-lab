@@ -167,7 +167,8 @@ def test_requests_never_exceed_limits_and_fit_the_quota(rendered):
                 else:
                     req, lim = req + r, lim + limit
         assert req <= BUDGETS["k8s"]["requests"][chart] * 2**30, f"{chart}: requests exceed [k8s.requests]"
-        assert lim + (jobs if chart == "core" else job) <= BUDGETS["profiles"][chart] * 2**30, f"{chart}: limits exceed [profiles]"
+        peak = lim + (jobs if chart == "core" else job)
+        assert peak <= BUDGETS["profiles"][chart] * 2**30, f"{chart}: limits exceed [profiles]"
 
 
 @needs_charts
