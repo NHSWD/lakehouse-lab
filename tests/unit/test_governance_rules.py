@@ -192,6 +192,8 @@ def test_openmetadata_sign_in_and_its_headless_admin():
     svc = clients["svc-om-ingest"]
     assert svc["serviceAccountsEnabled"] and not svc["standardFlowEnabled"]
     assert "email" not in svc["defaultClientScopes"]  # OpenMetadata refuses email_verified=false
+    # OpenMetadata refuses a token whose audience is not its own client
+    assert [m["config"]["included.client.audience"] for m in svc["protocolMappers"]] == ["openmetadata"]
     chart = (ROOT / "deploy" / "k8s" / "governance" / "values.yaml").read_text()
     assert "initialAdmins: [service-account-svc-om-ingest]" in chart
     assert "jwtPrincipalClaims: [preferred_username]" in chart

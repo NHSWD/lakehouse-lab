@@ -162,6 +162,7 @@ Tag: **team** (inside M8 as added by the executive; no new port, dependency or R
   OpenMetadata's `ingestion-bot` and does the ingestion and the checks as that bot.
 - Accounts are named after `preferred_username`. The default order starts with `email`, which a Keycloak user can change in the
   account console and could so take the name of another account.
+- OpenMetadata accepts only tokens whose audience is its client, so `svc-om-ingest` has an audience mapper for `openmetadata`.
 - `svc-om-ingest` has no `email` scope: OpenMetadata refuses a token with `email_verified=false`, which a service account has.
 - A running realm is not re-imported: apply the two new clients with `python3 governance/apply_realm.py` (runbook `k8s.md`).
 - Unchanged: OpenMetadata signs its own tokens with the key pair bundled in the upstream image, and its port is on loopback only.
