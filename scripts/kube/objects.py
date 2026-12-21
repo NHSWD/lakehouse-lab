@@ -19,6 +19,7 @@ from .render import (
     split_env,
     tree_files,
 )
+from .scoping import TRINO_CLIENTS, WORKLOAD_SECRETS, secret_name
 
 
 def jwt_key_pair() -> dict[str, bytes]:
@@ -56,14 +57,20 @@ class Objects:
         values = read_env(Path(self.env_file()))
         plain, secret = split_env(values, profiles)
         conf = self.root / "deploy" / "config"
-        tls = conf / "trino" / "tls" / "trino.pem"
+        tls, ca = (conf / "trino" / "tls" / f for f in ("trino.pem", "ca.pem"))
         mode = "oauth2" if "governance" in profiles else "none"
         objs: list[dict] = []
         for p in profiles:
             n = ns(p)
-            objs += [render_configmap("lakehouse-env", n, plain), render_secret("lakehouse-secrets", n, secret)]
-            if tls.exists():
+            objs.append(render_configmap("lakehouse-env", n, plain))
+            objs += [
+                render_secret(secret_name(w), n, {k: secret[k] for k in keys if k in secret})
+                for w, keys in WORKLOAD_SECRETS[p].items()
+            ]
+            if p == "core" and tls.exists():
                 objs.append(render_secret("trino-tls", n, {"trino.pem": tls.read_text()}))
+            if p in TRINO_CLIENTS and ca.exists():
+                objs.append(render_secret("trino-ca", n, {"ca.pem": ca.read_text()}))
         n = ns("core")
         txt = lambda path: path.read_text()  # noqa: E731
         t = conf / "trino"

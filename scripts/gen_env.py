@@ -5,7 +5,7 @@ Every variable in the template with an empty value gets a random value; a non-em
 Each host port in deploy/ports.toml becomes `PORT_<NAME>`,
 each `[container]` port `CPORT_<NAME>`; a `${CPORT_<NAME>}` in a template default is written as that port. An existing
 file only gets the port variables, LATE_SECRETS and non-secret template defaults it lacks.
-Also creates Trino's self-signed TLS PEM (ADR-0006) when missing.
+Also creates Trino's self-signed TLS PEM (ADR-0006) and its certificate-only copy ca.pem when either is missing.
 Usage: gen_env.py [--example PATH] [--env PATH] [--ports-file PATH]
 [--tls-dir PATH]. Exit 0 ok, 2 on usage error. Stdlib only.
 """
@@ -132,14 +132,16 @@ def random_value(name: str) -> str:
 
 
 def ensure_tls(tls_dir: Path) -> None:
-    """Create Trino's self-signed PEM (key + certificate) once; never replaces an existing one (ADR-0006 s3).
+    """Create Trino's self-signed `trino.pem` (key + certificate, server only) and `ca.pem` (certificate only, for
+    clients) once; an existing pair is never replaced (ADR-0006 s3). A `trino.pem` without `ca.pem` comes from a setup
+    that handed the key to clients (docs/research/0009 F2), so both are made anew.
 
     Mode 0644 on purpose: the bind-mounted file must be readable by the `trino` user in the container (a Linux host
     would otherwise fail); the certificate only covers localhost, 127.0.0.1 and the service name, and the host
     ports bind 127.0.0.1. The private key is in the same file: demo only, never reuse this PEM outside this stack.
     """
-    pem = tls_dir / "trino.pem"
-    if pem.exists():
+    pem, ca = tls_dir / "trino.pem", tls_dir / "ca.pem"
+    if pem.exists() and ca.exists():
         return
     if not shutil.which("openssl"):
         print("gen_env: openssl not found: Trino's TLS certificate was not created", file=sys.stderr)
@@ -153,8 +155,11 @@ def ensure_tls(tls_dir: Path) -> None:
             check=True,
             capture_output=True,
         )
+        ca.unlink(missing_ok=True)  # never beside a key it does not belong to: a failure below is retried next run
         pem.write_bytes(crt.read_bytes() + key.read_bytes())
         pem.chmod(0o644)
+        ca.write_bytes(crt.read_bytes())
+        ca.chmod(0o644)
         print(f"{pem} created (self-signed, SAN {TLS_SANS})")
     except (OSError, subprocess.CalledProcessError) as e:
         print(f"gen_env: cannot create {pem}: {e}", file=sys.stderr)

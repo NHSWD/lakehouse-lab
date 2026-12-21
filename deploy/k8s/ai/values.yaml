@@ -11,9 +11,7 @@ waitImages:
   curl: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
   postgres: lakehouse/postgres:17.12-pgvector0.8.7
 
-commonEnvFrom: &envFrom
-  - configMapRef: {name: lakehouse-env}
-  - secretRef: {name: lakehouse-secrets}
+configEnv: &config {configMapRef: {name: lakehouse-env}} # non-secret .env values; secrets are per workload (scripts/kube/scoping.py)
 
 # Copies a ConfigMap whose keys are paths with "/" written as "--" (a ConfigMap key cannot hold a slash) into a directory tree.
 unflatten: &unflatten
@@ -28,9 +26,9 @@ workloads:
     image: lakehouse/postgres:17.12-pgvector0.8.7
     annotations: {helm.sh/hook: "pre-install,pre-upgrade", helm.sh/hook-delete-policy: before-hook-creation, helm.sh/hook-weight: "-5"}
     command: [sh, -c, 'for f in /sql/*.sql; do b=$(basename "$f" .sql); psql -v ON_ERROR_STOP=1 --quiet -h postgres -U postgres -d "${b#*-}" -f "$f" || exit 1; done']
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-ai-db}}]
     env:
-      - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: POSTGRES_PASSWORD}}}
+      - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-ai-db, key: POSTGRES_PASSWORD}}}
     resources: {requests: {memory: 64Mi}, limits: {memory: 128Mi}}
     waitFor: [{name: wait-postgres, pg: postgres}]
     volumes: [{name: sql, configMap: {name: db-bootstrap}}]
@@ -41,7 +39,7 @@ workloads:
     image: lakehouse/ai:1
     annotations: {helm.sh/hook: "pre-install,pre-upgrade", helm.sh/hook-delete-policy: before-hook-creation, helm.sh/hook-weight: "0"}
     command: [python, -m, ai.rag.index]
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-rag-index}}]
     resources: {requests: {memory: 64Mi}, limits: {memory: 768Mi}} # request 64Mi: on an upgrade chat (448Mi) already holds the quota; the limit is the real bound
     waitFor: [{name: wait-postgres, pg: postgres}]
     initContainers:
@@ -63,7 +61,7 @@ workloads:
     image: lakehouse/ai:1
     command: [python, /app/apps/chat/launch.py]
     ports: {http: 8501}
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-chat}}]
     env:
       - {name: CUBE_URL, value: "http://cube:4000"}
     resources: {requests: {memory: 448Mi}, limits: {memory: 1024Mi}}

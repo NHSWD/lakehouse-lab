@@ -137,7 +137,10 @@ def metadata_checks(wanted: tuple[tuple[str, str], ...] = METADATA_CRITERIA) -> 
     if code:
         return [("OpenMetadata: metadata ingestion", False, (out.strip().splitlines() or ["no output"])[-1])]
     args = ("audit-writer", "python", "-", "--verify")
-    p = demo_m2.on_stack("exec", *args, stdin=INGEST.read_text(), timeout=600)
+    # the audit-writer pod does not hold the OpenMetadata admin's secret: pass it on stdin
+    name = "KEYCLOAK_SVC_OM_INGEST_SECRET"
+    secret = {name: gen_env.read_values(demo_m2.env_path().read_text()).get(name, "")}
+    p = demo_m2.on_stack("exec", *args, stdin=INGEST.read_text(), env=secret, timeout=600)
     out = p.stdout + p.stderr
     print(out, flush=True)
     lines = parse_lines(out)

@@ -63,7 +63,7 @@ def trino_connection():
     env = os.environ
     common = {"catalog": env["POLARIS_CATALOG"], "schema": "gold"}
     if env.get("EVAL_TRINO_AUTH") == "oauth2":
-        pem = ROOT / "deploy" / "config" / "trino" / "tls" / "trino.pem"
+        pem = ROOT / "deploy" / "config" / "trino" / "tls" / "ca.pem"
         return connect(
             host="127.0.0.1",
             port=int(env["PORT_TRINO_HTTPS"]),

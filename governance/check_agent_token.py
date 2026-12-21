@@ -97,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     bearer = token(f"http://localhost:{env['PORT_KEYCLOAK']}", realm, form)
     trino = f"https://localhost:{env['PORT_TRINO_HTTPS']}"
-    pem = str(ROOT / "deploy" / "config" / "trino" / "tls" / "trino.pem")
+    pem = str(ROOT / "deploy" / "config" / "trino" / "tls" / "ca.pem")
     sql = (
         "SELECT principal, user_name, agent_account, client_tags, source "
         f"FROM {CATALOG}.audit.events WHERE event_type = 'query' AND principal = 'service-account-svc-cube' "

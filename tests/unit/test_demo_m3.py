@@ -155,6 +155,7 @@ def fake_metadata(monkeypatch, ingest_code=0, out="ok: pii classification on sil
     out += "ok: lineage landing -> bronze -> silver -> gold.fct_order_items\n"
     out += "ok: 2 Superset dashboard(s) trace to gold\n"
     calls = []
+    monkeypatch.setattr(demo_m3.demo_m2, "env_path", lambda: demo_m3.ROOT / ".env.example")  # a checkout has no .env
     monkeypatch.setattr(demo_m3, "run_script", lambda args: calls.append(args) or (ingest_code, "log\nboom\n"))
     done = subprocess.CompletedProcess([], 0, out, "")
     monkeypatch.setattr(demo_m3.demo_m2, "on_stack", lambda *a, **k: calls.append(a) or done)

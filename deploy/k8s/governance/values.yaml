@@ -3,16 +3,14 @@
 # (docs/runbooks/m5.md) x 1.25 rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
 # Upstream charts: keycloakx, oauth2-proxy (two releases), opensearch, openmetadata. Own template: audit-writer.
 # scripts/k8s.py creates the ConfigMaps lakehouse-env, keycloak-realm, audit-writer-code, oauth2-proxy-dagster-env and
-# oauth2-proxy-jupyter-env and the Secrets lakehouse-secrets, trino-tls, oauth2-proxy-dagster, oauth2-proxy-jupyter, openmetadata-oidc and openmetadata-jwt-keys.
-# Secrets are never in values: the charts read them from lakehouse-secrets (native Secret rendered from .env).
+# oauth2-proxy-jupyter-env and the Secrets lakehouse-<workload>, trino-ca, oauth2-proxy-dagster, oauth2-proxy-jupyter, openmetadata-oidc and openmetadata-jwt-keys.
+# Secrets are never in values: each workload reads its own Secret lakehouse-<workload> (rendered from .env).
 
 waitImages:
   curl: &curl curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
   postgres: lakehouse/postgres:17.12-pgvector0.8.7
 
-commonEnvFrom: &envFrom
-  - configMapRef: {name: lakehouse-env}
-  - secretRef: {name: lakehouse-secrets}
+configEnv: &config {configMapRef: {name: lakehouse-env}} # non-secret .env values; secrets are per workload (scripts/kube/scoping.py)
 
 keycloakx:
   fullnameOverride: keycloak
@@ -25,20 +23,20 @@ keycloakx:
   http: {relativePath: "/"}
   dbchecker: {enabled: false}
   database: {vendor: postgres, hostname: postgres, port: 5432, database: keycloak, username: keycloak,
-    existingSecret: lakehouse-secrets, existingSecretKey: KEYCLOAK_DB_PASSWORD}
+    existingSecret: lakehouse-keycloak, existingSecretKey: KEYCLOAK_DB_PASSWORD}
   serviceAccount: {create: false, automountServiceAccountToken: false}
   rbac: {create: false}
   metrics: {enabled: false}
   extraEnv: |
     - {name: KC_BOOTSTRAP_ADMIN_USERNAME, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: KEYCLOAK_ADMIN_USER}}}
-    - {name: KC_BOOTSTRAP_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: KEYCLOAK_ADMIN_PASSWORD}}}
+    - {name: KC_BOOTSTRAP_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-keycloak, key: KEYCLOAK_ADMIN_PASSWORD}}}
     - {name: PORT_KEYCLOAK, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: PORT_KEYCLOAK}}}
     - {name: KC_HOSTNAME, value: "http://localhost:$(PORT_KEYCLOAK)"}
     - {name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true"}
     - {name: JAVA_OPTS_KC_HEAP, value: "-Xmx640m"}
   extraEnvFrom: |
     - configMapRef: {name: lakehouse-env}
-    - secretRef: {name: lakehouse-secrets}
+    - secretRef: {name: lakehouse-keycloak}
   extraVolumes: |
     - {name: realm, configMap: {name: keycloak-realm}}
   extraVolumeMounts: |
@@ -99,7 +97,7 @@ openmetadata:
         databaseName: openmetadata_db
         auth:
           username: openmetadata
-          password: {secretRef: lakehouse-secrets, secretKey: OPENMETADATA_DB_PASSWORD}
+          password: {secretRef: lakehouse-openmetadata, secretKey: OPENMETADATA_DB_PASSWORD}
       pipelineServiceClientConfig: {enabled: false, airflow: {auth: {enabled: false}}}
       deployPipelinesConfig: {enabled: false} # no Airflow, no ingestion pipelines (ADR-0006 s5: metadata-ingest runs on demand)
       reindexConfig: {enabled: false}
@@ -164,9 +162,9 @@ workloads:
     image: lakehouse/postgres:17.12-pgvector0.8.7
     annotations: {helm.sh/hook: "pre-install,pre-upgrade", helm.sh/hook-delete-policy: before-hook-creation}
     command: [sh, -c, 'for f in /sql/*.sql; do b=$(basename "$f" .sql); psql -v ON_ERROR_STOP=1 --quiet -h postgres -U postgres -d "${b#*-}" -f "$f" || exit 1; done']
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-governance-db}}]
     env:
-      - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: POSTGRES_PASSWORD}}}
+      - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-governance-db, key: POSTGRES_PASSWORD}}}
     resources: {requests: {memory: 64Mi}, limits: {memory: 128Mi}}
     waitFor: [{name: wait-postgres, pg: postgres}]
     volumes: [{name: sql, configMap: {name: db-bootstrap}}]
@@ -176,12 +174,12 @@ workloads:
     image: python:3.13-alpine@sha256:45931069a444ca8586114b55e61868fea391bef37b12e01c456863a313b55e84
     command: [python, -u, /app/audit_writer.py]
     ports: {http: 8700}
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-audit-writer}}]
     env:
       - {name: AUDIT_WRITER_PORT, value: "8700"}
       - {name: AUDIT_CATALOG, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: POLARIS_CATALOG}}}
       - {name: TRINO_URL, value: "https://trino:8443"}
-      - {name: TRINO_CA, value: /etc/trino-tls/trino.pem}
+      - {name: TRINO_CA, value: /etc/trino-tls/ca.pem}
       - {name: KEYCLOAK_EVENTS_URL, value: "http://keycloak:8080/admin/realms/$(KEYCLOAK_REALM)/events"}
     resources: {requests: {memory: 64Mi}, limits: {memory: 128Mi}}
     waitFor:
@@ -189,10 +187,10 @@ workloads:
       - {name: wait-trino, http: "http://trino:8080/v1/info"}
     volumeMounts:
       - {name: code, mountPath: /app, readOnly: true}
-      - {name: trino-tls, mountPath: /etc/trino-tls, readOnly: true}
+      - {name: trino-ca, mountPath: /etc/trino-tls, readOnly: true}
     volumes:
       - {name: code, configMap: {name: audit-writer-code}}
-      - {name: trino-tls, secret: {secretName: trino-tls}}
+      - {name: trino-ca, secret: {secretName: trino-ca}}
     readinessProbe:
       httpGet: {path: /health, port: http}
       periodSeconds: 10
@@ -208,15 +206,15 @@ workloads:
     backoffLimit: 0
     restartPolicy: Never # a failed run keeps its pod, so its log can be read
     activeDeadlineSeconds: 800 # below the demos' script timeout (900 s)
-    envFrom: [{configMapRef: {name: lakehouse-env}}]
+    envFrom: [*config]
     env:
       - {name: OPENMETADATA_API, value: "http://openmetadata-server:8585/api"}
       - {name: DBT_MANIFEST, value: /data/manifest.json}
       - {name: DAGSTER_URL, value: "http://dagster-webserver:3000"}
       - {name: SUPERSET_URL, value: "http://superset:8088"} # skipped when the bi profile is not installed
-      - {name: KEYCLOAK_SVC_E2E_SECRET, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: KEYCLOAK_SVC_E2E_SECRET}}}
-      - {name: KEYCLOAK_SVC_OM_INGEST_SECRET, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: KEYCLOAK_SVC_OM_INGEST_SECRET}}}
-      - {name: SUPERSET_OM_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: SUPERSET_OM_PASSWORD}}}
+      - {name: KEYCLOAK_SVC_E2E_SECRET, valueFrom: {secretKeyRef: {name: lakehouse-openmetadata-ingestion, key: KEYCLOAK_SVC_E2E_SECRET}}}
+      - {name: KEYCLOAK_SVC_OM_INGEST_SECRET, valueFrom: {secretKeyRef: {name: lakehouse-openmetadata-ingestion, key: KEYCLOAK_SVC_OM_INGEST_SECRET}}}
+      - {name: SUPERSET_OM_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-openmetadata-ingestion, key: SUPERSET_OM_PASSWORD}}}
     resources: {requests: {memory: 128Mi}, limits: {memory: 1024Mi}}
     initContainers:
       - name: unzip-manifest
@@ -227,12 +225,12 @@ workloads:
     volumeMounts:
       - {name: code, mountPath: /app/governance, readOnly: true}
       - {name: data, mountPath: /data, readOnly: true}
-      - {name: trino-tls, mountPath: /etc/trino-tls, readOnly: true}
+      - {name: trino-ca, mountPath: /etc/trino-tls, readOnly: true}
     volumes:
       - {name: code, configMap: {name: ingest-code}}
       - {name: manifest-src, configMap: {name: dbt-manifest}}
       - {name: data, emptyDir: {}}
-      - {name: trino-tls, secret: {secretName: trino-tls}}
+      - {name: trino-ca, secret: {secretName: trino-ca}}
 
 aliases:
   keycloak: {selector: {app.kubernetes.io/name: keycloakx, app.kubernetes.io/instance: lh-governance}, ports: {http: {port: 8080, targetPort: http}}}

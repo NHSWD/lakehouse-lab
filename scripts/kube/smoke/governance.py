@@ -27,7 +27,7 @@ class GovernanceSmoke(SmokeBase):
             "assert json.loads(g('http://openmetadata:8585/api/v1/system/version'))['version']\n"
             "assert json.loads(g('http://opensearch:9200/_cluster/health'))['status'] in ('green', 'yellow')\n"
             "for p in ('dagster', 'jupyter'):\n    assert g(f'http://oauth2-proxy-{p}:4180/ping') == 'OK'\n"
-            "ctx = ssl.create_default_context(cafile='/etc/trino-tls/trino.pem')\n"
+            "ctx = ssl.create_default_context(cafile='/etc/trino-tls/ca.pem')\n"
             "req = u.Request('https://trino:8443/v1/statement', data=b'SELECT 1', headers={'X-Trino-User': 'x'})\n"
             "try:\n    u.urlopen(req, timeout=20, context=ctx)\n    raise SystemExit('Trino HTTPS answered without a token')\n"  # noqa: E501
             "except urllib.error.HTTPError as e:\n    assert e.code == 401, e.code\n"
@@ -117,7 +117,7 @@ class GovernanceSmoke(SmokeBase):
         self.ok(f"persona {persona} signs in to OpenMetadata through Keycloak; password login is refused")
 
     def trino_logins(self) -> None:
-        pem = str(self.c.root / "deploy/config/trino/tls/trino.pem")
+        pem = str(self.c.root / "deploy/config/trino/tls/ca.pem")
         tls = self.url("trino-https", scheme="https")
         info = json.loads(self.get(f"{tls}/v1/info", cafile=pem))
         if info.get("starting") is not False:
@@ -137,6 +137,7 @@ class GovernanceSmoke(SmokeBase):
         code = (
             f"g = {{'__name__': 'ingest'}}\nexec(compile({source!r}, 'ingest.py', 'exec'), g)\n"
             "import os, sys\napi = 'http://openmetadata-server:8585/api'\nos.environ['OPENMETADATA_API'] = api\n"
+            f"os.environ['KEYCLOAK_SVC_OM_INGEST_SECRET'] = {self.env['KEYCLOAK_SVC_OM_INGEST_SECRET']!r}\n"
             "h = {'Authorization': 'Bearer ' + g['om_token'](api)}\n"
             "try:\n    g['request']('GET', api + '/v1/services/databaseServices/name/' + g['TRINO_SERVICE'], headers=h)\n"  # noqa: E501
             "except RuntimeError as e:\n    if 'HTTP 404' not in str(e):\n        raise\n"

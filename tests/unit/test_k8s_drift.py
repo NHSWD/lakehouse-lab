@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 from scripts import k8s
+from scripts.kube.scoping import WORKLOAD_SECRETS
 
 ROOT = Path(__file__).resolve().parents[2]
 K8S = ROOT / "deploy" / "k8s"
@@ -194,6 +195,35 @@ def test_no_container_declares_an_env_name_twice(rendered):
             for c in spec["containers"] + spec.get("initContainers", []):
                 names = [e["name"] for e in c.get("env", [])]
                 assert len(names) == len(set(names)), f"{chart}/{d['metadata']['name']}/{c['name']}"
+
+
+@needs_charts
+def test_every_mounted_or_referenced_secret_belongs_to_the_workload_or_its_service(rendered):
+    """Also the pods of upstream charts, which tests/unit/test_kube_objects.py cannot see without helm."""
+    services = {
+        "core": {"polaris-persistence", "polaris-storage", "seaweedfs-s3-config", "trino-tls"},
+        "etl": {"trino-ca"},
+        "governance": {"trino-ca", "openmetadata-oidc", "openmetadata-jwt-keys"}
+        | {"oauth2-proxy-dagster", "oauth2-proxy-jupyter"},
+        "bi": {"trino-ca"},
+        "ai": set(),
+        "obs": {"trino-ca", "svc-prom", "grafana-admin"},
+    }
+    for chart, docs in rendered.items():
+        own = {f"lakehouse-{w}" for w in WORKLOAD_SECRETS[chart]}
+        chart_made = {d["metadata"]["name"] for d in docs if d["kind"] == "Secret"}
+        for d in workloads(docs):
+            spec = d["spec"]["template"]["spec"]
+            used = {v["secret"]["secretName"] for v in spec.get("volumes") or [] if "secret" in v}
+            for c in spec["containers"] + (spec.get("initContainers") or []):
+                used |= {e["secretRef"]["name"] for e in c.get("envFrom") or [] if "secretRef" in e}
+                refs = [e.get("valueFrom", {}).get("secretKeyRef") for e in c.get("env") or []]
+                used |= {r["name"] for r in refs if r}
+                for r in filter(None, refs):
+                    workload = r["name"].removeprefix("lakehouse-")
+                    if r["name"] in own:
+                        assert r["key"] in WORKLOAD_SECRETS[chart][workload], (d["metadata"]["name"], r)
+            assert used <= own | services[chart] | chart_made, (chart, d["metadata"]["name"], used)
 
 
 @needs_charts

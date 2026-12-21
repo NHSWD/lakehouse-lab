@@ -109,7 +109,7 @@ def derived_env(values: dict[str, str], profiles: Sequence[str]) -> dict[str, st
         "TRINO_HTTP_PORT": cp("TRINO"),
         "TRINO_HTTPS_PORT": cp("TRINO_HTTPS"),
         "TRINO_TLS_PORT": cp("TRINO_HTTPS"),
-        "TRINO_CA": "/etc/trino-tls/trino.pem",
+        "TRINO_CA": "/etc/trino-tls/ca.pem",
         "TRINO_AUTH": "none",
         "KEYCLOAK_TOKEN_URL": f"http://keycloak:{values.get('CPORT_KEYCLOAK', '8080')}/realms/{realm}"
         "/protocol/openid-connect/token",
