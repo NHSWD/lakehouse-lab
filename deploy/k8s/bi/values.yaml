@@ -3,15 +3,13 @@
 # (docs/runbooks/m5.md) x 1.25 rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
 # Own templates for Cube and Superset (ADR-0010 s2 fallback, see the s2 amendment): the Superset operator pod would not fit this
 # namespace quota. scripts/k8s.py creates cube-conf, cube-model, superset-assets and superset-code (ConfigMaps), db-bootstrap
-# and the Secrets lakehouse-secrets and trino-tls. superset-init is a Helm hook (weight 0) after bi-db (weight -5).
+# and the Secrets lakehouse-<workload> and trino-ca. superset-init is a Helm hook (weight 0) after bi-db (weight -5).
 
 waitImages:
   curl: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
   postgres: lakehouse/postgres:17.12-pgvector0.8.7
 
-commonEnvFrom: &envFrom
-  - configMapRef: {name: lakehouse-env}
-  - secretRef: {name: lakehouse-secrets}
+configEnv: &config {configMapRef: {name: lakehouse-env}} # non-secret .env values; secrets are per workload (scripts/kube/scoping.py)
 
 # Copies a ConfigMap whose keys are paths with "/" written as "--" (a ConfigMap key cannot hold a slash) into a directory tree.
 unflatten: &unflatten
@@ -26,9 +24,9 @@ workloads:
     image: lakehouse/postgres:17.12-pgvector0.8.7
     annotations: {helm.sh/hook: "pre-install,pre-upgrade", helm.sh/hook-delete-policy: before-hook-creation, helm.sh/hook-weight: "-5"}
     command: [sh, -c, 'for f in /sql/*.sql; do b=$(basename "$f" .sql); psql -v ON_ERROR_STOP=1 --quiet -h postgres -U postgres -d "${b#*-}" -f "$f" || exit 1; done']
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-bi-db}}]
     env:
-      - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: POSTGRES_PASSWORD}}}
+      - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-bi-db, key: POSTGRES_PASSWORD}}}
     resources: {requests: {memory: 64Mi}, limits: {memory: 128Mi}}
     waitFor: [{name: wait-postgres, pg: postgres}]
     volumes: [{name: sql, configMap: {name: db-bootstrap}}]
@@ -38,18 +36,18 @@ workloads:
     kind: Deployment
     image: cubejs/cube:v1.8.42@sha256:aa67717a00e00e5fa68319750846a96431ce28b0bf6ae77a3e1555e6fb0e6b10
     ports: {api: 4000, sql: 15432}
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-cube}}]
     env:
       - {name: CUBEJS_DEV_MODE, value: "false"}
       - {name: CUBEJS_TELEMETRY, value: "false"}
       - {name: CUBEJS_CACHE_AND_QUEUE_DRIVER, value: memory}
-      - {name: CUBEJS_API_SECRET, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: CUBE_API_SECRET}}}
+      - {name: CUBEJS_API_SECRET, valueFrom: {secretKeyRef: {name: lakehouse-cube, key: CUBE_API_SECRET}}}
       - {name: CUBEJS_PG_SQL_PORT, value: "15432"}
       - {name: CUBEJS_DB_TYPE, value: trino}
       - {name: CUBEJS_DB_HOST, value: trino}
       - {name: CUBEJS_DB_PORT, value: "8443"}
       - {name: CUBEJS_DB_SSL, value: "true"}
-      - {name: CUBEJS_DB_SSL_CA, value: /etc/trino-tls/trino.pem}
+      - {name: CUBEJS_DB_SSL_CA, value: /etc/trino-tls/ca.pem}
       - {name: CUBEJS_DB_PRESTO_CATALOG, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: POLARIS_CATALOG}}}
       - {name: CUBEJS_DB_NAME, value: gold}
     resources: {requests: {memory: 640Mi}, limits: {memory: 768Mi}}
@@ -61,12 +59,12 @@ workloads:
     volumeMounts:
       - {name: conf, mountPath: /cube/conf/cube.js, subPath: cube.js, readOnly: true}
       - {name: model, mountPath: /cube/conf/model, readOnly: true}
-      - {name: trino-tls, mountPath: /etc/trino-tls, readOnly: true}
+      - {name: trino-ca, mountPath: /etc/trino-tls, readOnly: true}
     volumes:
       - {name: conf, configMap: {name: cube-conf}}
       - {name: model-src, configMap: {name: cube-model}}
       - {name: model, emptyDir: {}}
-      - {name: trino-tls, secret: {secretName: trino-tls}}
+      - {name: trino-ca, secret: {secretName: trino-ca}}
     readinessProbe:
       httpGet: {path: /readyz, port: api}
       periodSeconds: 10
@@ -92,7 +90,7 @@ workloads:
         (superset fab create-user --role Alpha --username svc-om --firstname Open --lastname Metadata --email svc-om@superset.local
         --password "$SUPERSET_OM_PASSWORD" || superset fab reset-password --username svc-om --password "$SUPERSET_OM_PASSWORD") &&
         python /app/import_assets.py
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-superset-init}}]
     env:
       - {name: SUPERSET_DB_HOST, value: postgres}
       - {name: SUPERSET_DB_PORT, value: "5432"}
@@ -117,7 +115,7 @@ workloads:
     image: lakehouse/superset:6.1.0
     command: [/usr/bin/run-server.sh]
     ports: {http: 8088}
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-superset}}]
     env:
       - {name: SUPERSET_PORT, value: "8088"}
       - {name: SERVER_WORKER_AMOUNT, value: "1"}

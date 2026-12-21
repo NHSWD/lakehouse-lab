@@ -1,7 +1,7 @@
 # core profile, release lh-core, namespace lakehouse-core (ADR-0010). tests/unit/test_k8s_drift.py checks images, memory
 # limits and ports against scripts/k8s.py, the Dockerfiles, deploy/ports.toml and deploy/budgets.toml. Requests are the measured
 # peak (docs/runbooks/m5.md) x 1.25, at least 64Mi, rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
-# Secrets and service config files never appear here: scripts/k8s.py creates the Secrets lakehouse-secrets, polaris-persistence,
+# Secrets and service config files never appear here: scripts/k8s.py creates the Secrets lakehouse-<workload>, polaris-persistence,
 # polaris-storage, seaweedfs-s3-config and trino-tls, and the ConfigMaps lakehouse-env, trino-config, polaris-scripts and
 # postgres-init (ADR-0010 s5). Two values are set at install time: trino.catalogs.<POLARIS_CATALOG> (--set-file).
 
@@ -9,16 +9,14 @@ waitImages: # init containers that wait for a dependency (ADR-0010 s5); the curl
   curl: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
   postgres: lakehouse/postgres:17.12-pgvector0.8.7
 
-commonEnvFrom: &envFrom # every own workload reads the non-secret .env values and the secrets of its namespace
-  - configMapRef: {name: lakehouse-env}
-  - secretRef: {name: lakehouse-secrets}
+configEnv: &config {configMapRef: {name: lakehouse-env}} # non-secret .env values; secrets are per workload (scripts/kube/scoping.py)
 
 workloads:
   postgres:
     kind: StatefulSet
     image: lakehouse/postgres:17.12-pgvector0.8.7 # built from deploy/images/postgres by scripts/k8s.py (minikube image build)
     ports: {postgres: 5432}
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-postgres}}]
     env:
       - {name: PGDATA, value: /var/lib/postgresql/data/pgdata} # a subdirectory: the PVC root may hold lost+found
     resources: {requests: {memory: 272Mi}, limits: {memory: 512Mi}}
@@ -43,7 +41,7 @@ workloads:
     kind: Job
     image: apache/polaris-admin-tool:1.9.1@sha256:813fddcd6e335e31e754d50fd47c3a3fb3e7fbbd20f015556a45990152c57e56
     command: [/bin/sh, /bootstrap.sh]
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-polaris-bootstrap}}]
     env: &polarisdb
       - {name: POLARIS_PERSISTENCE_TYPE, value: relational-jdbc}
       - {name: QUARKUS_DATASOURCE_DB_KIND, value: postgresql}
@@ -62,7 +60,7 @@ workloads:
     kind: Job
     image: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
     command: [/bin/sh, /catalog-init.sh]
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-polaris-catalog-init}}]
     resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
     waitFor:
       - {name: wait-polaris, http: "http://polaris-mgmt:8182/q/health/ready"}
@@ -153,7 +151,7 @@ trino: # trinodb/trino 484, coordinator only; /etc/trino comes from deploy/confi
     workers: 0
   catalogs: {}
   additionalCatalogs: {} # trino.catalogs.<POLARIS_CATALOG> is set from deploy/config/trino/catalog by scripts/k8s.py
-  envFrom: *envFrom
+  envFrom: [*config, {secretRef: {name: lakehouse-trino}}]
   env:
     - {name: TRINO_HTTP_PORT, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: CPORT_TRINO}}}
     - {name: TRINO_HTTPS_PORT, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: CPORT_TRINO_HTTPS}}}

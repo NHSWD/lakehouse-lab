@@ -356,14 +356,25 @@ def up_calls(tmp_path, monkeypatch, releases: str) -> list:
 def test_up_replaces_only_the_pods_of_a_rebuilt_image_without_a_surge(tmp_path, monkeypatch):
     calls = up_calls(tmp_path, monkeypatch, "lh-core\n")
     assert not [a for a in calls if "restart" in a], "rollout restart surges past the namespace quota"
-    assert [a[a.index("delete") :] for a in calls if "delete" in a] == [["delete", "pod", "superset-1", "--wait=true"]]
+    deletes = [a[a.index("delete") :] for a in calls if "delete" in a and "secret" not in a]
+    assert deletes == [["delete", "pod", "superset-1", "--wait=true"]]
     status = [a[a.index("rollout") :] for a in calls if "rollout" in a]
     assert status == [["rollout", "status", "deployment.apps/superset", "--timeout=10m"]]
 
 
+def test_up_removes_the_shared_secrets_except_where_an_old_release_still_runs(tmp_path, monkeypatch):
+    def removed(calls):
+        return {a[a.index("-n") + 1]: a[a.index("secret") + 1 : -1] for a in calls if "delete" in a and "secret" in a}
+
+    assert removed(up_calls(tmp_path, monkeypatch, "lh-x\n")) == {"lakehouse-core": ["lakehouse-secrets"]}
+    gone = removed(up_calls(tmp_path, monkeypatch, ""))
+    assert set(gone) == {k8s.ns(p) for p in k8s.SUPPORTED}
+    assert gone["lakehouse-ai"] == ["lakehouse-secrets", "trino-tls"]
+
+
 def test_up_replaces_no_pod_of_a_new_release(tmp_path, monkeypatch):
     calls = up_calls(tmp_path, monkeypatch, "")
-    assert not [a for a in calls if "delete" in a or "rollout" in a]
+    assert not [a for a in calls if ("delete" in a and "secret" not in a) or "rollout" in a]
 
 
 def up_with_env(tmp_path, monkeypatch, mode: str, releases: str = "lh-core\n") -> list:
@@ -380,13 +391,16 @@ def up_with_env(tmp_path, monkeypatch, mode: str, releases: str = "lh-core\n") -
         pod("secret-1", envFrom=[{"secretRef": {"name": "lakehouse-secrets"}}]),
         pod("plain-1"),
     ]
+    mounted = pod("volume-1")
+    mounted["spec"]["volumes"] = [{"name": "s", "secret": {"secretName": "lakehouse-secrets"}}]
+    pods.append(mounted)
 
     def fake(argv, stdin, timeout):
         if argv[0] == "helm" and "list" in argv:
             return 0, releases, ""
         if "pods" in argv:
             return 0, json.dumps({"items": pods}), ""
-        if "delete" in argv:
+        if "delete" in argv and "pod" in argv:
             deleted.extend(argv[argv.index("pod") + 1 : -1])
         return 0, "Running" if "status" in argv else "", ""
 
@@ -419,7 +433,7 @@ def test_up_replaces_the_pods_that_read_changed_env(tmp_path, monkeypatch):
 
 
 def test_up_replaces_env_readers_of_a_release_with_no_record(tmp_path, monkeypatch):
-    assert up_with_env(tmp_path, monkeypatch, "none") == ["from-1", "key-1", "secret-1"]
+    assert up_with_env(tmp_path, monkeypatch, "none") == ["from-1", "key-1", "secret-1", "volume-1"]
 
 
 @pytest.mark.parametrize(

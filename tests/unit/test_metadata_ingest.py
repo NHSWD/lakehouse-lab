@@ -15,7 +15,7 @@ ENV = {
     "TRINO_HOST": "trino",
     "TRINO_TLS_PORT": "8443",
     "POLARIS_CATALOG": "polaris",
-    "TRINO_CA": "/etc/trino-tls/trino.pem",
+    "TRINO_CA": "/etc/trino-tls/ca.pem",
     "DAGSTER_URL": "http://dagster-webserver:3000",
 }
 
@@ -61,7 +61,7 @@ def test_trino_workflow_logs_in_as_the_service_account_and_reads_only_the_star_s
     assert conn["authType"] == {"jwt": "TOKEN"}
     assert conn["username"] == "service-account-svc-e2e"
     assert conn["hostPort"] == "trino:8443"
-    assert conn["verify"] == "/etc/trino-tls/trino.pem"  # verified, never disabled
+    assert conn["verify"] == "/etc/trino-tls/ca.pem"  # verified, never disabled
     schemas = cfg["source"]["sourceConfig"]["config"]["schemaFilterPattern"]["includes"]
     assert schemas == ["^bronze$", "^silver$", "^gold$"]
     assert cfg["workflowConfig"]["openMetadataServerConfig"]["securityConfig"] == {"jwtToken": "OMJWT"}

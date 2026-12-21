@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     realm = env["KEYCLOAK_REALM"]
     keycloak = f"http://localhost:{env['PORT_KEYCLOAK']}"
     trino = f"https://localhost:{env['PORT_TRINO_HTTPS']}"
-    pem = str(ROOT / "deploy" / "config" / "trino" / "tls" / "trino.pem")
+    pem = str(ROOT / "deploy" / "config" / "trino" / "tls" / "ca.pem")
     failures: list[str] = []
 
     def expect(label: str, ok: bool, detail: object = "") -> None:

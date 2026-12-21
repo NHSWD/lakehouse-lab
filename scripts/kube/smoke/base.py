@@ -96,9 +96,9 @@ class SmokeBase:
     def svc_token(self) -> str:
         """Keycloak client-credentials token of svc-e2e, fetched from inside the cluster (Trino needs a login with governance)."""  # noqa: E501
         code = (
-            "import json, os, urllib.parse as p, urllib.request as u\n"
+            "import json, urllib.parse as p, urllib.request as u\n"
             "b = p.urlencode({'grant_type': 'client_credentials', 'client_id': 'svc-e2e',"
-            " 'client_secret': os.environ['KEYCLOAK_SVC_E2E_SECRET']}).encode()\n"
+            f" 'client_secret': {self.env['KEYCLOAK_SVC_E2E_SECRET']!r}}}).encode()\n"
             f"r = u.urlopen('http://keycloak:8080/realms/{self.env['KEYCLOAK_REALM']}/protocol/openid-connect/token', b, timeout=20)\n"  # noqa: E501
             "print(json.load(r)['access_token'])\n"
         )  # noqa: E501

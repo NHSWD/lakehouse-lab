@@ -60,6 +60,16 @@ Creating the cluster writes the etcd encryption key to `~/.minikube/files/var/li
 `minikube delete` alone does not, and the next new cluster then reuses the key. minikube copies that tree into every profile on the machine. `make smoke` checks that
 the stored Secrets are ciphertext.
 
+## Which workload holds which secret
+Each workload reads its own Secret `lakehouse-<workload>`; the key lists are in `scripts/kube/scoping.py`. A workload that
+needs a new value from `.env` gets it there. Only Trino holds its TLS key (`trino.pem`, Secret `trino-tls`, core); clients
+get the certificate (`ca.pem`, Secret `trino-ca`), on the host too.
+
+A setup from before this split is moved by the next `make up`: it makes a new Trino key pair (a `trino.pem` without a
+`ca.pem` beside it was handed to clients) and deletes the old shared Secrets. Pass every installed profile, so that all
+clients get the new certificate. A second checkout that has only the old `trino.pem` needs both files from the checkout
+that started the stack.
+
 ## M7 demo
 ```sh
 make reset CONFIRM=yes    # clean state: deletes the cluster, the data volumes and .env

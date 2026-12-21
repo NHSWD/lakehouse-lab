@@ -142,9 +142,14 @@ def test_tls_pem_is_created_once_with_the_sans(tmp_path):
     pem = tls / "trino.pem"
     text = pem.read_text()
     assert "BEGIN CERTIFICATE" in text and "PRIVATE KEY" in text
-    assert sorted(p.name for p in tls.iterdir()) == ["trino.pem"]  # temp files removed
+    ca = (tls / "ca.pem").read_text()
+    assert "PRIVATE KEY" not in ca and text.startswith(ca)  # the same certificate, without the key
+    assert sorted(p.name for p in tls.iterdir()) == ["ca.pem", "trino.pem"]  # temp files removed
     assert gen_env.main(["--env", str(tmp_path / ".env"), "--tls-dir", str(tls)]) == 0
     assert pem.read_text() == text  # never replaced
+    (tls / "ca.pem").unlink()  # a setup from before the split gave the key to clients: a new pair
+    assert gen_env.main(["--env", str(tmp_path / ".env"), "--tls-dir", str(tls)]) == 0
+    assert pem.read_text() != text and pem.read_text().startswith((tls / "ca.pem").read_text())
 
 
 def test_gitignore_covers_env():

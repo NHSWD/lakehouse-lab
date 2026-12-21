@@ -3,17 +3,15 @@
 # peak (docs/runbooks/m5.md) x 1.25, at least 64Mi, rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
 # Own templates only (see the ADR-0010 s3 note on etl): Dagster runs our image as one code-server plus daemon pod, and the
 # upstream Dagster chart cannot express that. Redpanda is one broker in dev-container mode.
-# scripts/k8s.py creates the ConfigMaps lakehouse-env, dagster-config and spark-scripts and the Secrets lakehouse-secrets
-# and trino-tls. Names of services in the core namespace (postgres, trino, polaris, seaweedfs-s3, ...) are ExternalName
+# scripts/k8s.py creates the ConfigMaps lakehouse-env, dagster-config and spark-scripts and the Secrets lakehouse-<workload>
+# and trino-ca. Names of services in the core namespace (postgres, trino, polaris, seaweedfs-s3, ...) are ExternalName
 # Services rendered by scripts/k8s.py, so every short-name URL in .env works unchanged.
 
 waitImages:
   curl: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
   postgres: lakehouse/postgres:17.12-pgvector0.8.7
 
-commonEnvFrom: &envFrom
-  - configMapRef: {name: lakehouse-env}
-  - secretRef: {name: lakehouse-secrets}
+configEnv: &config {configMapRef: {name: lakehouse-env}} # non-secret .env values; secrets are per workload (scripts/kube/scoping.py)
 
 workloads:
   spark:
@@ -21,7 +19,7 @@ workloads:
     image: lakehouse/spark:4.1.4-iceberg1.12.0 # built from deploy/images/spark by scripts/k8s.py
     command: [/bin/sh, -c, "unset SPARK_REMOTE; exec /bin/sh /spark-entrypoint.sh"] # SPARK_REMOTE is for clients; the server rejects it
     ports: {spark-ui: 4040, spark-connect: 15002}
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-spark}}]
     env:
       - {name: SPARK_CONF_DIR, value: /run/spark-conf}
     resources: {requests: {memory: 2080Mi}, limits: {memory: 3456Mi}}
@@ -48,7 +46,7 @@ workloads:
     image: lakehouse/dagster:1.13.33 # built from the repo root by scripts/k8s.py
     command: [/opt/dagster/entrypoint-code.sh]
     ports: {grpc: 4000}
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-dagster-daemon}}]
     resources: {requests: {memory: 1024Mi}, limits: {memory: 1536Mi}}
     waitFor:
       - {name: wait-postgres, pg: postgres}
@@ -60,10 +58,10 @@ workloads:
     volumeMounts:
       - {name: dagster-config, mountPath: /opt/dagster/home/dagster.yaml, subPath: dagster.yaml, readOnly: true}
       - {name: dagster-config, mountPath: /opt/dagster/home/workspace.yaml, subPath: workspace.yaml, readOnly: true}
-      - {name: trino-tls, mountPath: /etc/trino-tls, readOnly: true}
+      - {name: trino-ca, mountPath: /etc/trino-tls, readOnly: true}
     volumes:
       - {name: dagster-config, configMap: {name: dagster-config}}
-      - {name: trino-tls, secret: {secretName: trino-tls}}
+      - {name: trino-ca, secret: {secretName: trino-ca}}
     readinessProbe:
       exec: {command: [sh, -c, "dagster api grpc-health-check -p 4000 && dagster-daemon liveness-check"]}
       periodSeconds: 30
@@ -79,7 +77,7 @@ workloads:
     image: lakehouse/dagster:1.13.33
     command: [dagster-webserver, --host, 0.0.0.0, --port, "3000", --workspace, /opt/dagster/home/workspace.yaml]
     ports: {http: 3000}
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-dagster-webserver}}]
     resources: {requests: {memory: 176Mi}, limits: {memory: 512Mi}}
     podSecurityContext: {fsGroup: 1000}
     volumeMounts:
@@ -113,7 +111,7 @@ workloads:
     args: [start, --mode=dev-container, --smp=1, --memory=512M, "--kafka-addr=internal://0.0.0.0:9092",
       "--advertise-kafka-addr=internal://redpanda:9092", --set, redpanda.enable_metrics_reporter=false]
     ports: {kafka: 9092, admin: 9644}
-    envFrom: [{configMapRef: {name: lakehouse-env}}]
+    envFrom: [*config]
     resources: {requests: {memory: 192Mi}, limits: {memory: 768Mi}}
     podSecurityContext: {fsGroup: 101}
     persistence: [{name: redpanda-data, mountPath: /var/lib/redpanda/data, size: 1Gi}]
@@ -128,15 +126,15 @@ workloads:
     image: lakehouse/jupyterlab:4.6.7 # built from deploy/images/jupyter by scripts/k8s.py
     command: [jupyter, lab, --ip=0.0.0.0, --port=8888, --no-browser]
     ports: {http: 8888}
-    envFrom: *envFrom
+    envFrom: [*config, {secretRef: {name: lakehouse-jupyterlab}}]
     resources: {requests: {memory: 96Mi}, limits: {memory: 512Mi}}
     waitFor:
       - {name: wait-spark, http: "http://spark:4040/api/v1/applications"}
       - {name: wait-trino, http: "http://trino:8080/v1/info"}
     volumeMounts:
-      - {name: trino-tls, mountPath: /etc/trino-tls, readOnly: true}
+      - {name: trino-ca, mountPath: /etc/trino-tls, readOnly: true}
     volumes:
-      - {name: trino-tls, secret: {secretName: trino-tls}}
+      - {name: trino-ca, secret: {secretName: trino-ca}}
     readinessProbe:
       exec:
         command: [python, -c, "import os, urllib.request as u; u.urlopen(u.Request('http://localhost:8888/api/status', headers={'Authorization': 'token ' + os.environ['JUPYTER_TOKEN']}), timeout=4)"]
@@ -149,7 +147,7 @@ workloads:
     kind: Job
     image: lakehouse/dagster:1.13.33
     command: [python, -m, ingestion.clickstream]
-    envFrom: [{configMapRef: {name: lakehouse-env}}]
+    envFrom: [*config]
     resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
     waitFor: [{name: wait-redpanda, http: "http://redpanda:9644/v1/status/ready"}]
 

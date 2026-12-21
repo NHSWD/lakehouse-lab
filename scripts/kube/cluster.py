@@ -94,6 +94,11 @@ def env_sources(container: dict) -> Iterator[str]:
             yield f"Secret/{ref[secret]['name']}"
 
 
+def secret_volumes(spec: dict) -> Iterator[str]:
+    """`Secret/name` of every Secret the pod mounts."""
+    return (f"Secret/{v['secret']['secretName']}" for v in spec.get("volumes", []) if "secret" in v)
+
+
 SURGING = {"core": ("polaris", "trino-coordinator"), "governance": ("openmetadata",)}
 
 
@@ -122,9 +127,12 @@ class Cluster(Images, Metadata, Objects):
             pod["metadata"]["name"]
             for pod in pods
             if any(o["kind"] in ("ReplicaSet", "StatefulSet") for o in pod["metadata"].get("ownerReferences", []))
-            and any(
-                c["image"] in images or not env.isdisjoint(env_sources(c))
-                for c in pod["spec"].get("initContainers", []) + pod["spec"]["containers"]
+            and (
+                any(
+                    c["image"] in images or not env.isdisjoint(env_sources(c))
+                    for c in pod["spec"].get("initContainers", []) + pod["spec"]["containers"]
+                )
+                or not env.isdisjoint(secret_volumes(pod["spec"]))
             )
         ]
         if not stale:
@@ -383,7 +391,17 @@ class Cluster(Images, Metadata, Objects):
                 "job/polaris-catalog-init",
                 "--timeout=10m",
             )
+        self.remove_shared_secrets(profiles)
         return profiles
+
+    def remove_shared_secrets(self, profiles: Sequence[str]) -> None:
+        """Delete what clusters from before per-workload Secrets still hold: the all-keys `lakehouse-secrets`, and the
+        Trino key pair outside core. A release this `up` did not upgrade still reads them, so it keeps them."""
+        for p in SUPPORTED:
+            if p not in profiles and self.helm("list", "-n", ns(p), "-q").strip():
+                continue
+            names = ["lakehouse-secrets"] + (["trino-tls"] if p != "core" else [])
+            self.kubectl("-n", ns(p), "delete", "secret", *names, "--ignore-not-found")
 
     def deps(self) -> None:
         charts = [self.root / "deploy/k8s" / p / "Chart.yaml" for p in SUPPORTED]

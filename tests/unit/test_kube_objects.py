@@ -1,17 +1,20 @@
 """ConfigMaps and Secrets the K8s driver renders from a generated `.env` (scripts/kube/objects.py)."""
 
 import base64
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import gen_env  # noqa: E402
 import k8s  # noqa: E402
 from kube.objects import jwt_key_pair  # noqa: E402
+from kube.scoping import WORKLOAD_SECRETS, secret_name  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -64,6 +67,106 @@ def test_governance_switches_trino_prometheus_and_grafana_to_oauth(env_file, mon
     config, prometheus, oauth = view(["core", "governance", "obs"])
     assert oauth == "true" and "/etc/prom-secrets/svc-prom.secret" in prometheus and "/tmp/svc-prom" not in prometheus
     assert config == (ROOT / "deploy/config/trino/config.oauth2.properties").read_text()
+
+
+# every workload's secret keys, written out apart from scripts/kube/scoping.py so that widening one there fails here
+S3 = "S3_ACCESS_KEY S3_SECRET_KEY"
+PIPELINE = "POLARIS_PIPELINE_CLIENT_SECRET"
+BI_OBS_DB = "POSTGRES_PASSWORD SUPERSET_DB_PASSWORD EXPORTER_DB_PASSWORD"
+SUPERSET = "SUPERSET_SECRET_KEY SUPERSET_DB_PASSWORD KEYCLOAK_CLIENT_SUPERSET_SECRET"
+EXPECTED_KEYS = {
+    "core": {
+        "postgres": "POSTGRES_PASSWORD POLARIS_DB_PASSWORD DAGSTER_DB_PASSWORD",
+        "polaris-bootstrap": "POLARIS_ROOT_CLIENT_SECRET",
+        "polaris-catalog-init": f"POLARIS_ROOT_CLIENT_SECRET POLARIS_DATA_SCIENTIST_CLIENT_SECRET {PIPELINE} {S3}",
+        "trino": f"{PIPELINE} {S3} KEYCLOAK_CLIENT_TRINO_SECRET TRINO_SHARED_SECRET AUDIT_INGEST_TOKEN",
+    },
+    "etl": {
+        "spark": f"{PIPELINE} {S3}",
+        "dagster-daemon": f"DAGSTER_DB_PASSWORD KEYCLOAK_SVC_DAGSTER_SECRET KEYCLOAK_SVC_DBT_SECRET {PIPELINE} {S3}",
+        "dagster-webserver": "DAGSTER_DB_PASSWORD",
+        "jupyterlab": f"JUPYTER_TOKEN KEYCLOAK_SVC_NOTEBOOKS_SECRET {PIPELINE} {S3}",
+    },
+    "governance": {
+        "governance-db": "POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD OPENMETADATA_DB_PASSWORD",
+        # plus every secret of the realm, added by the test
+        "keycloak": "KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_DB_PASSWORD",
+        "openmetadata": "OPENMETADATA_DB_PASSWORD",
+        "audit-writer": "AUDIT_INGEST_TOKEN KEYCLOAK_SVC_AUDIT_WRITER_SECRET",
+        "openmetadata-ingestion": "KEYCLOAK_SVC_E2E_SECRET KEYCLOAK_SVC_OM_INGEST_SECRET SUPERSET_OM_PASSWORD",
+    },
+    "bi": {
+        "bi-db": BI_OBS_DB,
+        "cube": "CUBE_API_SECRET CUBE_SQL_PASSWORD KEYCLOAK_SVC_CUBE_SECRET AI_AGENT_JWT_SECRET",
+        "superset-init": f"{SUPERSET} SUPERSET_ADMIN_PASSWORD SUPERSET_OM_PASSWORD CUBE_SQL_PASSWORD",
+        "superset": SUPERSET,
+    },
+    "ai": {
+        "ai-db": "POSTGRES_PASSWORD RAG_DB_PASSWORD",
+        "rag-index": "RAG_DB_PASSWORD",
+        "chat": "RAG_DB_PASSWORD AI_AGENT_JWT_SECRET KEYCLOAK_CLIENT_CHAT_SECRET LANGSMITH_API_KEY ANTHROPIC_API_KEY",
+    },
+    "obs": {
+        "obs-db": BI_OBS_DB,
+        "grafana": "KEYCLOAK_CLIENT_GRAFANA_SECRET",
+        "postgres-exporter": "EXPORTER_DB_PASSWORD",
+        "dagster-exporter": "KEYCLOAK_SVC_EXPORTER_SECRET",
+    },
+}
+
+
+def test_each_workload_gets_exactly_its_own_secret_keys(env_file, tmp_path, monkeypatch):
+    env = tmp_path / ".env"  # with the user's own API key, so that the optional keys are rendered too
+    env.write_text(env_file.read_text() + "\nANTHROPIC_API_KEY=user-key\n")
+    objs = render(env, monkeypatch, list(k8s.SUPPORTED))
+    realm = (ROOT / "deploy/config/keycloak/realm.json").read_text()
+    realm_secrets = {n for n in re.findall(r"\$\{([A-Z0-9_]+)\}", realm) if k8s.is_secret_key(n)}
+    expected = {
+        (k8s.ns(p), f"lakehouse-{w}"): set(keys.split()) for p, ws in EXPECTED_KEYS.items() for w, keys in ws.items()
+    }
+    expected["lakehouse-governance", "lakehouse-keycloak"] |= realm_secrets
+    rendered = {
+        (ns, name): set(o["data"])
+        for (kind, ns, name), o in objs.items()
+        if kind == "Secret" and name.startswith("lakehouse-")
+    }
+    assert rendered == expected
+
+
+def test_every_listed_key_exists_in_env(env_file):
+    listed = {k for p in WORKLOAD_SECRETS.values() for keys in p.values() for k in keys}
+    values = k8s.read_env(env_file)
+    assert {k for k in listed if k not in values} <= {"ANTHROPIC_API_KEY"}  # the user's own, not in .env.example
+    assert all(k8s.is_secret_key(k) for k in listed)
+
+
+@pytest.mark.parametrize("profile", k8s.SUPPORTED)
+def test_charts_read_only_the_secrets_of_the_workload(profile):
+    values = yaml.safe_load((ROOT / "deploy/k8s" / profile / "values.yaml").read_text())
+    namespaces = {k8s.ns(p) for p in k8s.SUPPORTED}
+    names = lambda node: set(re.findall(r"lakehouse-(?!env\b)[a-z-]+", yaml.safe_dump(node))) - namespaces  # noqa: E731
+    assert names(values) == {secret_name(w) for w in WORKLOAD_SECRETS[profile]}
+    for name, workload in values.get("workloads", {}).items():
+        assert names(workload) == ({secret_name(name)} if name in WORKLOAD_SECRETS[profile] else set()), name
+        for env in workload.get("env", []):
+            ref = env.get("valueFrom", {}).get("secretKeyRef", {})
+            if ref.get("name") == secret_name(name):
+                assert ref["key"] in WORKLOAD_SECRETS[profile][name]
+
+
+def test_only_trino_holds_the_private_key_and_clients_get_the_certificate(env_file, monkeypatch):
+    tls = ROOT / "deploy/config/trino/tls"
+    contents = {tls / "trino.pem": "CERTIFICATE\nPRIVATE KEY\n", tls / "ca.pem": "CERTIFICATE\n"}
+    exists, read_text = Path.exists, Path.read_text
+    monkeypatch.setattr(Path, "exists", lambda p: p in contents or exists(p))
+    monkeypatch.setattr(Path, "read_text", lambda p, *a, **k: contents[p] if p in contents else read_text(p, *a, **k))
+    objs = render(env_file, monkeypatch, list(k8s.SUPPORTED))
+    with_key = [k for k, o in objs.items() if k[0] == "Secret" and "PRIVATE KEY" in decoded(o)]
+    assert with_key == [("Secret", "lakehouse-core", "trino-tls")]
+    assert {ns for _, ns, n in objs if n == "trino-ca"} == {k8s.ns(p) for p in ("etl", "governance", "bi", "obs")}
+    for profile in k8s.SUPPORTED:  # a namespace holds the certificate exactly when a chart mounts it
+        chart = (ROOT / "deploy/k8s" / profile / "values.yaml").read_text()
+        assert ("secretName: trino-ca" in chart) == (("Secret", k8s.ns(profile), "trino-ca") in objs), profile
 
 
 def test_each_oauth2_proxy_gets_its_own_client_and_cookie_secret(env_file, monkeypatch):
