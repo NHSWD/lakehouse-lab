@@ -66,7 +66,7 @@ do it. A PR that adds an overlay without a row fails QA.
 - NetworkPolicies are out of scope (minikube's default CNI does not enforce them).
 
 ### 5. Config single source and secrets (executive, #226)
-- `scripts/k8s.py` (stdlib) creates ConfigMaps from `deploy/compose/<svc>/` (`superset_config.py` included). The Compose files are not copied into charts.
+- `scripts/k8s.py` (stdlib) creates ConfigMaps from `deploy/config/<svc>/` (`superset_config.py` is baked into the image from `deploy/images/superset/`). The Compose files are not copied into charts.
 - **Secrets: native Kubernetes Secrets rendered from `.env` by `scripts/k8s.py`**, plus the Trino TLS PEM, only in the namespaces
   that use them. Never in Git, Helm values or release history; charts use `existingSecret` or `secretKeyRef`, and Superset reads
   its credentials through `envFrom`. Etcd encryption at rest is enabled on the minikube cluster, RBAC denies `get secrets`
