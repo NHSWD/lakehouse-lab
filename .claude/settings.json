@@ -86,7 +86,12 @@
       "Bash(git push* --mirror*)",
       "Bash(git fetch*upload-pack*)",
       "Bash(git fetch*--exec*)",
-      "Bash(git fetch*--u*)"
+      "Bash(git fetch*--u*)",
+      "Read(**/.env)"
+    ],
+    "ask": [
+      "Bash(make reset*)",
+      "Bash(minikube delete*)"
     ]
   },
   "hooks": {
