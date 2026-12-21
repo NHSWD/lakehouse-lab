@@ -124,7 +124,7 @@ decision must say that any pod has full access to the data.
 - Etcd encryption is configured on the running apiserver. `polaris/bootstrap.sh` masks the root secret in its output.
 
 ## Recommendation
-Open these after review, in this order. None was created by this audit.
+Tracked as: A = #327, B = #328, C = #329, E = #330, decision D = #331. In this order:
 1. **Issue A** (F1, F2): scope secrets per workload and stop shipping the Trino key. Owner platform-engineer. Largest
    gain, and it does not depend on the CNI.
 2. **Issue B** (F3): prove enforcement, then NetworkPolicies. Owner platform-engineer.
