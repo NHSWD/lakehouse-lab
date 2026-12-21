@@ -13,7 +13,7 @@ import pytest
 import yaml
 
 from scripts import k8s
-from scripts.kube.scoping import WORKLOAD_SECRETS
+from scripts.kube.scoping import WORKLOAD_SECRETS, secret_name
 
 ROOT = Path(__file__).resolve().parents[2]
 K8S = ROOT / "deploy" / "k8s"
@@ -210,20 +210,21 @@ def test_every_mounted_or_referenced_secret_belongs_to_the_workload_or_its_servi
         "obs": {"trino-ca", "svc-prom", "grafana-admin"},
     }
     for chart, docs in rendered.items():
-        own = {f"lakehouse-{w}" for w in WORKLOAD_SECRETS[chart]}
         chart_made = {d["metadata"]["name"] for d in docs if d["kind"] == "Secret"}
         for d in workloads(docs):
             spec = d["spec"]["template"]["spec"]
+            name = d["metadata"]["name"]
+            workload = "trino" if name == "trino-coordinator" else name
+            own = {secret_name(workload)} if workload in WORKLOAD_SECRETS[chart] else set()
             used = {v["secret"]["secretName"] for v in spec.get("volumes") or [] if "secret" in v}
             for c in spec["containers"] + (spec.get("initContainers") or []):
                 used |= {e["secretRef"]["name"] for e in c.get("envFrom") or [] if "secretRef" in e}
                 refs = [e.get("valueFrom", {}).get("secretKeyRef") for e in c.get("env") or []]
                 used |= {r["name"] for r in refs if r}
                 for r in filter(None, refs):
-                    workload = r["name"].removeprefix("lakehouse-")
                     if r["name"] in own:
-                        assert r["key"] in WORKLOAD_SECRETS[chart][workload], (d["metadata"]["name"], r)
-            assert used <= own | services[chart] | chart_made, (chart, d["metadata"]["name"], used)
+                        assert r["key"] in WORKLOAD_SECRETS[chart][workload], (name, r)
+            assert used <= own | services[chart] | chart_made, (chart, name, used)
 
 
 @needs_charts

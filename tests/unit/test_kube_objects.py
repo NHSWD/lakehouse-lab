@@ -69,30 +69,68 @@ def test_governance_switches_trino_prometheus_and_grafana_to_oauth(env_file, mon
     assert config == (ROOT / "deploy/config/trino/config.oauth2.properties").read_text()
 
 
-def keys_of(secret: dict) -> set[str]:
-    return set(secret["data"])
+# every workload's secret keys, written out apart from scripts/kube/scoping.py so that widening one there fails here
+S3 = "S3_ACCESS_KEY S3_SECRET_KEY"
+PIPELINE = "POLARIS_PIPELINE_CLIENT_SECRET"
+BI_OBS_DB = "POSTGRES_PASSWORD SUPERSET_DB_PASSWORD EXPORTER_DB_PASSWORD"
+SUPERSET = "SUPERSET_SECRET_KEY SUPERSET_DB_PASSWORD KEYCLOAK_CLIENT_SUPERSET_SECRET"
+EXPECTED_KEYS = {
+    "core": {
+        "postgres": "POSTGRES_PASSWORD POLARIS_DB_PASSWORD DAGSTER_DB_PASSWORD",
+        "polaris-bootstrap": "POLARIS_ROOT_CLIENT_SECRET",
+        "polaris-catalog-init": f"POLARIS_ROOT_CLIENT_SECRET POLARIS_DATA_SCIENTIST_CLIENT_SECRET {PIPELINE} {S3}",
+        "trino": f"{PIPELINE} {S3} KEYCLOAK_CLIENT_TRINO_SECRET TRINO_SHARED_SECRET AUDIT_INGEST_TOKEN",
+    },
+    "etl": {
+        "spark": f"{PIPELINE} {S3}",
+        "dagster-daemon": f"DAGSTER_DB_PASSWORD KEYCLOAK_SVC_DAGSTER_SECRET KEYCLOAK_SVC_DBT_SECRET {PIPELINE} {S3}",
+        "dagster-webserver": "DAGSTER_DB_PASSWORD",
+        "jupyterlab": f"JUPYTER_TOKEN KEYCLOAK_SVC_NOTEBOOKS_SECRET {PIPELINE} {S3}",
+    },
+    "governance": {
+        "governance-db": "POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD OPENMETADATA_DB_PASSWORD",
+        # plus every secret of the realm, added by the test
+        "keycloak": "KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_DB_PASSWORD",
+        "openmetadata": "OPENMETADATA_DB_PASSWORD",
+        "audit-writer": "AUDIT_INGEST_TOKEN KEYCLOAK_SVC_AUDIT_WRITER_SECRET",
+        "openmetadata-ingestion": "KEYCLOAK_SVC_E2E_SECRET KEYCLOAK_SVC_OM_INGEST_SECRET SUPERSET_OM_PASSWORD",
+    },
+    "bi": {
+        "bi-db": BI_OBS_DB,
+        "cube": "CUBE_API_SECRET CUBE_SQL_PASSWORD KEYCLOAK_SVC_CUBE_SECRET AI_AGENT_JWT_SECRET",
+        "superset-init": f"{SUPERSET} SUPERSET_ADMIN_PASSWORD SUPERSET_OM_PASSWORD CUBE_SQL_PASSWORD",
+        "superset": SUPERSET,
+    },
+    "ai": {
+        "ai-db": "POSTGRES_PASSWORD RAG_DB_PASSWORD",
+        "rag-index": "RAG_DB_PASSWORD",
+        "chat": "RAG_DB_PASSWORD AI_AGENT_JWT_SECRET KEYCLOAK_CLIENT_CHAT_SECRET LANGSMITH_API_KEY ANTHROPIC_API_KEY",
+    },
+    "obs": {
+        "obs-db": BI_OBS_DB,
+        "grafana": "KEYCLOAK_CLIENT_GRAFANA_SECRET",
+        "postgres-exporter": "EXPORTER_DB_PASSWORD",
+        "dagster-exporter": "KEYCLOAK_SVC_EXPORTER_SECRET",
+    },
+}
 
 
-def test_jupyterlab_gets_its_own_credentials_and_nothing_else(env_file, monkeypatch):
-    objs = render(env_file, monkeypatch, list(k8s.SUPPORTED))
-    assert keys_of(objs["Secret", "lakehouse-etl", "lakehouse-jupyterlab"]) == {
-        "JUPYTER_TOKEN",
-        "KEYCLOAK_SVC_NOTEBOOKS_SECRET",
-        "POLARIS_PIPELINE_CLIENT_SECRET",
-        "S3_ACCESS_KEY",
-        "S3_SECRET_KEY",
+def test_each_workload_gets_exactly_its_own_secret_keys(env_file, tmp_path, monkeypatch):
+    env = tmp_path / ".env"  # with the user's own API key, so that the optional keys are rendered too
+    env.write_text(env_file.read_text() + "\nANTHROPIC_API_KEY=user-key\n")
+    objs = render(env, monkeypatch, list(k8s.SUPPORTED))
+    realm = (ROOT / "deploy/config/keycloak/realm.json").read_text()
+    realm_secrets = {n for n in re.findall(r"\$\{([A-Z0-9_]+)\}", realm) if k8s.is_secret_key(n)}
+    expected = {
+        (k8s.ns(p), f"lakehouse-{w}"): set(keys.split()) for p, ws in EXPECTED_KEYS.items() for w, keys in ws.items()
     }
-
-
-def test_no_secret_holds_every_key_and_the_admin_passwords_stay_with_their_users(env_file, monkeypatch):
-    objs = render(env_file, monkeypatch, list(k8s.SUPPORTED))
-    holders = lambda key: {n for (kind, _, n), o in objs.items() if kind == "Secret" and key in o["data"]}  # noqa: E731
-    assert not [k for k in objs if k[2] == "lakehouse-secrets"]
-    assert holders("POSTGRES_PASSWORD") == {
-        f"lakehouse-{w}" for w in ("postgres", "governance-db", "bi-db", "obs-db", "ai-db")
+    expected["lakehouse-governance", "lakehouse-keycloak"] |= realm_secrets
+    rendered = {
+        (ns, name): set(o["data"])
+        for (kind, ns, name), o in objs.items()
+        if kind == "Secret" and name.startswith("lakehouse-")
     }
-    assert holders("KEYCLOAK_ADMIN_PASSWORD") == {"lakehouse-keycloak"}
-    assert holders("LANGSMITH_API_KEY") == {"lakehouse-chat"}
+    assert rendered == expected
 
 
 def test_every_listed_key_exists_in_env(env_file):
@@ -100,13 +138,6 @@ def test_every_listed_key_exists_in_env(env_file):
     values = k8s.read_env(env_file)
     assert {k for k in listed if k not in values} <= {"ANTHROPIC_API_KEY"}  # the user's own, not in .env.example
     assert all(k8s.is_secret_key(k) for k in listed)
-
-
-def test_keycloak_gets_every_secret_of_the_realm(env_file):
-    realm = (ROOT / "deploy/config/keycloak/realm.json").read_text()
-    placeholders = {n for n in re.findall(r"\$\{([A-Z0-9_]+)\}", realm) if k8s.is_secret_key(n)}
-    keys = set(WORKLOAD_SECRETS["governance"]["keycloak"])
-    assert keys == placeholders | {"KEYCLOAK_ADMIN_PASSWORD", "KEYCLOAK_DB_PASSWORD"}
 
 
 @pytest.mark.parametrize("profile", k8s.SUPPORTED)
