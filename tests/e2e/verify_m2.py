@@ -6,6 +6,7 @@ Every endpoint, name and credential comes from the container environment. Module
 tests can import the helpers on the host.
 
 Modes: `measure <day> <events> <deliveries>`  reconciliation of every source, the star schema and the engine parity;
+       `clickstream-rows`                     rows in bronze.clickstream now, 0 before the table exists;
        `tables`                               files, snapshots and rows per lakehouse table, and the star query results;
        `drop-manifest-file`                   drops a file from the orders manifest, runs the bronze load, restores it.
 """
@@ -280,6 +281,19 @@ def measure(env, day: int, events: int, deliveries: int) -> dict:
     }
 
 
+def clickstream_rows(env) -> dict:
+    """Rows an earlier run on this cluster left in bronze: the demo counts only the deliveries it adds."""
+    catalog = env["POLARIS_CATALOG"]
+    cur = trino_cursor(env)
+    cur.execute(f"SHOW SCHEMAS FROM {catalog} LIKE 'bronze'")
+    if cur.fetchall():
+        cur.execute(f"SHOW TABLES FROM {catalog}.bronze LIKE 'clickstream'")
+        if cur.fetchall():
+            cur.execute(f"SELECT count(*) FROM {catalog}.bronze.clickstream")
+            return {"bronze_rows": int(cur.fetchall()[0][0])}
+    return {"bronze_rows": 0}
+
+
 def tables(env) -> dict:
     """Files, snapshots and rows per table, and the star query results, to compare before and after maintenance."""
     catalog = env["POLARIS_CATALOG"]
@@ -331,6 +345,8 @@ def main(argv: list[str]) -> None:
     if mode == "measure":
         day, events, deliveries = (int(a) for a in argv[1:4])
         out = measure(os.environ, day, events, deliveries)
+    elif mode == "clickstream-rows":
+        out = clickstream_rows(os.environ)
     elif mode == "tables":
         out = tables(os.environ)
     elif mode == "drop-manifest-file":

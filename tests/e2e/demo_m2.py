@@ -325,8 +325,9 @@ def reconcile(m: dict) -> list[Check]:
         ),
         (
             "clickstream: bronze keeps every delivery (at-least-once)",
-            c["bronze_rows"] == c["events"] * c["deliveries"],
-            f"{c['bronze_rows']} = {c['events']} x {c['deliveries']}",
+            c["bronze_rows"] - c.get("earlier_rows", 0) == c["events"] * c["deliveries"],
+            f"{c['bronze_rows'] - c.get('earlier_rows', 0)} = {c['events']} x {c['deliveries']}"
+            + (f", after {c['earlier_rows']} rows of earlier runs" if c.get("earlier_rows") else ""),
         ),
         (
             "clickstream: silver = bronze minus duplicates",
@@ -434,6 +435,17 @@ def verify(*args: str) -> dict:
     return json.loads(out.splitlines()[-1])
 
 
+def clickstream_rows() -> int:
+    """Rows in bronze.clickstream now: take it before producing, another demo may have run on this cluster."""
+    return verify("clickstream-rows")["bronze_rows"]
+
+
+def measure(days: int, events: int, deliveries: int, earlier_rows: int) -> dict:
+    measured = verify("measure", str(days), str(events), str(deliveries))
+    measured["clickstream"]["earlier_rows"] = earlier_rows
+    return measured
+
+
 def run_job(url: str, job: str, config: dict, ids: dict[str, str], label: str) -> tuple[str, float, dict[str, int]]:
     started = time.monotonic()
     run_id = launch(url, job, config)
@@ -502,6 +514,7 @@ def demo(orders: int, days: int, events: int) -> int:
 
     peak: dict[str, int] = {}
     runs: list[tuple[str, tuple[str, float]]] = []
+    earlier = clickstream_rows()
     for day in range(days + 1):
         if day in (0, days):  # the second delivery of the same events is the at-least-once case
             produce(events)
@@ -516,7 +529,7 @@ def demo(orders: int, days: int, events: int) -> int:
       assetChecksOrError { ... on AssetChecks { checks { name
         executionForLatestMaterialization { runId status } } } } } }"""
     checks += dagster_checks(graphql(url, query)["assetNodes"], runs[-1][1][0])
-    measured = verify("measure", str(days), str(events), str(deliveries))
+    measured = measure(days, events, deliveries, earlier)
     checks += reconcile(measured)
 
     checks.append(drop_check(verify("drop-manifest-file")))
