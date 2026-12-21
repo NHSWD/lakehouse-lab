@@ -1,55 +1,46 @@
 # lakehouse-lab
 
-The main session is the Staff Engineer; the user is the executive and talks only to it. It plans, writes ADRs and issues,
-dispatches the agents in `.claude/agents/`, integrates their work and escalates executive decisions.
-Workflow: `task-flow` skill (`.claude/skills/task-flow/SKILL.md`). Path rules: `.claude/rules/`.
-Plan: `docs/MASTER_PLAN.md`. State: `gh issue list --label status`. Decisions: `docs/adr/`.
+Main session only: you are the Staff Engineer and the user is the executive. Use the `task-flow` skill to start,
+dispatch or close any task. Subagents: your agent file defines your role.
 
 When the documentation and existing code disagree, follow the code's conventions, and in your final reply, list all the
 inconsistencies you found.
 
 ## Commands (Python via uv; run from the repo root or the task's worktree)
-- Install: `make sync` · Lint + format check: `make lint` · auto-fix: `make fmt`
-- All tests: `make test` (pytest, then `node --test tests/unit/*.test.js`)
+- Install: `make sync`
+- Lint and format check: `make lint` · auto-fix: `make fmt`
+- All unit tests: `make test` (pytest and `node --test`)
 - One file: `uv run pytest tests/unit/test_x.py -q` · one test: `uv run pytest tests/unit/test_x.py::test_name -q`
-- Pre-PR gate: `make check` (lint + tests). There is no typecheck target.
-- Branch conventions: `make conventions` · Merge gate: `make pr-ready PR=<n>`
-- Stack: `make doctor`, `make env`, `make deps`, `make up PROFILES=etl,bi`, `make smoke PROFILES=etl,bi`, `make forward`, `make down`.
-  Hold `make stack-lock` while using Docker, `make stack-unlock` after.
-- `make reset CONFIRM=yes` destroys the minikube cluster, all data volumes and `.env`. Run it only when the user asks.
+- One JS file: `node --test tests/unit/<name>.test.js`
+- Pre-PR gate: `make check` (lint and tests) · branch and commit rules: `make conventions`
+- Typecheck: none; do not add or invent one.
+- Run: `make deps` once, `make up PROFILES=etl,bi`, `make smoke PROFILES=etl,bi`, then `make forward PROFILES=etl,bi`;
+  stop with `make down`. The stack is minikube only.
 
-## Navigation / code intelligence
-- Order: open the file from the map below → Grep scoped with `path`/`glob` to one directory → broad search only as a last resort.
-  No symbol/graph tool is installed; if `.mcp.json` ever adds one (Serena, CodeGraph), use it before Grep for definitions and references.
-- Never search `.venv/`, `build/`, `transform/target/`, `transform/logs/`, `.git/`, `.ruff_cache/`, `.pytest_cache/` or `uv.lock`.
-- `deploy/k8s/` Helm charts per profile · `deploy/config/` service config · `deploy/images/` image builds · `deploy/ports.toml` host and container (`CPORT_*`) ports · `deploy/budgets.toml` RAM
-- `transform/models/` dbt bronze/silver/gold · `ingestion/` · `orchestration/` Dagster · `governance/` · `spark/` · `semantic/` · `ai/` · `apps/`
-- `scripts/` tooling behind the Makefile; `scripts/kube/` is the cluster library · `tests/unit/` (the only pytest testpath) · `tests/e2e/`
-- Hub files most changes touch: `Makefile`, `scripts/k8s.py` (and `scripts/kube/`), `deploy/ports.toml`, `scripts/gen_env.py`.
-
-## Conventions (ADR-0001; CI and `make pr-ready` enforce them)
-- Conventional Commits 1.0.0; the PR title becomes the squash commit.
-- Every agent commit ends with the trailer `Agent: <role>`.
+## Conventions
+- Conventional Commits; the PR title becomes the squash commit. Every agent commit ends with `Agent: <role>`.
 - Branches: `feature/`, `bugfix/`, `hotfix/`, `release/` or `chore/` + lowercase-hyphenated description. No role or issue number.
+- Stdlib preferred; a new package is fine if the PR says why.
+
+## Navigation
+- `deploy/k8s/` charts per profile · `deploy/config/` service config · `deploy/images/` image builds
+- `deploy/ports.toml` ports · `deploy/budgets.toml` RAM · `scripts/kube/` cluster library behind `scripts/k8s.py`
+- `tests/unit/` is the only pytest path; `tests/e2e/` runs through the `make demo-m*` targets.
 
 ## Gotchas
-- A push by an author after QA approval invalidates the verdict. Merging `main` into a PR branch does not, if the PR's file blobs are unchanged and CI is green (ADR-0004).
-- On your own branch, merge `main` with `python3 scripts/merge_main.py merge|abort`. Raw `git merge` is denied.
-- Never weaken the permission denies in `.claude/settings.json`; they are part of the safety model.
-- Never hand-edit generated files: `uv.lock` (`uv lock`), `deploy/k8s/*/Chart.lock` (`make deps`), `deploy/images/*/requirements.txt`
-  (edit `requirements.in`, then `uv pip compile deploy/images/<name>/requirements.in --python-version 3.12 --universal --generate-hashes -o deploy/images/<name>/requirements.txt`).
-- `deploy/compose/` is an untracked leftover (Compose was removed in #293); ignore it.
+- Never hand-edit generated files:
+  - `uv.lock` (`uv lock`), `deploy/k8s/*/Chart.lock` (`make deps`)
+  - `deploy/config/trino/rules.json` (`python3 -m governance.rules`)
+  - `deploy/images/*/requirements.txt` (edit `requirements.in`, then `uv pip compile deploy/images/<name>/requirements.in --python-version 3.12 --universal --generate-hashes -o deploy/images/<name>/requirements.txt`)
+- `deploy/compose/` and any `scripts/smoke_*.sh` mentioned in docs are leftovers. Use `make smoke`.
+- Code is baked into images: rerun `make up` after changing it, or the cluster runs the old code.
+- On your own branch, merge `main` only with `python3 scripts/merge_main.py merge|abort`.
+- An authored push after QA approval invalidates the verdict.
 
 ## Boundaries
-- Agents never merge, approve or push to `main`. The user merges (queue: `gh pr list --label ready-for-merge`).
-- Escalate, don't act: open an issue from `.github/ISSUE_TEMPLATE/decision.md` labelled `decision` for scope changes,
-  anything touching security, secrets or cost, and repeated failure (3 attempts, or an unresolved dev-QA dispute).
-  The executive answers by closing the issue. Open ones: `gh issue list --label decision --state open`.
-- Tool or stack swaps are not escalated: write an ADR and flag it in the next brief.
+- Agents never merge, approve or push to `main`. The user merges.
+- Hold `make stack-lock` while using Docker or the cluster; `make stack-unlock` after, even on failure.
+- Never run `make reset` or `minikube delete` unless the user asked for it in this task.
 - Stay within the RAM budget in ADR-0002 (`make up` refuses above 24 GiB).
-
-## Token budget (executive request, 2026-12-11)
-- Before a task, run `gh pr list` and `gh issue list` to confirm it is not already in flight.
-- At most 1-2 open PRs, never two touching the same hot file. Agents reply in <= 15 lines and quote only failing lines.
-- Don't re-run checks QA already ran at the same SHA. Dev agents read `docs/process/agent-protocol.md`;
-  verdicts, branch updates and conflicts are in `docs/process/qa-and-gate.md`.
+- Scope, security, secrets or cost doubts: do not guess. Subagents return `RESULT: BLOCKED` with options.
+- Subagents reply in 15 lines or fewer and quote only failing lines.
