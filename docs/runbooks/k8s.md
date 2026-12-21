@@ -72,8 +72,8 @@ In order:
    pod over each namespace quota.
 3. The report `build/m7-demo-report.md`, `make down`.
 
-After a failed check, `uv run python -m tests.e2e.demo_m7 --resume` repeats the checks against the existing cluster, without
-the pipeline (`--keep` leaves the releases installed, `--skip-eval` leaves out the eval).
+After a failed check, `uv run python -m tests.e2e.demo_m7 --resume` repeats the checks against the existing cluster. It skips
+the pipeline, the `verify_m2` checks and the `verify_m3` gate (`--keep` leaves the releases installed, `--skip-eval` leaves out the eval).
 
 ## OpenMetadata ingestion: `make metadata-ingest`
 Needs `etl` and `governance` installed and a pipeline run (`make demo-m2`). It renders the `openmetadata-ingestion` Job (disabled in the

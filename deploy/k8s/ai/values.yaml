@@ -4,7 +4,7 @@
 # Own templates only: the chat (Streamlit) and the rag-index one-shot run lakehouse/ai:1, built from deploy/images/ai by
 # scripts/k8s.py. Code is shipped as ConfigMaps ai-code (ai/, apps/chat/) and rag-corpus
 # (the RAG sources), copied into an emptyDir by an init container. rag-index is a Helm hook after ai-db, so the index is built
-# before the chat starts OLLAMA_URL points at the host through
+# before the chat starts. OLLAMA_URL points at the host through
 # host.minikube.internal (scripts/k8s.py derived_env).
 
 waitImages:
