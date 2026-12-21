@@ -220,10 +220,10 @@ the guard is within 10% of the VM.
 ## M8 amendment (2026-12-21, #313)
 
 - **Limits.** The Review rule applied: the `demo-m7` run (2026-12-21, 22 GiB VM) peaked at 2770 of 3072 MiB for Spark (90.2%)
-  and 2844 of 3328 MiB for Trino (85.5%). Spark is now **3456 MiB** (80.2% of it at 2770) and Trino **3584 MiB** (79.4% at
+  and 2844 of 3328 MiB for Trino (85.5%). Spark is now **3456 MiB** (80.2% of it at 2770) and Trino **3520 MiB** (80.8% at
   2844). Peaks are 60 s samples, so the margin below 85% is deliberate.
-- **Quotas, requests and VM unchanged.** Long-running limits are 6912 of the 7168 MiB `etl` quota and 5888 of the 6400 MiB
-  `core` quota. Spark's request stays 2080Mi and Trino's 2928Mi: "peak x 1.25" would need a larger `etl` request quota for
+- **Quotas, requests and VM unchanged.** Long-running limits are 6912 of the 7168 MiB `etl` quota and 5824 of the 6400 MiB
+  `core` quota. A fresh install also runs both Polaris Jobs (512 and 64 MiB) at once, which fills `core` to exactly 6400 MiB. Spark's request stays 2080Mi and Trino's 2928Mi: "peak x 1.25" would need a larger `etl` request quota for
   Spark and, for Trino, stays the exception of the close-out amendment.
 - **Heaps unchanged** (Spark driver 2g, Trino `-Xmx1700m`): the extra memory is headroom.
 - **Not re-measured.** The peaks above were taken at the old limits.
