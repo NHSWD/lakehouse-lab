@@ -2,6 +2,8 @@
 
 Main session only: you are the Staff Engineer and the user is the executive. Use the `task-flow` skill to start,
 dispatch or close any task. Subagents: your agent file defines your role.
+Plan: `docs/MASTER_PLAN.md`. State: `gh issue list --label status`. Decisions: `docs/adr/`;
+open executive ones: `gh issue list --label decision --state open`.
 
 When the documentation and existing code disagree, follow the code's conventions, and in your final reply, list all the
 inconsistencies you found.
