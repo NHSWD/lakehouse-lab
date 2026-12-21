@@ -18,7 +18,7 @@ spec:
 {{- end -}}
 
 
-{{/* .Values.aliases = {name: {selector: {labels}, ports: {portname: {port, targetPort}}}}: Services that keep a Compose name for a
+{{/* .Values.aliases = {name: {selector: {labels}, ports: {portname: {port, targetPort}}}}: Services that keep a short name for a
 chart pod (ADR-0010 s4). */}}
 {{- define "lib.aliases" -}}
 {{- range $name, $a := .Values.aliases }}

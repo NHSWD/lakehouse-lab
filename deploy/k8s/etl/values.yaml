@@ -1,11 +1,11 @@
 # etl profile, release lh-etl, namespace lakehouse-etl (ADR-0010). tests/unit/test_k8s_drift.py checks images, memory
 # limits and ports against scripts/k8s.py, the Dockerfiles, deploy/ports.toml and deploy/budgets.toml. Requests are the measured
 # peak (docs/runbooks/m5.md) x 1.25, at least 64Mi, rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
-# Own templates only (see the ADR-0010 s3 note on etl): Dagster runs our image as one code-server plus daemon pod exactly
-# like Compose, and the upstream Dagster chart cannot express that. Redpanda is one broker in dev-container mode.
+# Own templates only (see the ADR-0010 s3 note on etl): Dagster runs our image as one code-server plus daemon pod, and the
+# upstream Dagster chart cannot express that. Redpanda is one broker in dev-container mode.
 # scripts/k8s.py creates the ConfigMaps lakehouse-env, dagster-config and spark-scripts and the Secrets lakehouse-secrets
 # and trino-tls. Names of services in the core namespace (postgres, trino, polaris, seaweedfs-s3, ...) are ExternalName
-# Services rendered by scripts/k8s.py, so every Compose URL in .env works unchanged.
+# Services rendered by scripts/k8s.py, so every short-name URL in .env works unchanged.
 
 waitImages:
   curl: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
@@ -43,7 +43,7 @@ workloads:
       periodSeconds: 5
       failureThreshold: 60
 
-  dagster-daemon: # code server + daemon in one container (ADR-0003 s6, s8), same as Compose
+  dagster-daemon: # code server + daemon in one container (ADR-0003 s6, s8)
     kind: Deployment
     image: lakehouse/dagster:1.13.33 # built from the repo root by scripts/k8s.py
     command: [/opt/dagster/entrypoint-code.sh]

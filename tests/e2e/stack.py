@@ -77,7 +77,7 @@ def _require_minikube() -> None:
 
 
 class K8s:
-    """The minikube cluster. A `ps` row has the keys of a `docker compose ps` row; `Name` is "<namespace>/<pod>"."""
+    """The minikube cluster. A `ps` row has `Name`, `Service`, `State` and `Health`; `Name` is "<namespace>/<pod>"."""
 
     def __init__(self):
         _require_minikube()

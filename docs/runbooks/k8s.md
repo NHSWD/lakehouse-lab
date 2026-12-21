@@ -1,7 +1,7 @@
-# Runbook: the stack on Kubernetes (M6)
+# Runbook: the stack on Kubernetes
 
 The six profiles as Helm releases on a one-node minikube cluster.
-Design: `docs/adr/0010-m6-kubernetes-architecture.md`; plan: `docs/milestones/M6.md`.
+Design: `docs/adr/0010-m6-kubernetes-architecture.md`; plans: `docs/milestones/M6.md` and `M7.md`.
 
 ## Prerequisites
 - Docker Desktop VM of 22 GiB (ADR-0010 s7; `[k8s] vm_gib` in `deploy/budgets.toml`), 20 GB free on its disk, 8 CPUs.
@@ -19,7 +19,7 @@ make forward PROFILES=etl,governance,bi,ai,obs   # foreground, in its own termin
 make down                                    # uninstalls the releases, keeps the data volumes and the cluster
 make stack-unlock
 ```
-The verify scripts take `STACK=k8s` and, with `governance` and `bi`, `TRINO_AUTH=oauth2 BI_SSO=true`, against the forwarded
+With `governance` and `bi`, the verify scripts take `TRINO_AUTH=oauth2 BI_SSO=true` and run against the forwarded
 ports: `uv run python -m tests.e2e.verify_m4` (and `verify_m5`, `verify_m6`).
 
 ## Kubernetes version
@@ -60,21 +60,20 @@ Creating the cluster writes the etcd encryption key to `~/.minikube/files/var/li
 `minikube delete` alone does not, and the next new cluster then reuses the key. minikube copies that tree into every profile on the machine. `make smoke` checks that
 the stored Secrets are ciphertext.
 
-## M6 demo
+## M7 demo
 ```sh
 make reset CONFIRM=yes    # clean state: deletes the cluster, the data volumes and .env
-make demo-m6             # ORDERS=1000 changes the scale (default 10000)
+make demo-m7              # ORDERS=1000 changes the scale (default 10000); needs the stack lock and Ollama
 ```
 In order:
-1. `make up` with all six profiles, `make smoke`, port-forwards, the same pipeline through Dagster.
-2. With `STACK=k8s`: the `verify_m2` checks (reconciliation, dropped file, maintenance), the `verify_m3` gate, `verify_m4`
-   (including Grafana and the RAM panels against `kubectl top`), `verify_m5`, `make eval-ai`'s live suite, `verify_m6`.
-3. The report `build/m6-demo-report.md`, `make down`.
+1. `make up` with all six profiles, `make smoke`, port-forwards, the pipeline through Dagster.
+2. The `verify_m2` checks (reconciliation, dropped file, maintenance), the `verify_m3` gate, the OpenMetadata ingestion checks,
+   `verify_m4` (including Grafana and the RAM panels against `kubectl top`), `verify_m5`, the live eval, `verify_m6`, and a
+   pod over each namespace quota.
+3. The report `build/m7-demo-report.md`, `make down`.
 
-After a failed check, `uv run python -m tests.e2e.demo_m6 --resume` repeats the checks against the existing cluster
-(`--keep` leaves the releases installed, `--skip-eval` leaves out the eval).
-
-`demo-m6` does not fill the catalog (`verify_m2` to `verify_m5` do not need it); run `make metadata-ingest` for that.
+After a failed check, `uv run python -m tests.e2e.demo_m7 --resume` repeats the checks against the existing cluster. It skips
+the pipeline, the `verify_m2` checks and the `verify_m3` gate (`--keep` leaves the releases installed, `--skip-eval` leaves out the eval).
 
 ## OpenMetadata ingestion: `make metadata-ingest`
 Needs `etl` and `governance` installed and a pipeline run (`make demo-m2`). It renders the `openmetadata-ingestion` Job (disabled in the
@@ -92,58 +91,59 @@ On a stack installed before #260 the running realm lacks the two new clients (`-
 `make metadata-ingest` fail.
 
 ## Measured results
-2026-12-20, M1 Max, 10000 orders, all six profiles, `qwen2.5:7b` on the host. One `make demo-m6` run from a clean state passed
-all 72 checks. The Docker VM had the 22 GiB of ADR-0010 s7 (the node shows 21.48 GiB). Requests 13.00 GiB, peaks 11.86 GiB.
+2026-12-21, M1 Max, 10000 orders, all six profiles, `qwen2.5:7b` on the host. One `make demo-m7` run from a clean state
+(commit 6f1408e) passed all 47 checks in about 43 minutes. The Docker VM had the 22 GiB of ADR-0010 s7 (the node shows
+21.48 GiB). Requests 13.00 GiB, peaks 13.06 GiB.
 
-**Trino limit:** the run used 3072 MiB and Trino peaked at 2751 MiB (89.6%). The limit was raised to 3328 MiB and the `core`
-budget to 6.25 GiB afterwards (ADR-0010, close-out amendment); the run was not repeated.
+**Headroom:** two peaks were above 85% of their limit (the ADR-0010 threshold for amending the numbers): `spark` 2770 of
+3072 MiB (90.2%) and `trino` 2844 of 3328 MiB (85.5%). `polaris` was just below it (866 of 1024 MiB, 84.6%).
 
 **Quotas:** in each of the six namespaces the hard limit equalled the profile budget, and a server dry run of a pod 1 MiB over it
 was refused (`exceeded quota`).
 
-**Eval on Kubernetes:** execution accuracy 85.0% on 40 golden cases (bar 70%); persona and adversarial cases 100% of 9 (bar 100%).
+**Eval:** execution accuracy 85.0% on 40 golden cases (bar 70%); persona and adversarial cases 100% of 9 (bar 100%).
 
 ### Requests, limits and peaks
 Peaks are `kubectl top` samples over the checks. metrics-server refreshes every 60 s, so a short peak can be missed. Finished
 Jobs are not listed.
 
-Node `minikube`: 21.48 GiB memory, `kubectl top node` at the end: 13032Mi used (59%).
+Node `minikube`: 21.48 GiB memory, `kubectl top node` at the end: 14077Mi used (63%).
 
 | namespace | service | request MiB | limit MiB | peak MiB |
 |---|---|---|---|---|
-| lakehouse-ai | chat | 448 | 1024 | 154 |
-| lakehouse-bi | cube | 640 | 768 | 569 |
-| lakehouse-bi | superset | 256 | 1024 | 204 |
-| lakehouse-core | polaris | 672 | 1024 | 791 |
-| lakehouse-core | postgres | 272 | 512 | 206 |
-| lakehouse-core | seaweedfs | 512 | 768 | 461 |
-| lakehouse-core | trino | 2928 | 3072 | 2751 |
-| lakehouse-etl | dagster-daemon | 1024 | 1536 | 1069 |
-| lakehouse-etl | dagster-webserver | 176 | 512 | 148 |
-| lakehouse-etl | jupyterlab | 96 | 512 | 284 |
-| lakehouse-etl | redpanda | 192 | 768 | 207 |
+| lakehouse-ai | chat | 448 | 1024 | 232 |
+| lakehouse-bi | cube | 640 | 768 | 573 |
+| lakehouse-bi | superset | 256 | 1024 | 221 |
+| lakehouse-core | polaris | 672 | 1024 | 866 |
+| lakehouse-core | postgres | 272 | 512 | 334 |
+| lakehouse-core | seaweedfs | 512 | 768 | 570 |
+| lakehouse-core | trino | 2928 | 3328 | 2844 |
+| lakehouse-etl | dagster-daemon | 1024 | 1536 | 842 |
+| lakehouse-etl | dagster-webserver | 176 | 512 | 146 |
+| lakehouse-etl | jupyterlab | 96 | 512 | 278 |
+| lakehouse-etl | redpanda | 192 | 768 | 268 |
 | lakehouse-etl | shop-api | 64 | 128 | 16 |
-| lakehouse-etl | spark | 2080 | 3072 | 2196 |
-| lakehouse-governance | audit-writer | 64 | 128 | 16 |
-| lakehouse-governance | keycloak | 736 | 1024 | 590 |
-| lakehouse-governance | oauth2-proxy-dagster | 64 | 64 | 11 |
-| lakehouse-governance | oauth2-proxy-jupyter | 64 | 64 | 15 |
-| lakehouse-governance | openmetadata-server | 1232 | 1536 | 963 |
-| lakehouse-governance | opensearch | 1216 | 1280 | 985 |
-| lakehouse-obs | dagster-exporter | 64 | 128 | 25 |
-| lakehouse-obs | grafana | 192 | 768 | 350 |
-| lakehouse-obs | postgres-exporter | 64 | 64 | 15 |
-| lakehouse-obs | prometheus | 256 | 512 | 121 |
+| lakehouse-etl | spark | 2080 | 3072 | 2770 |
+| lakehouse-governance | audit-writer | 64 | 128 | 22 |
+| lakehouse-governance | keycloak | 736 | 1024 | 607 |
+| lakehouse-governance | oauth2-proxy-dagster | 64 | 64 | 15 |
+| lakehouse-governance | oauth2-proxy-jupyter | 64 | 64 | 11 |
+| lakehouse-governance | openmetadata-server | 1232 | 1536 | 1127 |
+| lakehouse-governance | opensearch | 1216 | 1280 | 1006 |
+| lakehouse-obs | dagster-exporter | 64 | 128 | 26 |
+| lakehouse-obs | grafana | 192 | 768 | 469 |
+| lakehouse-obs | postgres-exporter | 64 | 64 | 13 |
+| lakehouse-obs | prometheus | 256 | 512 | 114 |
 
 | profile | requests GiB | quota GiB | limits GiB | quota GiB | peak GiB |
 |---|---|---|---|---|---|
-| core | 4.28 | 5 | 5.25 | 6 | 4.11 |
-| etl | 3.55 | 3.75 | 6.38 | 7 | 3.83 |
-| governance | 3.30 | 3.5 | 4.00 | 6 | 2.52 |
-| bi | 0.88 | 1.25 | 1.75 | 2.5 | 0.75 |
-| ai | 0.44 | 0.5 | 1.00 | 2 | 0.15 |
-| obs | 0.56 | 0.75 | 1.44 | 1.75 | 0.50 |
-| total | 13.00 | | 19.81 | | 11.86 |
+| core | 4.28 | 5 | 5.50 | 6.25 | 4.51 |
+| etl | 3.55 | 3.75 | 6.38 | 7 | 4.22 |
+| governance | 3.30 | 3.5 | 4.00 | 6 | 2.72 |
+| bi | 0.88 | 1.25 | 1.75 | 2.5 | 0.78 |
+| ai | 0.44 | 0.5 | 1.00 | 2 | 0.23 |
+| obs | 0.56 | 0.75 | 1.44 | 1.75 | 0.61 |
+| total | 13.00 | | 20.06 | | 13.06 |
 
 ### Parity output
 Historical (M6): taken while the Compose side of demo-m6 still existed; Compose was removed in M7.

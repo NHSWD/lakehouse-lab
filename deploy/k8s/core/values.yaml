@@ -1,7 +1,7 @@
 # core profile, release lh-core, namespace lakehouse-core (ADR-0010). tests/unit/test_k8s_drift.py checks images, memory
 # limits and ports against scripts/k8s.py, the Dockerfiles, deploy/ports.toml and deploy/budgets.toml. Requests are the measured
 # peak (docs/runbooks/m5.md) x 1.25, at least 64Mi, rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
-# Secrets and Compose config files never appear here: scripts/k8s.py creates the Secrets lakehouse-secrets, polaris-persistence,
+# Secrets and service config files never appear here: scripts/k8s.py creates the Secrets lakehouse-secrets, polaris-persistence,
 # polaris-storage, seaweedfs-s3-config and trino-tls, and the ConfigMaps lakehouse-env, trino-config, polaris-scripts and
 # postgres-init (ADR-0010 s5). Two values are set at install time: trino.catalogs.<POLARIS_CATALOG> (--set-file).
 
@@ -72,7 +72,7 @@ workloads:
     volumes:
       - {name: polaris-scripts, configMap: {name: polaris-scripts}}
 
-# Service names stay the Compose names (ADR-0010 s4): the chart Services are renamed, so same-namespace aliases select
+# Aliases keep the short service names (ADR-0010 s4): the chart Services are renamed, so same-namespace aliases select
 # the chart pods. Selector labels are the charts' own (app.kubernetes.io/name, instance, component).
 aliases:
   seaweedfs: &sw
@@ -82,7 +82,7 @@ aliases:
     selector: {app.kubernetes.io/name: seaweedfs, app.kubernetes.io/instance: lh-core, app.kubernetes.io/component: seaweedfs-all-in-one}
     ports: {s3: {port: 8333}}
 
-seaweedfs: # chrislusf/seaweedfs 4.57 as in Compose, all-in-one (master, volume, filer, S3 in one pod)
+seaweedfs: # chrislusf/seaweedfs 4.57, all-in-one (master, volume, filer, S3 in one pod)
   fullnameOverride: seaweedfs
   global:
     seaweedfs:
@@ -131,11 +131,11 @@ polaris: # apache/polaris 1.9.1 (the chart default tag is 1.9.0)
   extraEnv:
     - {name: JAVA_OPTS_APPEND, value: -Xmx700m}
     - {name: AWS_REGION, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: S3_REGION}}}
-    - {name: AWS_ACCESS_KEY_ID, valueFrom: {secretKeyRef: {name: polaris-storage, key: awsAccessKeyId}}} # the SDK default chain, as in compose
+    - {name: AWS_ACCESS_KEY_ID, valueFrom: {secretKeyRef: {name: polaris-storage, key: awsAccessKeyId}}} # the SDK default chain
     - {name: AWS_SECRET_ACCESS_KEY, valueFrom: {secretKeyRef: {name: polaris-storage, key: awsSecretAccessKey}}}
     - {name: POLARIS_REALM_CONTEXT_REALMS, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: POLARIS_REALM}}}
   extraInitContainers:
-    - name: wait-bootstrap # the realm must exist before Polaris starts (Compose: polaris-bootstrap completed)
+    - name: wait-bootstrap # the realm must exist before Polaris starts (polaris-bootstrap completed)
       image: lakehouse/postgres:17.12-pgvector0.8.7
       command: [sh, -c, "until pg_isready -h postgres -U postgres -d polaris; do sleep 2; done"]
       resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
@@ -143,7 +143,7 @@ polaris: # apache/polaris 1.9.1 (the chart default tag is 1.9.0)
     requests: {memory: 672Mi}
     limits: {memory: 1Gi}
 
-trino: # trinodb/trino 484, coordinator only; /etc/trino comes from the Compose files through the trino-config ConfigMap
+trino: # trinodb/trino 484, coordinator only; /etc/trino comes from deploy/config through the trino-config ConfigMap
   fullnameOverride: trino
   image:
     repository: trinodb/trino

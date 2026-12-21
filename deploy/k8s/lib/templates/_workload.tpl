@@ -1,5 +1,5 @@
 {{/*
-lib.workloads renders every entry of .Values.workloads. An entry (key = the Compose service name):
+lib.workloads renders every entry of .Values.workloads. An entry (key = the service name):
   kind: Deployment | StatefulSet | Job           (default Deployment)
   image, command, args, env (list), envFrom (list), workingDir
   ports: {name: containerPort}                    published as a Service of the same name unless service: false

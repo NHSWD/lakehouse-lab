@@ -79,7 +79,7 @@ def pod(namespace, name, owner, phase="Running", ready=True, exit_code=None):
     }
 
 
-def test_k8s_ps_and_memory_use_compose_service_names(calls, monkeypatch):
+def test_k8s_ps_and_memory_use_short_service_names(calls, monkeypatch):
     monkeypatch.setenv("STACK", "k8s")
     calls.out = json.dumps(
         {

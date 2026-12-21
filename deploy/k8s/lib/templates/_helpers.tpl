@@ -1,4 +1,4 @@
-{{/* Labels every own object carries. `name` is the workload (= Compose service) name. */}}
+{{/* Labels every own object carries. `name` is the workload (= service) name. */}}
 {{- define "lib.labels" -}}
 app.kubernetes.io/name: {{ .name }}
 app.kubernetes.io/instance: {{ .root.Release.Name }}
@@ -11,7 +11,7 @@ app.kubernetes.io/name: {{ .name }}
 app.kubernetes.io/instance: {{ .root.Release.Name }}
 {{- end -}}
 
-{{/* resources: memory only (the budget is memory, ADR-0002); `limits` is the Compose mem_limit. */}}
+{{/* resources: memory only (the budget is memory, ADR-0002); `limits` is the service's memory cap. */}}
 {{- define "lib.resources" -}}
 requests:
   memory: {{ required "resources.requests.memory is required" .requests.memory }}

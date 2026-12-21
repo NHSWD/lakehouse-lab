@@ -2,9 +2,9 @@
 # limits and ports against scripts/k8s.py, the Dockerfiles, deploy/ports.toml and deploy/budgets.toml. Requests are the measured peak
 # (docs/runbooks/m5.md) x 1.25 rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
 # Own templates only: the chat (Streamlit) and the rag-index one-shot run lakehouse/ai:1, built from deploy/images/ai by
-# scripts/k8s.py. Code is the same files Compose bind-mounts, shipped as ConfigMaps ai-code (ai/, apps/chat/) and rag-corpus
+# scripts/k8s.py. Code is shipped as ConfigMaps ai-code (ai/, apps/chat/) and rag-corpus
 # (the RAG sources), copied into an emptyDir by an init container. rag-index is a Helm hook after ai-db, so the index is built
-# before the chat starts (Compose: depends_on service_completed_successfully). OLLAMA_URL points at the host through
+# before the chat starts. OLLAMA_URL points at the host through
 # host.minikube.internal (scripts/k8s.py derived_env).
 
 waitImages:
