@@ -192,6 +192,8 @@ def test_openmetadata_sign_in_and_its_headless_admin():
     svc = clients["svc-om-ingest"]
     assert svc["serviceAccountsEnabled"] and not svc["standardFlowEnabled"]
     assert "email" not in svc["defaultClientScopes"]  # OpenMetadata refuses email_verified=false
+    # without a user entry, apply_realm.py's overwrite leaves the client with no service account
+    assert any(u.get("serviceAccountClientId") == "svc-om-ingest" for u in REALM["users"])
     # OpenMetadata refuses a token whose audience is not its own client
     assert [m["config"]["included.client.audience"] for m in svc["protocolMappers"]] == ["openmetadata"]
     chart = (ROOT / "deploy" / "k8s" / "governance" / "values.yaml").read_text()
@@ -201,7 +203,7 @@ def test_openmetadata_sign_in_and_its_headless_admin():
 
 def test_realm_has_the_six_personas_and_the_agent():
     users = {u["username"]: u for u in REALM["users"]}
-    names = ("dbt", "dagster", "e2e", "notebooks", "audit-writer", "cube", "prom", "exporter")
+    names = ("dbt", "dagster", "e2e", "notebooks", "audit-writer", "cube", "prom", "exporter", "om-ingest")
     svc = {f"service-account-svc-{n}" for n in names}
     assert set(users) == {*rules.PERSONAS, rules.AGENT, *svc}
     for persona in rules.PERSONAS:

@@ -547,6 +547,11 @@
       "serviceAccountClientId": "ai-agent"
     },
     {
+      "username": "service-account-svc-om-ingest",
+      "enabled": true,
+      "serviceAccountClientId": "svc-om-ingest"
+    },
+    {
       "username": "service-account-svc-dbt",
       "enabled": true,
       "serviceAccountClientId": "svc-dbt"
