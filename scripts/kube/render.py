@@ -155,8 +155,8 @@ def render_configmap(name: str, namespace: str, data: dict[str, str]) -> dict:
     return {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name, "namespace": namespace}, "data": data}
 
 
-def render_secret(name: str, namespace: str, data: dict[str, str]) -> dict:
-    enc = {k: base64.b64encode(v.encode()).decode() for k, v in data.items()}
+def render_secret(name: str, namespace: str, data: dict[str, str | bytes]) -> dict:
+    enc = {k: base64.b64encode(v if isinstance(v, bytes) else v.encode()).decode() for k, v in data.items()}
     return {
         "apiVersion": "v1",
         "kind": "Secret",

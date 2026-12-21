@@ -51,7 +51,9 @@ Result: landing -> bronze -> silver -> gold in the OpenMetadata UI (port 8585). 
 `make smoke` once the ingestion ran) checks the PII tags and the upstream of `gold.fct_order_items`.
 OpenMetadata signs in through Keycloak only (issue #260, ADR-0006 amendment): a persona uses the UI with its realm password, and
 nobody has a password login. The ingestion gets the token of the service account `svc-om-ingest` (the only OpenMetadata admin,
-`KEYCLOAK_SVC_OM_INGEST_SECRET`), reads the `ingestion-bot` token with it and runs as that bot.
+`KEYCLOAK_SVC_OM_INGEST_SECRET`), reads the `ingestion-bot` token with it and runs as that bot. OpenMetadata signs that token with
+a key pair made once per cluster (Secret `openmetadata-jwt-keys`, issue #303); a bot token the key does not match is replaced.
+`make up` also takes admin rights away from the built-in `admin` account of older setups (issue #304).
 
 ## BI identities (issue #180, ADR-0007 s2, s4, s5, s6)
 - **Realm** (`deploy/config/keycloak/realm.json`): clients `superset` and `grafana` (login, standard flow, secrets generated), `svc-cube`

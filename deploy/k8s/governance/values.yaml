@@ -3,11 +3,11 @@
 # (docs/runbooks/m5.md) x 1.25 rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
 # Upstream charts: keycloakx, oauth2-proxy (two releases), opensearch, openmetadata. Own template: audit-writer.
 # scripts/k8s.py creates the ConfigMaps lakehouse-env, keycloak-realm, audit-writer-code, oauth2-proxy-dagster-env and
-# oauth2-proxy-jupyter-env and the Secrets lakehouse-secrets, trino-tls, oauth2-proxy-dagster, oauth2-proxy-jupyter and openmetadata-oidc.
+# oauth2-proxy-jupyter-env and the Secrets lakehouse-secrets, trino-tls, oauth2-proxy-dagster, oauth2-proxy-jupyter, openmetadata-oidc and openmetadata-jwt-keys.
 # Secrets are never in values: the charts read them from lakehouse-secrets (native Secret rendered from .env).
 
 waitImages:
-  curl: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
+  curl: &curl curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
   postgres: lakehouse/postgres:17.12-pgvector0.8.7
 
 commonEnvFrom: &envFrom
@@ -32,7 +32,8 @@ keycloakx:
   extraEnv: |
     - {name: KC_BOOTSTRAP_ADMIN_USERNAME, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: KEYCLOAK_ADMIN_USER}}}
     - {name: KC_BOOTSTRAP_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-secrets, key: KEYCLOAK_ADMIN_PASSWORD}}}
-    - {name: KC_HOSTNAME, value: "http://localhost:8180"}
+    - {name: PORT_KEYCLOAK, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: PORT_KEYCLOAK}}}
+    - {name: KC_HOSTNAME, value: "http://localhost:$(PORT_KEYCLOAK)"}
     - {name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true"}
     - {name: JAVA_OPTS_KC_HEAP, value: "-Xmx640m"}
   extraEnvFrom: |
@@ -102,6 +103,11 @@ openmetadata:
       pipelineServiceClientConfig: {enabled: false, airflow: {auth: {enabled: false}}}
       deployPipelinesConfig: {enabled: false} # no Airflow, no ingestion pipelines (ADR-0006 s5: metadata-ingest runs on demand)
       reindexConfig: {enabled: false}
+      # OpenMetadata signs its own tokens (the ingestion bot's) with this per-install key pair, not the one published in the
+      # image (#303). scripts/k8s.py generates the Secret openmetadata-jwt-keys once; extraVolumes below mounts it.
+      jwtTokenConfiguration:
+        rsapublicKeyFilePath: /etc/openmetadata/jwt/public_key.der
+        rsaprivateKeyFilePath: /etc/openmetadata/jwt/private_key.der
       # Sign-in is Keycloak only (issue #260): password login is off. The OM admin is the service account of svc-om-ingest (governance/ingest.py).
       # Accounts are named after preferred_username, which a user cannot edit; an email claim would let one take another's name.
       authorizer: {initialAdmins: [service-account-svc-om-ingest]}
@@ -109,27 +115,47 @@ openmetadata:
         clientType: confidential
         provider: custom-oidc
         clientId: openmetadata
-        callbackUrl: "http://localhost:8585/callback"
+        callbackUrl: "" # the URLs with a host port are set in extraEnvs below, from the port settings
         jwtPrincipalClaims: [preferred_username]
         oidcConfiguration:
           enabled: true
           oidcType: Keycloak
           clientId: {secretRef: openmetadata-oidc, secretKey: client-id}
           clientSecret: {secretRef: openmetadata-oidc, secretKey: client-secret}
-          callbackUrl: "http://localhost:8585/callback"
-          serverUrl: "http://localhost:8585"
+          callbackUrl: ""
+          serverUrl: ""
           disablePkce: false
           promptType: "" # the chart's default asks for consent at every sign-in
           maxAge: ""
   extraEnvs:
     - {name: KEYCLOAK_REALM, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: KEYCLOAK_REALM}}}
     - {name: CUSTOM_OIDC_AUTHENTICATION_PROVIDER_NAME, value: Keycloak}
-    # the browser uses localhost:8180 and the pod keycloak:8080; discovery over the in-cluster name serves both (KC_HOSTNAME_BACKCHANNEL_DYNAMIC)
-    - {name: AUTHENTICATION_AUTHORITY, value: "http://localhost:8180/realms/$(KEYCLOAK_REALM)"}
+    # the browser uses the host port of Keycloak and the pod keycloak:8080; discovery over the in-cluster name serves both (KC_HOSTNAME_BACKCHANNEL_DYNAMIC)
+    # PORT_* is the host port the browser uses (as in the realm's redirect URI), CPORT_* the port inside the pod
+    - {name: PORT_KEYCLOAK, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: PORT_KEYCLOAK}}}
+    - {name: PORT_OPENMETADATA, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: PORT_OPENMETADATA}}}
+    - {name: CPORT_OPENMETADATA, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: CPORT_OPENMETADATA}}}
+    - {name: AUTHENTICATION_AUTHORITY, value: "http://localhost:$(PORT_KEYCLOAK)/realms/$(KEYCLOAK_REALM)"}
+    - {name: AUTHENTICATION_CALLBACK_URL, value: "http://localhost:$(PORT_OPENMETADATA)/callback"}
+    - {name: OIDC_CALLBACK, value: "http://localhost:$(PORT_OPENMETADATA)/callback"}
+    - {name: OIDC_SERVER_URL, value: "http://localhost:$(PORT_OPENMETADATA)"}
     - {name: OIDC_DISCOVERY_URI, value: "http://keycloak:8080/realms/$(KEYCLOAK_REALM)/.well-known/openid-configuration"}
-    - {name: AUTHENTICATION_PUBLIC_KEYS, value: "[http://localhost:8585/api/v1/system/config/jwks,http://keycloak:8080/realms/$(KEYCLOAK_REALM)/protocol/openid-connect/certs]"}
+    - {name: AUTHENTICATION_PUBLIC_KEYS, value: "[http://localhost:$(CPORT_OPENMETADATA)/api/v1/system/config/jwks,http://keycloak:8080/realms/$(KEYCLOAK_REALM)/protocol/openid-connect/certs]"}
     - {name: OPENMETADATA_HEAP_OPTS, value: "-Xmx768m -Xms384m"}
-    - {name: SERVER_HOST_API_URL, value: "http://localhost:8585/api"}
+    - {name: SERVER_HOST_API_URL, value: "http://localhost:$(PORT_OPENMETADATA)/api"}
+  # OpenMetadata reads Keycloak's discovery document once, at startup, and runs on without SSO if that fails; an upgrade
+  # restarts both pods at the same time.
+  extraInitContainers:
+    - name: wait-keycloak
+      image: *curl
+      command: [sh, -c, 'until curl -sfo /dev/null "http://keycloak:8080/realms/$KEYCLOAK_REALM/.well-known/openid-configuration"; do sleep 3; done']
+      env:
+        - {name: KEYCLOAK_REALM, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: KEYCLOAK_REALM}}}
+      resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
+  extraVolumes:
+    - {name: jwt-keys, secret: {secretName: openmetadata-jwt-keys}}
+  extraVolumeMounts:
+    - {name: jwt-keys, mountPath: /etc/openmetadata/jwt, readOnly: true}
 
 workloads:
   governance-db: # creates the keycloak and openmetadata roles and databases; a Helm pre-install hook, so the roles exist before the first pod starts. The SQL is the heredoc of

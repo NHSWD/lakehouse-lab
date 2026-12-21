@@ -763,3 +763,42 @@ def test_smoke_fails_on_a_plaintext_or_missing_secret(tmp_path, monkeypatch, val
     with pytest.raises(k8s.Refused, match=message) as e:
         smoke(tmp_path, monkeypatch, {"etcdctl": etcd(*values)}).secrets_encrypted_in_etcd()
     assert "hunter2" not in str(e.value)
+
+
+@pytest.mark.parametrize("found", ["", "secret/openmetadata-jwt-keys\n"])
+def test_the_openmetadata_signing_key_is_made_once_per_cluster(found):
+    applied = []
+
+    def fake(argv, stdin, timeout):
+        if "apply" in argv:
+            applied.extend(json.loads(stdin)["items"])
+        return 0, found if "get" in argv else "", ""
+
+    k8s.Cluster(runner=fake).ensure_om_jwt_keys()
+    if found:  # a new key would invalidate every token OpenMetadata has signed
+        assert applied == []
+        return
+    (secret,) = applied
+    assert secret["metadata"] == {"name": "openmetadata-jwt-keys", "namespace": "lakehouse-governance"}
+    der = {k: base64.b64decode(v) for k, v in secret["data"].items()}
+    assert sorted(der) == ["private_key.der", "public_key.der"]
+    assert all(v[0] == 0x30 and b"-----" not in v for v in der.values())  # DER, not PEM
+
+
+def test_an_upgraded_openmetadata_loses_the_admin_rights_of_its_old_admin_account():
+    """#304: the SQL runs in openmetadata_db, and only where OpenMetadata has made its tables."""
+    out = k8s.db_bootstrap((ROOT / "scripts" / "governance_db.sh").read_text())
+    sql = out["2-openmetadata_db.sql"]
+    assert "WHERE name = 'admin'" in sql and "'{isAdmin}', 'false'" in sql
+    assert "WHERE to_regclass('user_entity') IS NOT NULL \\gexec" in sql
+
+
+@pytest.mark.parametrize(
+    ("profile", "names"),
+    [("core", ["polaris", "trino-coordinator"]), ("governance", ["openmetadata"]), ("etl", [])],
+)
+def test_the_upstream_deployments_that_surge_past_the_quota_are_pinned_to_recreate(profile, names):
+    patched = []
+    k8s.Cluster(runner=lambda argv, stdin, timeout: patched.append(argv) or (0, "", "")).pin_recreate(profile)
+    assert [a[a.index("deployment") + 1] for a in patched] == names
+    assert all('"type":"Recreate"' in a[-1] for a in patched)

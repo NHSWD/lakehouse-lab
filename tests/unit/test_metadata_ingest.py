@@ -88,11 +88,24 @@ def test_verify_helpers():
     assert ingest.check_lineage(full - {"landing.order_items"}, "polaris") == ["landing.order_items"]
 
 
-def test_om_token_reads_the_bot_token_as_the_keycloak_service_account(monkeypatch):
+@pytest.mark.parametrize("stale", [False, True])
+def test_om_token_reads_the_bot_token_as_the_keycloak_service_account(monkeypatch, stale):
+    admin = {"Authorization": "Bearer admin-jwt"}
+    calls = []
+
     def fake(method, url, body=None, headers=None, timeout=60):
-        assert method == "GET" and headers == {"Authorization": "Bearer admin-jwt"}
+        calls.append(method)
+        if url.endswith("/users/loggedInUser"):
+            assert headers == {"Authorization": "Bearer bot-jwt"}
+            if stale:  # signed with the key pair of the image, before #303
+                raise RuntimeError(f"{method} {url}: HTTP 401 Public key mismatch")
+            return {}
+        assert headers == admin
         if url.endswith("/users/name/ingestion-bot"):
             return {"id": "b1"}
+        if method == "PUT":
+            assert url.endswith("/users/generateToken/b1") and body == {"JWTTokenExpiry": "Unlimited"}
+            return {"JWTToken": "new-jwt"}
         assert url.endswith("/users/auth-mechanism/b1")
         return {"authType": "JWT", "config": {"JWTToken": "bot-jwt"}}
 
@@ -102,7 +115,9 @@ def test_om_token_reads_the_bot_token_as_the_keycloak_service_account(monkeypatc
 
     monkeypatch.setattr(ingest, "request", fake)
     monkeypatch.setattr(ingest, "keycloak_token", token)
-    assert ingest.om_token("http://om/api", {"KEYCLOAK_SVC_OM_INGEST_SECRET": "s3"}) == "bot-jwt"
+    got = ingest.om_token("http://om/api", {"KEYCLOAK_SVC_OM_INGEST_SECRET": "s3"})
+    assert got == ("new-jwt" if stale else "bot-jwt")
+    assert ("PUT" in calls) == stale  # a valid token is never replaced
 
 
 def test_request_tolerates_empty_and_non_json_bodies(monkeypatch):

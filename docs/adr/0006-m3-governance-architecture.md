@@ -165,5 +165,6 @@ Tag: **team** (inside M8 as added by the executive; no new port, dependency or R
 - OpenMetadata accepts only tokens whose audience is its client, so `svc-om-ingest` has an audience mapper for `openmetadata`.
 - `svc-om-ingest` has no `email` scope: OpenMetadata refuses a token with `email_verified=false`, which a service account has.
 - A running realm is not re-imported: apply the two new clients with `python3 governance/apply_realm.py` (runbook `k8s.md`).
-- Unchanged: OpenMetadata signs its own tokens with the key pair bundled in the upstream image, and its port is on loopback only.
+- OpenMetadata's port is on loopback only. It signs its own tokens with a key pair made once per cluster and held in the Secret
+  `openmetadata-jwt-keys` (#303; before that, with the key pair published in the upstream image).
 
