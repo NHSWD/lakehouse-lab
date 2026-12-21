@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help sync lint fmt test check conventions pr-ready update-pr doctor env deps up forward smoke down reset eval-ai metadata-ingest demo-m1 demo-m2 demo-m3 demo-m4 demo-m5 demo-m7 stack-lock stack-unlock
+.PHONY: help sync lint fmt test coverage check conventions pr-ready update-pr doctor env deps up forward smoke down reset eval-ai metadata-ingest demo-m1 demo-m2 demo-m3 demo-m4 demo-m5 demo-m7 stack-lock stack-unlock
 
 UV ?= uv
 BASE ?= origin/main
@@ -38,6 +38,9 @@ fmt: ## auto-format
 test: ## unit tests
 	$(UV) run pytest -q
 	node --test tests/unit/*.test.js
+
+coverage: ## Python unit test coverage report (report only: no floor, not part of check or CI)
+	$(UV) run pytest -q --cov --cov-report=term-missing:skip-covered
 
 check: lint test ## everything a dev agent runs before opening a PR
 

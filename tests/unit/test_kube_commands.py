@@ -1,0 +1,216 @@
+"""Images, port forwards, the command runner and the smaller commands of the K8s driver (scripts/kube/)."""
+
+import json
+import socket
+import sys
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+import k8s  # noqa: E402
+from kube import common, forward  # noqa: E402
+
+CORE_TAG = next(tag for tag, (_, _, profile) in k8s.IMAGES.items() if profile == "core")
+
+
+def cluster(tmp_path, answer=lambda argv: (0, "", "")):
+    """A Cluster on a copy of the budgets in tmp_path that records the commands instead of running them."""
+    (tmp_path / "deploy").mkdir(exist_ok=True)
+    for name in ("budgets.toml", "ports.toml"):
+        (tmp_path / "deploy" / name).write_text((ROOT / "deploy" / name).read_text())
+    calls = []
+
+    def runner(argv, stdin, timeout):
+        calls.append(list(argv))
+        return answer(list(argv))
+
+    return k8s.Cluster(runner=runner, root=tmp_path), calls
+
+
+def docker(image_id: str, in_node: bool):
+    def answer(argv):
+        if argv[1:3] == ["image", "inspect"]:
+            return 0, image_id + "\n", ""
+        if argv[0] == "minikube" and argv[-2:] == ["image", "ls"]:
+            return 0, f"docker.io/{CORE_TAG}\n" if in_node else "", ""
+        return 0, "", ""
+
+    return answer
+
+
+def loads(calls) -> list:
+    return [c[-1] for c in calls if c[-3:-1] == ["image", "load"]]
+
+
+def test_a_new_image_is_loaded_but_not_reported_as_changed(tmp_path):
+    c, calls = cluster(tmp_path, docker("sha256:a", in_node=False))
+    assert c.sync_images(["core"]) == []
+    assert loads(calls) == [CORE_TAG] and json.loads(c.state.read_text()) == {CORE_TAG: "sha256:a"}
+
+
+@pytest.mark.parametrize(
+    "image_id,in_node,loaded,changed",
+    [("sha256:a", True, False, False), ("sha256:a", False, True, True), ("sha256:b", True, True, True)],
+)
+def test_an_image_is_loaded_again_when_rebuilt_or_missing(tmp_path, image_id, in_node, loaded, changed):
+    c, calls = cluster(tmp_path, docker(image_id, in_node))
+    c.state.parent.mkdir()
+    c.state.write_text(json.dumps({CORE_TAG: "sha256:a"}))
+    assert c.sync_images(["core"]) == ([CORE_TAG] if changed else [])
+    assert bool(loads(calls)) == loaded
+
+
+def test_a_failed_build_is_refused_and_nothing_is_recorded(tmp_path):
+    c, calls = cluster(tmp_path, lambda argv: (1, "", "no space left"))
+    with pytest.raises(k8s.Refused, match="no space left"):
+        c.sync_images(["core"])
+    assert not c.state.exists() and not loads(calls)
+
+
+def test_the_runner_reports_a_missing_tool_and_a_timeout():
+    assert common.run(["lakehouse-no-such-tool"])[::2] == (127, "lakehouse-no-such-tool: not installed")
+    rc, _, err = common.run([sys.executable, "-c", "import time; time.sleep(30)"], timeout=1)
+    assert rc == 124 and "timed out" in err
+    assert common.run([sys.executable, "-c", "print(input())"], "hi\n")[:2] == (0, "hi\n")
+
+
+@pytest.mark.parametrize("tool", ["kubectl", "helm", "minikube"])
+def test_a_failing_command_raises_with_its_error(tmp_path, tool):
+    c, _ = cluster(tmp_path, lambda argv: (1, "", "boom"))
+    with pytest.raises(k8s.Refused, match=f"{tool} get: boom"):
+        getattr(c, tool)("get")
+
+
+def test_down_uninstalls_installed_releases_in_reverse_order(tmp_path):
+    def answer(argv):
+        if "get-contexts" in argv:
+            return 0, "minikube\n", ""
+        if "nodes" in argv:
+            return 0, "node/minikube\n", ""
+        return (1 if "status" in argv and "lh-etl" in argv else 0), "", ""
+
+    c, calls = cluster(tmp_path, answer)
+    c.down()
+    removed = [a[a.index("uninstall") + 1] for a in calls if "uninstall" in a]
+    assert removed == [f"lh-{p}" for p in reversed(k8s.SUPPORTED) if p != "etl"]
+
+
+def test_reset_without_confirmation_deletes_nothing(tmp_path, monkeypatch):
+    monkeypatch.delenv("CONFIRM", raising=False)
+    c, calls = cluster(tmp_path)
+    with pytest.raises(k8s.Refused, match="CONFIRM=yes"):
+        c.reset()
+    assert not calls
+
+
+@pytest.mark.parametrize("failing,raises", [((), False), (("build",), False), (("build", "update"), True)])
+def test_deps_updates_when_the_locked_build_fails(tmp_path, failing, raises):
+    c, calls = cluster(tmp_path, lambda argv: (1 if argv[2] in failing else 0, "", "stale lock"))
+    with mock.patch("kube.cluster.repo_config", return_value=""):
+        if raises:
+            with pytest.raises(k8s.Refused, match="helm dependency core: stale lock"):
+                c.deps()
+        else:
+            c.deps()
+            assert len(calls) == len(k8s.SUPPORTED) * (1 + len(failing))
+    assert any(a[2] == "update" for a in calls) == bool(failing)
+
+
+@pytest.mark.parametrize("free_kb,problem", [(1_000_000, "GB free"), (500_000_000, None)])
+def test_doctor_reports_missing_tools_and_a_full_disk(tmp_path, free_kb, problem):
+    def answer(argv):
+        if argv[0] == "which":
+            return int(argv[1] == "helm"), "", ""
+        return 0, f"Filesystem 1K-blocks Used Available\noverlay 1 1 {free_kb} 1% /\n", ""
+
+    found = cluster(tmp_path, answer)[0].doctor()
+    assert found[0] == "helm is not installed"
+    assert (problem in found[1]) if problem else len(found) == 1
+
+
+@pytest.mark.parametrize("capacity,expected", [("2048Ki", 2048 * 1024), ("4096", 4096)])
+def test_the_node_memory_is_read_in_bytes(tmp_path, capacity, expected):
+    node = json.dumps({"status": {"capacity": {"memory": capacity}}})
+    assert cluster(tmp_path, lambda argv: (0, node, ""))[0].mem_total() == expected
+
+
+@pytest.mark.parametrize(
+    "argv,method",
+    [(["deps"], "deps"), (["down"], "down"), (["reset"], "reset"), (["metadata-ingest"], "metadata_ingest")],
+)
+def test_each_subcommand_calls_its_method(argv, method):
+    c = mock.Mock()
+    assert k8s.main(argv, cluster=c) == 0
+    assert [name for name, *_ in c.method_calls] == [method]
+
+
+def test_up_gets_normalised_profiles_and_the_governance_flag():
+    c = mock.Mock()
+    assert k8s.main(["up", "--profiles", "bi etl", "--keep-governance"], cluster=c) == 0
+    c.up.assert_called_once_with(["core", "etl", "bi"], keep_governance=True)
+
+
+@pytest.mark.parametrize("problems,rc", [([], 0), (["helm is not installed"], 1)])
+def test_the_doctor_subcommand_fails_on_a_problem(capsys, problems, rc):
+    assert k8s.main(["doctor"], cluster=mock.Mock(**{"doctor.return_value": problems})) == rc
+    assert ("FAIL: helm" in capsys.readouterr().out) == bool(problems)
+
+
+class Proc:
+    def __init__(self, cmd, **_):
+        self.cmd, self.terminated, self.waited = cmd, False, False
+
+    def poll(self):
+        return None
+
+    def terminate(self):
+        self.terminated = True
+
+    def wait(self):
+        self.waited = True
+
+
+@pytest.fixture
+def procs(monkeypatch):
+    started = []
+    monkeypatch.setattr(forward.subprocess, "Popen", lambda cmd, **kw: started.append(Proc(cmd, **kw)) or started[-1])
+    return started
+
+
+def test_forwarding_binds_loopback_and_stops_every_process(tmp_path, monkeypatch, procs):
+    c, _ = cluster(tmp_path)
+    monkeypatch.setattr(forward, "listening", lambda port: bool(procs))  # free before the start, open after it
+    with forward.forwarding(c, ["core"]):
+        assert procs and not any(p.terminated for p in procs)
+    assert all(p.terminated and p.waited for p in procs)
+    assert all(p.cmd[:3] == ["kubectl", "--context", "minikube"] and "127.0.0.1" in p.cmd for p in procs)
+
+
+def test_a_forward_that_never_opens_is_refused_and_stopped(tmp_path, monkeypatch, procs):
+    c, _ = cluster(tmp_path)
+    monkeypatch.setattr(forward, "listening", lambda port: False)
+    with pytest.raises(k8s.Refused, match="did not open port"):
+        with forward.forwarding(c, ["core"], timeout=0):
+            pytest.fail("the block must not run")
+    assert procs and all(p.terminated for p in procs)
+
+
+def test_the_forward_command_stops_every_process_on_ctrl_c(tmp_path, monkeypatch, procs, capsys):
+    c, _ = cluster(tmp_path)
+    monkeypatch.setattr(c, "guard", lambda: None)
+    monkeypatch.setattr(Proc, "wait", mock.Mock(side_effect=KeyboardInterrupt))
+    assert forward.forward(c, ["core"]) == 0
+    assert procs and all(p.terminated for p in procs)
+    assert "http://127.0.0.1:" in capsys.readouterr().out
+
+
+def test_listening_tells_an_open_port_from_a_closed_one():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        assert forward.listening(port)
+    assert not forward.listening(port)

@@ -219,3 +219,33 @@ def test_no_hard_coded_endpoints_or_catalog_name_outside_env_example():
                     if is_hard_coded(line):
                         offenders.append(f"{f.relative_to(ROOT)}:{n}: {line.strip()}")
     assert not offenders, offenders
+
+
+def test_an_unreadable_template_is_a_usage_error_and_writes_no_env(tmp_path, capsys):
+    env = tmp_path / ".env"
+    assert gen_env.main(["--example", str(tmp_path / "missing"), "--env", str(env)]) == 2
+    assert not env.exists() and "cannot use" in capsys.readouterr().err
+
+
+def test_an_env_that_cannot_be_decoded_is_a_usage_error_and_stays(tmp_path, capsys):
+    env = tmp_path / ".env"
+    env.write_bytes(b"\xff\xfe")
+    assert gen_env.main(["--env", str(env), "--tls-dir", str(tmp_path / "tls")]) == 2
+    assert env.read_bytes() == b"\xff\xfe" and "cannot update" in capsys.readouterr().err
+
+
+def test_without_openssl_no_certificate_is_written(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(gen_env.shutil, "which", lambda name: None)
+    gen_env.ensure_tls(tmp_path / "tls")
+    assert not (tmp_path / "tls").exists() and "openssl not found" in capsys.readouterr().err
+
+
+def test_a_failing_openssl_leaves_no_key_behind(tmp_path, monkeypatch, capsys):
+    def fail(args, **_):
+        Path(args[args.index("-keyout") + 1]).write_text("partial key")
+        raise gen_env.subprocess.CalledProcessError(1, args)
+
+    monkeypatch.setattr(gen_env.shutil, "which", lambda name: "/usr/bin/openssl")
+    monkeypatch.setattr(gen_env.subprocess, "run", fail)
+    gen_env.ensure_tls(tmp_path)
+    assert not list(tmp_path.iterdir()) and "cannot create" in capsys.readouterr().err

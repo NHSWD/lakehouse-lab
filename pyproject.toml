@@ -21,6 +21,7 @@ dev = [
     "duckdb>=2.0.1",
     "prometheus-client==0.26.0",
     "pytest>=8",
+    "pytest-cov>=6",
     "pyyaml>=6.0.5",
     "ruff>=0.8",
     "trino==0.341.0",
@@ -35,6 +36,10 @@ ingestion = [
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
 pythonpath = ["."]
+
+[tool.coverage.run]  # `make coverage`: report only, no floor (docs/milestones/M8.md)
+source = ["."]
+omit = [".venv/*", "tests/*"]
 
 [tool.ruff]
 line-length = 120

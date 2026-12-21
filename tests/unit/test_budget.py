@@ -53,3 +53,10 @@ def test_malformed_table_is_a_usage_error(tmp_path):
         b.load_table(f)
     with pytest.raises(b.UsageError):
         b.load_table(tmp_path / "missing.toml")
+
+
+def test_invalid_toml_is_a_usage_error(tmp_path):
+    f = tmp_path / "b.toml"
+    f.write_text("[profiles\n")
+    with pytest.raises(b.UsageError, match="invalid budget table"):
+        b.load_table(f)
