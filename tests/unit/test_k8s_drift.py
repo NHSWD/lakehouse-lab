@@ -203,6 +203,7 @@ def test_uninstall_keeps_the_object_store_volume(rendered):
     assert pvc["metadata"]["annotations"]["helm.sh/resource-policy"] == "keep"
 
 
+@needs_charts
 def test_openmetadata_takes_its_signing_key_and_host_ports_from_outside_the_chart(rendered):
     """#303: not the key pair in the image. #305: the URLs follow the port settings the realm redirect uses."""
     pod = next(
