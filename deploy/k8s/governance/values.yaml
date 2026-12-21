@@ -7,7 +7,7 @@
 # Secrets are never in values: the charts read them from lakehouse-secrets (native Secret rendered from .env).
 
 waitImages:
-  curl: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
+  curl: &curl curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
   postgres: lakehouse/postgres:17.12-pgvector0.8.7
 
 commonEnvFrom: &envFrom
@@ -143,6 +143,15 @@ openmetadata:
     - {name: AUTHENTICATION_PUBLIC_KEYS, value: "[http://localhost:$(CPORT_OPENMETADATA)/api/v1/system/config/jwks,http://keycloak:8080/realms/$(KEYCLOAK_REALM)/protocol/openid-connect/certs]"}
     - {name: OPENMETADATA_HEAP_OPTS, value: "-Xmx768m -Xms384m"}
     - {name: SERVER_HOST_API_URL, value: "http://localhost:$(PORT_OPENMETADATA)/api"}
+  # OpenMetadata reads Keycloak's discovery document once, at startup, and runs on without SSO if that fails; an upgrade
+  # restarts both pods at the same time.
+  extraInitContainers:
+    - name: wait-keycloak
+      image: *curl
+      command: [sh, -c, 'until curl -sfo /dev/null "http://keycloak:8080/realms/$KEYCLOAK_REALM/.well-known/openid-configuration"; do sleep 3; done']
+      env:
+        - {name: KEYCLOAK_REALM, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: KEYCLOAK_REALM}}}
+      resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
   extraVolumes:
     - {name: jwt-keys, secret: {secretName: openmetadata-jwt-keys}}
   extraVolumeMounts:

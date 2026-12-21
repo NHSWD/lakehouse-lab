@@ -210,6 +210,7 @@ def test_openmetadata_takes_its_signing_key_and_host_ports_from_outside_the_char
     )["spec"]["template"]["spec"]
     assert {"name": "jwt-keys", "secret": {"secretName": "openmetadata-jwt-keys"}} in pod["volumes"]
     (server,) = pod["containers"]
+    assert "wait-keycloak" in [c["name"] for c in pod["initContainers"]]  # without it, a restart can lose SSO
     assert "/etc/openmetadata/jwt" in [m["mountPath"] for m in server["volumeMounts"]]
     env = {e["name"]: e.get("value", "") for e in server["env"]}
     for name in ("AUTHENTICATION_CALLBACK_URL", "OIDC_CALLBACK", "OIDC_SERVER_URL", "SERVER_HOST_API_URL"):
