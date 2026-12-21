@@ -262,6 +262,7 @@ def demo(orders: int, days: int, events: int) -> int:
 
     runs: list[tuple[str, tuple[str, float]]] = []
     with Watcher(ids) as watch:
+        earlier = demo_m2.clickstream_rows()
         for day in range(days + 1):
             if day in (0, days):  # the second delivery of the same events is the at-least-once case
                 demo_m2.produce(events)
@@ -275,7 +276,7 @@ def demo(orders: int, days: int, events: int) -> int:
           assetChecksOrError { ... on AssetChecks { checks { name
             executionForLatestMaterialization { runId status } } } } } }"""
         checks += demo_m2.dagster_checks(demo_m2.graphql(url, query)["assetNodes"], runs[-1][1][0])
-        measured = demo_m2.verify("measure", str(days), str(events), str(deliveries))
+        measured = demo_m2.measure(days, events, deliveries, earlier)
         checks += demo_m2.reconcile(measured)
         checks += demo_m2.run_notebooks()
 

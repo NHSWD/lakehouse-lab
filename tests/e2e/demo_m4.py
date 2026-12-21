@@ -52,6 +52,7 @@ def pipeline(env: dict, ids: dict, orders: int, days: int, events: int) -> tuple
     cport = env.get("CPORT_DAGSTER") or gen_env.load_ports(ROOT / "deploy" / "ports.toml")["CPORT_DAGSTER"]
     url = f"http://{demo_m2.on_stack('address', 'dagster-webserver', cport)}/graphql"
     runs = []
+    earlier = demo_m2.clickstream_rows()
     for day in range(days + 1):
         if day in (0, days):  # the second delivery of the same events is the at-least-once case
             demo_m2.produce(events)
@@ -63,7 +64,7 @@ def pipeline(env: dict, ids: dict, orders: int, days: int, events: int) -> tuple
       assetChecksOrError { ... on AssetChecks { checks { name
         executionForLatestMaterialization { runId status } } } } } }"""
     checks = demo_m2.dagster_checks(demo_m2.graphql(url, query)["assetNodes"], runs[-1][1][0])
-    checks += demo_m2.reconcile(demo_m2.verify("measure", str(days), str(events), str(1 if days == 0 else 2)))
+    checks += demo_m2.reconcile(demo_m2.measure(days, events, 1 if days == 0 else 2, earlier))
     return checks, runs
 
 

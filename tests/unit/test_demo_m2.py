@@ -87,6 +87,16 @@ def test_reconcile_catches_a_stale_customer_version():
     ]
 
 
+def test_reconcile_counts_only_the_deliveries_added_to_bronze():
+    rows = measured()["clickstream"]["bronze_rows"]
+    again = {"bronze_rows": rows * 2, "earlier_rows": rows}
+    assert failed(demo_m2.reconcile(with_part("clickstream", **again))) == []
+    lost = again | {"bronze_rows": rows * 2 - 1}
+    assert failed(demo_m2.reconcile(with_part("clickstream", **lost))) == [
+        "clickstream: bronze keeps every delivery (at-least-once)"
+    ]
+
+
 @pytest.mark.parametrize(
     ("over", "name"),
     [
