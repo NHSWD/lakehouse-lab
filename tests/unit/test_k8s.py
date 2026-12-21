@@ -366,6 +366,62 @@ def test_up_replaces_no_pod_of_a_new_release(tmp_path, monkeypatch):
     assert not [a for a in calls if "delete" in a or "rollout" in a]
 
 
+def up_with_env(tmp_path, monkeypatch, mode: str, releases: str = "lh-core\n") -> list:
+    """`up core` with TRINO_AUTH=`mode`; returns the pods it deleted."""
+    deleted = []
+
+    def pod(name, **container):
+        meta = {"name": name, "ownerReferences": [{"kind": "ReplicaSet"}]}
+        return {"metadata": meta, "spec": {"containers": [{"image": "x", **container}]}}
+
+    pods = [
+        pod("from-1", envFrom=[{"configMapRef": {"name": "lakehouse-env"}}]),
+        pod("key-1", env=[{"name": "A", "valueFrom": {"configMapKeyRef": {"name": "lakehouse-env", "key": "A"}}}]),
+        pod("secret-1", envFrom=[{"secretRef": {"name": "lakehouse-secrets"}}]),
+        pod("plain-1"),
+    ]
+
+    def fake(argv, stdin, timeout):
+        if argv[0] == "helm" and "list" in argv:
+            return 0, releases, ""
+        if "pods" in argv:
+            return 0, json.dumps({"items": pods}), ""
+        if "delete" in argv:
+            deleted.extend(argv[argv.index("pod") + 1 : -1])
+        return 0, "Running" if "status" in argv else "", ""
+
+    env = tmp_path / ".env"
+    env.write_text("POLARIS_CATALOG=lakehouse\n")
+    monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
+    c = k8s.Cluster(runner=fake)
+    c.state = tmp_path / "images.json"
+    for name in ("guard", "apply", "pin_recreate"):
+        monkeypatch.setattr(c, name, lambda *a: None)
+    monkeypatch.setattr(c, "mem_total", lambda: 64 * GIB)
+    monkeypatch.setattr(c, "sync_images", lambda profiles: [])
+    n = "lakehouse-core"
+    objs = [
+        {"kind": "ConfigMap", "metadata": {"name": "lakehouse-env", "namespace": n}, "data": {"TRINO_AUTH": mode}},
+        {"kind": "Secret", "metadata": {"name": "lakehouse-secrets", "namespace": n}, "data": {"P": "eA=="}},
+    ]
+    monkeypatch.setattr(c, "config_objects", lambda profiles: objs)
+    monkeypatch.setattr(c, "trino_config", lambda src, values: src)
+    monkeypatch.setattr(Path, "is_dir", lambda self: True)
+    c.up(["core"])
+    return deleted
+
+
+def test_up_replaces_the_pods_that_read_changed_env(tmp_path, monkeypatch):
+    up_with_env(tmp_path, monkeypatch, "none", releases="")
+    assert up_with_env(tmp_path, monkeypatch, "none") == []
+    assert up_with_env(tmp_path, monkeypatch, "oauth2") == ["from-1", "key-1"]
+    assert up_with_env(tmp_path, monkeypatch, "oauth2") == []
+
+
+def test_up_replaces_env_readers_of_a_release_with_no_record(tmp_path, monkeypatch):
+    assert up_with_env(tmp_path, monkeypatch, "none") == ["from-1", "key-1", "secret-1"]
+
+
 @pytest.mark.parametrize(
     "row",
     [

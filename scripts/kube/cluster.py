@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -71,6 +72,28 @@ def profile_version(config: Path) -> str:
     return json.loads(config.read_text()).get("KubernetesConfig", {}).get("KubernetesVersion") or ""
 
 
+def env_digests(objs: Sequence[dict]) -> dict[str, dict[str, str]]:
+    """namespace -> `Kind/name` -> hash of the data, for every ConfigMap and Secret `up` renders."""
+    digests: dict[str, dict[str, str]] = {}
+    for o in objs:
+        data = json.dumps(o.get("data"), sort_keys=True).encode()
+        digests.setdefault(o["metadata"]["namespace"], {})[f"{o['kind']}/{o['metadata']['name']}"] = hashlib.sha256(
+            data
+        ).hexdigest()
+    return digests
+
+
+def env_sources(container: dict) -> Iterator[str]:
+    """`Kind/name` of every ConfigMap and Secret the container's environment is read from."""
+    refs = [(e, "configMapRef", "secretRef") for e in container.get("envFrom", [])]
+    refs += [(e.get("valueFrom", {}), "configMapKeyRef", "secretKeyRef") for e in container.get("env", [])]
+    for ref, config_map, secret in refs:
+        if config_map in ref:
+            yield f"ConfigMap/{ref[config_map]['name']}"
+        if secret in ref:
+            yield f"Secret/{ref[secret]['name']}"
+
+
 class Cluster(Images, Metadata, Objects):
     def __init__(self, runner: Runner = run, root: Path = ROOT):
         self.run, self.root = runner, root
@@ -84,8 +107,9 @@ class Cluster(Images, Metadata, Objects):
             raise Refused(f"kubectl {' '.join(args[:4])}: {err.strip()[-400:] or out.strip()[-400:]}")
         return out
 
-    def restart_pods(self, namespace: str, images: Sequence[str]) -> None:
-        """Replace the pods that run a rebuilt image (same tag, so `helm upgrade` changes nothing).
+    def restart_pods(self, namespace: str, images: Sequence[str], env: set[str]) -> None:
+        """Replace the pods that run a rebuilt image or read changed env: `helm upgrade` changes nothing for either,
+        because the image tag and the ConfigMap or Secret name stay the same.
 
         Deleting them, unlike `rollout restart`, never surges a second pod: under the namespace quota a surge pod
         keeps a deleted StatefulSet pod from being recreated, and `up` deadlocks.
@@ -95,7 +119,10 @@ class Cluster(Images, Metadata, Objects):
             pod["metadata"]["name"]
             for pod in pods
             if any(o["kind"] in ("ReplicaSet", "StatefulSet") for o in pod["metadata"].get("ownerReferences", []))
-            and any(c["image"] in images for c in pod["spec"].get("initContainers", []) + pod["spec"]["containers"])
+            and any(
+                c["image"] in images or not env.isdisjoint(env_sources(c))
+                for c in pod["spec"].get("initContainers", []) + pod["spec"]["containers"]
+            )
         ]
         if not stale:
             return
@@ -299,7 +326,11 @@ class Cluster(Images, Metadata, Objects):
         )
         with step("images"):
             changed = self.sync_images(profiles)
-        self.apply(*self.config_objects(profiles))
+        objs = self.config_objects(profiles)
+        self.apply(*objs)
+        digests = env_digests(objs)
+        env_state = self.state.with_name("env.json")  # what the running pods were last started with
+        rolled_out = json.loads(env_state.read_text()) if env_state.exists() else {}
         self.apply(*[render_alias(n, o, p) for p, names in alias_map(profiles).items() for n, o in names.items()])
         catalog = self.root / "deploy/config/trino/catalog/catalog.properties.tmpl"
         values = read_env(Path(self.env_file()))
@@ -326,12 +357,18 @@ class Cluster(Images, Metadata, Objects):
             with step(f"release lh-{p}"):
                 if p == "core":
                     self.pin_recreate()  # before: an upgrade would otherwise surge a pod past the namespace quota
-                existed = bool(changed) and bool(self.helm("list", "-n", ns(p), "-q").strip())
+                now = digests.get(ns(p), {})
+                stale = {name for name, digest in now.items() if rolled_out.get(ns(p), {}).get(name) != digest}
+                existed = bool(changed or stale) and bool(self.helm("list", "-n", ns(p), "-q").strip())
                 self.helm(*args)
                 if p == "core":
                     self.pin_recreate()
-                if changed and existed:  # a new release starts its pods on the images loaded above
-                    self.restart_pods(ns(p), changed)
+                if existed:  # a new release starts its pods on the images and env applied above
+                    self.restart_pods(ns(p), changed, stale)
+                if now:  # only now: after a failed `up`, the next one still replaces the pods
+                    rolled_out[ns(p)] = now
+                    env_state.parent.mkdir(parents=True, exist_ok=True)
+                    env_state.write_text(json.dumps(rolled_out, indent=1))
         with step("final wait"):
             self.kubectl(
                 "-n",
@@ -398,8 +435,8 @@ class Cluster(Images, Metadata, Objects):
         self.minikube("delete")
         encryption.key_path().unlink(missing_ok=True)  # `minikube delete` leaves ~/.minikube/files alone
         kubelet.config_path().unlink(missing_ok=True)
-        if self.state.exists():
-            self.state.unlink()
+        self.state.unlink(missing_ok=True)
+        self.state.with_name("env.json").unlink(missing_ok=True)
         print("reset: minikube cluster and its etcd encryption key deleted")
 
     def doctor(self) -> list[str]:
