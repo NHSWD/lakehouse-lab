@@ -38,8 +38,9 @@ Like `make pr-ready PR=...`, `make up PROFILES=...` carries an argument, so it i
 
 ## Demos on minikube
 
-`make demo-m1` to `make demo-m6` run on minikube: each installs its profiles with `make up` and opens its own port
-forwards, so stop `make forward` first. They need empty bronze and topic (see the runbooks).
+`make demo-m1` to `make demo-m5` and `make demo-m7` run on minikube: each installs its profiles with `make up` and opens its own port
+forwards, so stop `make forward` first. They need empty bronze and topic (see the runbooks); `demo-m7`
+needs no cluster at all (`docs/runbooks/k8s.md`).
 
 ## M2 demo: `make demo-m2`
 
