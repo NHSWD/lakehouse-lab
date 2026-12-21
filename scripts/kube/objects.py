@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -19,7 +21,27 @@ from .render import (
 )
 
 
+def jwt_key_pair() -> dict[str, bytes]:
+    """A new RSA key pair as OpenMetadata reads it: DER files, the private key PKCS8."""
+    with tempfile.TemporaryDirectory() as tmp:
+        pem, private, public = (Path(tmp) / f for f in ("key.pem", "private_key.der", "public_key.der"))
+        for args in (
+            ["genrsa", "-out", pem, "2048"],
+            ["pkcs8", "-topk8", "-nocrypt", "-in", pem, "-outform", "DER", "-out", private],
+            ["rsa", "-in", pem, "-pubout", "-outform", "DER", "-out", public],
+        ):
+            subprocess.run(["openssl", *map(str, args)], check=True, capture_output=True)
+        return {f.name: f.read_bytes() for f in (private, public)}
+
+
 class Objects:
+    def ensure_om_jwt_keys(self) -> None:
+        """The key pair OpenMetadata signs its tokens with (#303). Made once per cluster and never replaced, so it
+        lives as long as the database that holds the tokens; it exists only in the Secret."""
+        name, n = "openmetadata-jwt-keys", ns("governance")
+        if not self.kubectl("-n", n, "get", "secret", name, "--ignore-not-found", "-o", "name").strip():
+            self.apply(render_secret(name, n, jwt_key_pair()))
+
     def trino_config(self, src: Path, values: dict) -> Path:
         """Trino config with the ports resolved: the chart health-check script reads them from the file."""
         text = src.read_text()

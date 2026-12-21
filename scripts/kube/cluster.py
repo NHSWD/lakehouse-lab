@@ -94,6 +94,9 @@ def env_sources(container: dict) -> Iterator[str]:
             yield f"Secret/{ref[secret]['name']}"
 
 
+SURGING = {"core": ("polaris", "trino-coordinator"), "governance": ("openmetadata",)}
+
+
 class Cluster(Images, Metadata, Objects):
     def __init__(self, runner: Runner = run, root: Path = ROOT):
         self.run, self.root = runner, root
@@ -131,12 +134,13 @@ class Cluster(Images, Metadata, Objects):
         for name in self.kubectl("-n", namespace, "get", "deployment,statefulset", "-o", "name").split():
             self.kubectl("-n", namespace, "rollout", "status", name, "--timeout=10m")
 
-    def pin_recreate(self) -> None:
-        """Upstream polaris and trino charts roll with a surge pod; one more pod exceeds the quota. Use Recreate."""
+    def pin_recreate(self, profile: str) -> None:
+        """Upstream polaris, trino and openmetadata charts roll with a surge pod; one more pod exceeds the quota. Use
+        Recreate."""
         patch = '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
-        for name in ("polaris", "trino-coordinator"):
+        for name in SURGING.get(profile, ()):
             try:
-                self.kubectl("-n", ns("core"), "patch", "deployment", name, "--type=merge", "-p", patch)
+                self.kubectl("-n", ns(profile), "patch", "deployment", name, "--type=merge", "-p", patch)
             except Refused:
                 pass  # not installed yet
 
@@ -324,6 +328,8 @@ class Cluster(Images, Metadata, Objects):
                 for o in (render_namespace(p), render_quota(p, self.budgets), render_limitrange(p, self.budgets))
             ]
         )
+        if "governance" in profiles:
+            self.ensure_om_jwt_keys()
         with step("images"):
             changed = self.sync_images(profiles)
         objs = self.config_objects(profiles)
@@ -355,14 +361,12 @@ class Cluster(Images, Metadata, Objects):
                 ):
                     args += ["--set-file", f"trino.coordinator.additionalConfigFiles.{key}={src}"]
             with step(f"release lh-{p}"):
-                if p == "core":
-                    self.pin_recreate()  # before: an upgrade would otherwise surge a pod past the namespace quota
+                self.pin_recreate(p)  # before: an upgrade would otherwise surge a pod past the namespace quota
                 now = digests.get(ns(p), {})
                 stale = {name for name, digest in now.items() if rolled_out.get(ns(p), {}).get(name) != digest}
                 existed = bool(changed or stale) and bool(self.helm("list", "-n", ns(p), "-q").strip())
                 self.helm(*args)
-                if p == "core":
-                    self.pin_recreate()
+                self.pin_recreate(p)
                 if existed:  # a new release starts its pods on the images and env applied above
                     self.restart_pods(ns(p), changed, stale)
                 if now:  # only now: after a failed `up`, the next one still replaces the pods

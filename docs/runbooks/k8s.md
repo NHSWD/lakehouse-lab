@@ -90,6 +90,14 @@ On a stack installed before #260 the running realm lacks the two new clients (`-
 `python3 governance/apply_realm.py`. It overwrites the realm's clients and users from `realm.json`. Until then the sign-in and
 `make metadata-ingest` fail.
 
+**Signing key (#303).** The first `make up` with `governance` on a cluster creates the RSA key pair in the Secret
+`openmetadata-jwt-keys` and never replaces it. On a stack installed before that, tokens signed with the image's key are refused from
+then on; the next `make metadata-ingest` (or `make smoke` after an ingestion) replaces the `ingestion-bot` token. The tokens of
+OpenMetadata's other bots are not replaced; the lab does not use them.
+
+**Old `admin` account (#304).** Every `make up` with `governance` removes admin rights from the OpenMetadata account named `admin`,
+which setups from before #260 still have. No manual step is needed.
+
 ## Measured results
 2026-12-21, M1 Max, 10000 orders, all six profiles, `qwen2.5:7b` on the host. One `make demo-m7` run from a clean state
 (commit 6f1408e) passed all 47 checks in about 43 minutes. The Docker VM had the 22 GiB of ADR-0010 s7 (the node shows

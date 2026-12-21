@@ -201,3 +201,19 @@ def test_uninstall_keeps_the_object_store_volume(rendered):
     """Polaris (in the Postgres volume, which survives an uninstall) points at files in SeaweedFS: both must survive."""
     (pvc,) = [d for d in rendered["core"] if d["kind"] == "PersistentVolumeClaim"]
     assert pvc["metadata"]["annotations"]["helm.sh/resource-policy"] == "keep"
+
+
+def test_openmetadata_takes_its_signing_key_and_host_ports_from_outside_the_chart(rendered):
+    """#303: not the key pair in the image. #305: the URLs follow the port settings the realm redirect uses."""
+    pod = next(
+        d for d in rendered["governance"] if d["kind"] == "Deployment" and d["metadata"]["name"] == "openmetadata"
+    )["spec"]["template"]["spec"]
+    assert {"name": "jwt-keys", "secret": {"secretName": "openmetadata-jwt-keys"}} in pod["volumes"]
+    (server,) = pod["containers"]
+    assert "/etc/openmetadata/jwt" in [m["mountPath"] for m in server["volumeMounts"]]
+    env = {e["name"]: e.get("value", "") for e in server["env"]}
+    for name in ("AUTHENTICATION_CALLBACK_URL", "OIDC_CALLBACK", "OIDC_SERVER_URL", "SERVER_HOST_API_URL"):
+        assert env[name].startswith("http://localhost:$(PORT_OPENMETADATA)"), name
+    assert env["AUTHENTICATION_AUTHORITY"].startswith("http://localhost:$(PORT_KEYCLOAK)/")
+    values = (ROOT / "deploy/k8s/governance/values.yaml").read_text()
+    assert not re.findall(r"localhost:\d", values)

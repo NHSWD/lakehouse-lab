@@ -15,4 +15,10 @@ SELECT format('ALTER ROLE openmetadata PASSWORD %L', :'om_pw') \gexec
 SELECT 'CREATE DATABASE keycloak OWNER keycloak' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'keycloak') \gexec
 SELECT 'CREATE DATABASE openmetadata_db OWNER openmetadata' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'openmetadata_db') \gexec
 SQL
+# Setups from before the Keycloak sign-in (#260) keep OpenMetadata's built-in `admin` account, still an admin: a realm user
+# of that name would sign in as it (#304). The only OpenMetadata admin is the service account of svc-om-ingest.
+sh -c 'psql -v ON_ERROR_STOP=1 --quiet --username "${POSTGRES_USER:-postgres}" --dbname openmetadata_db' <<'SQL'
+SELECT $q$UPDATE user_entity SET json = jsonb_set(json, '{isAdmin}', 'false') WHERE name = 'admin' AND json ->> 'isAdmin' = 'true'$q$
+WHERE to_regclass('user_entity') IS NOT NULL \gexec
+SQL
 echo "governance databases ready (keycloak, openmetadata_db)"

@@ -78,11 +78,21 @@ def keycloak_token(client_id: str, secret: str, env=os.environ) -> str:
 
 def om_token(api: str, env=os.environ) -> str:
     """JWT of OpenMetadata's ingestion bot. OpenMetadata signs in through Keycloak only, and its admin is the service
-    account of `svc-om-ingest`; that token expires within minutes, so it is only used to read the bot's own token."""
+    account of `svc-om-ingest`; that token expires within minutes, so it is only used to read the bot's own token.
+    OpenMetadata keeps the bot token it made once, so after a change of signing key (#303) a new one is made."""
     jwt = keycloak_token("svc-om-ingest", env["KEYCLOAK_SVC_OM_INGEST_SECRET"], env)
     admin = {"Authorization": f"Bearer {jwt}"}
     bot = request("GET", f"{api}/v1/users/name/ingestion-bot", headers=admin)
-    return request("GET", f"{api}/v1/users/auth-mechanism/{bot['id']}", headers=admin)["config"]["JWTToken"]
+    token = request("GET", f"{api}/v1/users/auth-mechanism/{bot['id']}", headers=admin)["config"]["JWTToken"]
+    try:
+        request("GET", f"{api}/v1/users/loggedInUser", headers={"Authorization": f"Bearer {token}"})
+    except RuntimeError as e:
+        if "HTTP 401" not in str(e):
+            raise
+        print("ingestion-bot token is not valid for the signing key: making a new one", flush=True)
+        url = f"{api}/v1/users/generateToken/{bot['id']}"
+        token = request("PUT", url, {"JWTTokenExpiry": "Unlimited"}, admin)["JWTToken"]
+    return token
 
 
 def trino_token(env=os.environ) -> str:
