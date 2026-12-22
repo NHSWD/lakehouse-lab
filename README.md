@@ -86,10 +86,13 @@ make up PROFILES=etl,bi,ai      # the chat needs Cube (bi); etl loads the data i
 make forward PROFILES=etl,bi,ai # chat on http://localhost:8501
 ```
 
-A new install has no data. `make demo-m5` installs what it needs, loads data and checks the chat
+A new install has no data. Stop `make forward` first; `make demo-m5` installs what it needs, loads data and checks the chat
 ([M5 runbook](docs/runbooks/m5.md)).
 
 ### Optional: answer with Claude
+
+**This does not work yet:** the current code sends a setting that the model rejects, so every question fails
+([#363](https://github.com/NHSWD/lakehouse-lab/issues/363)).
 
 The chat model can be switched to the Claude API. This is off by default, and Anthropic bills each call. Questions, retrieved
 documents and query results then leave your machine. Set these in `.env`, then run `make up` again with the `ai` profile:
