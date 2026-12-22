@@ -5,10 +5,11 @@ function login(r) {
   const password = process.env.DAGSTER_PROXY_PASSWORD;
   if (!password) return '';
   if (r.headersIn['Dagster-Cloud-Api-Token'] === password) return 'ok'; // OpenMetadata and dagster-exporter
-  const [scheme, value] = (r.headersIn.Authorization || '').split(' ');
-  if (scheme !== 'Basic' || !value) return '';
+  // njs has no destructuring
+  const auth = (r.headersIn.Authorization || '').split(' ');
+  if (auth[0] !== 'Basic' || !auth[1]) return '';
   // oauth2-proxy sends the signed-in user's name, so only the password is compared
-  const text = Buffer.from(value, 'base64').toString();
+  const text = Buffer.from(auth[1], 'base64').toString();
   return text.slice(text.indexOf(':') + 1) === password ? 'ok' : '';
 }
 
