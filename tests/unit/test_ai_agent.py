@@ -177,6 +177,20 @@ def test_rag_answer_cites_the_source_document():
     assert "docs/adr/0007-semantic-layer.md" in turn.answer and turn.sources == ["docs/adr/0007-semantic-layer.md"]
 
 
+def test_block_list_content_as_claude_returns_it_is_read_as_text(tmp_path):
+    def blocks(text):  # a thinking block first, as Claude replies when it thinks
+        thinking = {"type": "thinking", "thinking": "", "signature": "s"}
+        return AIMessage(content=[thinking, {"type": "text", "text": text}])
+
+    docs = [Document(page_content="Revenue excludes cancelled orders.", metadata={"source": "docs/adr/0001.md"})]
+    session = new_session("analyst", lambda q: docs, cube_client())
+    call = json.dumps({"name": "search_docs", "arguments": {"question": "revenue definition"}})
+    # no tool call, so the nudge fires; then the call written as JSON text; then the answer
+    replies = [blocks("Let me think."), blocks(call), blocks("It excludes cancelled orders.")]
+    turn = ask("What is revenue?", session, factory.fake_chat_model(replies), str(tmp_path / "turns.jsonl"))
+    assert turn.answer == "It excludes cancelled orders.\n\nSources: docs/adr/0001.md"
+
+
 def test_auditor_session_is_refused_before_any_token_exists():
     calls: list[httpx.Request] = []
     with pytest.raises(PermissionError):
