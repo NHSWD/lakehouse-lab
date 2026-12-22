@@ -250,3 +250,20 @@ def test_openmetadata_takes_its_signing_key_and_host_ports_from_outside_the_char
     assert env["AUTHENTICATION_AUTHORITY"].startswith("http://localhost:$(PORT_KEYCLOAK)/")
     values = (ROOT / "deploy/k8s/governance/values.yaml").read_text()
     assert not re.findall(r"localhost:\d", values)
+
+
+@needs_charts
+def test_openmetadata_encrypts_with_our_fernet_key_not_the_charts(rendered):
+    """#325: the chart's default key is public. Every container that gets a key gets the one of our Secret."""
+    docs = rendered["governance"]
+    assert not [d for d in docs if d["kind"] == "Secret" and "FERNET_KEY" in (d.get("data") or {})]
+    pod = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "openmetadata")
+    spec = pod["spec"]["template"]["spec"]
+    ours = {"name": secret_name("openmetadata"), "key": "OPENMETADATA_FERNET_KEY"}
+    migrate, server = (
+        next(c for c in spec[kind] if c["image"].startswith("openmetadata/server"))
+        for kind in ("initContainers", "containers")
+    )
+    for container in (migrate, server):
+        refs = [e["valueFrom"]["secretKeyRef"] for e in container["env"] if e["name"] == "FERNET_KEY"]
+        assert refs == [ours], container["name"]
