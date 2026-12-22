@@ -80,6 +80,9 @@ except in a namespace whose release this run did not upgrade: an `up` with that 
 `make down` removes them. Only policies labelled `lakehouse/network-policy=true` are deleted, so one you add yourself
 stays.
 
+One limit: refreshing a policy replaces its list of allowed callers. If a calling workload is renamed and its profile is
+not upgraded, its old pods are refused until an `up` with that profile.
+
 JupyterLab cannot reach `shop-api` or `redpanda`, although the shared settings name both (`SHOP_API_URL`,
 `KAFKA_BROKERS`): no notebook uses them (least privilege). A call from a notebook times out.
 
