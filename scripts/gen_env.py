@@ -13,6 +13,7 @@ Usage: gen_env.py [--example PATH] [--env PATH] [--ports-file PATH]
 from __future__ import annotations
 
 import argparse
+import base64
 import os
 import re
 import secrets
@@ -26,11 +27,13 @@ ROOT = Path(__file__).resolve().parent.parent
 LINE = re.compile(r"^([A-Z][A-Z0-9_]*)=(.*)$")
 ASSIGN = re.compile(r"^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=(.*)$")
 # Secrets no data volume was initialised with, so generating them into an existing .env cannot break a stack.
+# OPENMETADATA_FERNET_KEY is the exception: an OpenMetadata database written under another key has to be recreated.
 LATE_SECRETS = (
     "JUPYTER_TOKEN",
     # governance profile (ADR-0006); the databases are created by scripts/governance_db.sh with these passwords
     "KEYCLOAK_DB_PASSWORD",
     "OPENMETADATA_DB_PASSWORD",
+    "OPENMETADATA_FERNET_KEY",  # OpenMetadata encrypts the credentials it stores with it (#325)
     "KEYCLOAK_CLIENT_OPENMETADATA_SECRET",  # OpenMetadata UI sign-in (#260)
     "KEYCLOAK_SVC_OM_INGEST_SECRET",  # the OpenMetadata admin of metadata-ingest
     "KEYCLOAK_ADMIN_PASSWORD",
@@ -125,6 +128,8 @@ def assignments(values: dict) -> str:
 
 
 def random_value(name: str) -> str:
+    if name.endswith("FERNET_KEY"):
+        return base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()  # a Fernet key is 32 bytes in base64
     # hex: safe in JDBC URLs, JSON and shell; S3 access key is 20 chars, everything else 32 or 48
     if name.endswith("COOKIE_SECRET"):
         return secrets.token_hex(16)  # oauth2-proxy needs exactly 16, 24 or 32 bytes: 32 hex characters

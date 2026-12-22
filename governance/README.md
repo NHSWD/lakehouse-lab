@@ -55,6 +55,10 @@ nobody has a password login. The ingestion gets the token of the service account
 a key pair made once per cluster (Secret `openmetadata-jwt-keys`, issue #303); a bot token the key does not match is replaced.
 `make up` also takes admin rights away from the built-in `admin` account of older setups (issue #304).
 
+OpenMetadata encrypts the credentials it stores with `OPENMETADATA_FERNET_KEY`, generated into `.env` for each install, not the
+public default of the chart (issue #325). A database written under another key cannot be read with this one and is not
+re-encrypted: an older install is recreated by hand ("Upgrading an install made before #325" in `docs/runbooks/m3.md`).
+
 ## BI identities (issue #180, ADR-0007 s2, s4, s5, s6)
 - **Realm** (`deploy/config/keycloak/realm.json`): clients `superset` and `grafana` (login, standard flow, secrets generated), `svc-cube`
   (client credentials, 15 min tokens, `aud=trino`), persona `business_user`, and realm app roles `superset-admin|alpha|gamma`,

@@ -1,3 +1,4 @@
+import base64
 import re
 import stat
 from pathlib import Path
@@ -20,6 +21,7 @@ NAMES = [
     "JUPYTER_TOKEN",
     "KEYCLOAK_DB_PASSWORD",
     "OPENMETADATA_DB_PASSWORD",
+    "OPENMETADATA_FERNET_KEY",
     "KEYCLOAK_CLIENT_OPENMETADATA_SECRET",
     "KEYCLOAK_SVC_OM_INGEST_SECRET",
     "KEYCLOAK_ADMIN_PASSWORD",
@@ -131,6 +133,13 @@ def test_existing_env_gets_a_jupyter_token_once_and_no_other_secret(tmp_path, ca
     before = env.read_text()
     assert gen_env.main(["--env", str(env)]) == 0
     assert env.read_text() == before
+
+
+def test_the_openmetadata_fernet_key_is_32_random_bytes_in_base64url():
+    """#325: not the chart's public default. OpenMetadata builds a Fernet key from it, which takes exactly 32 bytes."""
+    a, b = (gen_env.random_value("OPENMETADATA_FERNET_KEY") for _ in range(2))
+    assert a != b and re.fullmatch(r"[A-Za-z0-9_-]{43}=", a)
+    assert len(base64.urlsafe_b64decode(a)) == 32
 
 
 def test_tls_pem_is_created_once_with_the_sans(tmp_path):
