@@ -1,6 +1,7 @@
 #!/bin/sh
 # Idempotent: buckets, catalog, pipeline principal + grants, namespaces (ADR-0003 s3, s4). Safe to re-run.
 # Uses only curl (image curlimages/curl has no jq): JSON is built with printf and tokens are cut out with sed.
+# No key, password or token is a process argument: curl reads each from stdin or fd 3 (printf is a shell builtin).
 set -eu
 # Endpoints, region and catalog name come from the container environment (the chart, from .env): nothing is hard-coded.
 POLARIS="${POLARIS_URL:?}"
@@ -11,27 +12,34 @@ LANDING="${S3_BUCKET_LANDING:?}"
 WAREHOUSE="${S3_BUCKET_WAREHOUSE:?}"
 PRINCIPAL="${POLARIS_PIPELINE_PRINCIPAL:?}"
 fail() { echo "catalog-init: $*" >&2; exit 1; }
+# quoted VALUE: VALUE escaped for a double-quoted string of a curl config file
+quoted() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
 
 # --- buckets (S3 PUT bucket is idempotent: 200 or 409 BucketAlreadyOwnedByYou)
 for b in "$LANDING" "$WAREHOUSE"; do
-  code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT --user "$S3_ACCESS_KEY:$S3_SECRET_KEY" \
-    --aws-sigv4 "aws:amz:$REGION:s3" "$S3/$b")
+  code=$(printf 'user = "%s:%s"\n' "$(quoted "$S3_ACCESS_KEY")" "$(quoted "$S3_SECRET_KEY")" \
+    | curl -s -o /dev/null -w '%{http_code}' -X PUT -K - --aws-sigv4 "aws:amz:$REGION:s3" "$S3/$b")
   case "$code" in 200|409) echo "bucket $b: ok ($code)";; *) fail "bucket $b: HTTP $code";; esac
 done
 
 # --- root token
-tok=$(curl -s -X POST "$POLARIS/api/catalog/v1/oauth/tokens" \
+tok=$(printf '%s' "$POLARIS_ROOT_CLIENT_SECRET" | curl -s -X POST "$POLARIS/api/catalog/v1/oauth/tokens" \
   --data-urlencode grant_type=client_credentials --data-urlencode "client_id=$POLARIS_ROOT_CLIENT_ID" \
-  --data-urlencode "client_secret=$POLARIS_ROOT_CLIENT_SECRET" --data-urlencode scope=PRINCIPAL_ROLE:ALL \
+  --data-urlencode client_secret@- --data-urlencode scope=PRINCIPAL_ROLE:ALL \
   | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p')
 [ -n "$tok" ] || fail "no root token"
 MGMT="$POLARIS/api/management/v1"
 # api METHOD PATH [BODY]: prints the HTTP code, response body goes to /tmp/resp
 api() {
   if [ $# -ge 3 ]; then
-    curl -s -o /tmp/resp -w '%{http_code}' -X "$1" "$MGMT$2" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d "$3"
+    printf '%s' "$3" | curl -s -o /tmp/resp -w '%{http_code}' -X "$1" "$MGMT$2" -H @/dev/fd/3 \
+      -H 'Content-Type: application/json' --data-binary @- 3<<HEADER
+Authorization: Bearer $tok
+HEADER
   else
-    curl -s -o /tmp/resp -w '%{http_code}' -X "$1" "$MGMT$2" -H "Authorization: Bearer $tok"
+    curl -s -o /tmp/resp -w '%{http_code}' -X "$1" "$MGMT$2" -H @/dev/fd/3 3<<HEADER
+Authorization: Bearer $tok
+HEADER
   fi
 }
 # ok_or_exists LABEL CODE: 2xx and 409 (already exists) are fine
@@ -61,14 +69,17 @@ ok_or_exists "grant CATALOG_MANAGE_CONTENT" "$(api PUT /catalogs/$CAT/catalog-ro
 ok_or_exists "bind catalog role" "$(api PUT /principal-roles/pipeline_role/catalog-roles/$CAT '{"catalogRole":{"name":"pipeline_manage"}}')"
 
 # --- namespaces, created as the pipeline principal
-ptok=$(curl -s -X POST "$POLARIS/api/catalog/v1/oauth/tokens" \
+ptok=$(printf '%s' "$POLARIS_PIPELINE_CLIENT_SECRET" | curl -s -X POST "$POLARIS/api/catalog/v1/oauth/tokens" \
   --data-urlencode grant_type=client_credentials --data-urlencode "client_id=$POLARIS_PIPELINE_CLIENT_ID" \
-  --data-urlencode "client_secret=$POLARIS_PIPELINE_CLIENT_SECRET" --data-urlencode scope=PRINCIPAL_ROLE:ALL \
+  --data-urlencode client_secret@- --data-urlencode scope=PRINCIPAL_ROLE:ALL \
   | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p')
 [ -n "$ptok" ] || fail "pipeline principal cannot get a token with the supplied credentials"
 for ns in bronze silver gold; do
   code=$(curl -s -o /tmp/resp -w '%{http_code}' -X POST "$POLARIS/api/catalog/v1/$CAT/namespaces" \
-    -H "Authorization: Bearer $ptok" -H 'Content-Type: application/json' -d "{\"namespace\":[\"$ns\"],\"properties\":{}}")
+    -H @/dev/fd/3 -H 'Content-Type: application/json' -d "{\"namespace\":[\"$ns\"],\"properties\":{}}" 3<<HEADER
+Authorization: Bearer $ptok
+HEADER
+  )
   ok_or_exists "namespace $ns" "$code"
 done
 # --- persona principals (ADR-0006 s3, G1). Native principals, mapped one to one to the personas that need direct table access:

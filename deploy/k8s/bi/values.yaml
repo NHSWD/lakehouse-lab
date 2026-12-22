@@ -88,11 +88,9 @@ workloads:
       - -c
       - >-
         superset db upgrade &&
-        (superset fab create-admin --username admin --firstname Admin --lastname Admin --email admin@superset.local
-        --password "$SUPERSET_ADMIN_PASSWORD" || superset fab reset-password --username admin --password "$SUPERSET_ADMIN_PASSWORD") &&
+        python /app/create_users.py admin &&
         superset init &&
-        (superset fab create-user --role Alpha --username svc-om --firstname Open --lastname Metadata --email svc-om@superset.local
-        --password "$SUPERSET_OM_PASSWORD" || superset fab reset-password --username svc-om --password "$SUPERSET_OM_PASSWORD") &&
+        python /app/create_users.py svc-om &&
         python /app/import_assets.py
     envFrom: [*config, {secretRef: {name: lakehouse-superset-init}}]
     env:
@@ -109,6 +107,7 @@ workloads:
     volumeMounts:
       - {name: assets, mountPath: /app/assets, readOnly: true}
       - {name: code, mountPath: /app/import_assets.py, subPath: import_assets.py, readOnly: true}
+      - {name: code, mountPath: /app/create_users.py, subPath: create_users.py, readOnly: true}
     volumes:
       - {name: assets-src, configMap: {name: superset-assets}}
       - {name: assets, emptyDir: {}}
