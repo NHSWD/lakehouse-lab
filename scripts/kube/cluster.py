@@ -400,8 +400,16 @@ class Cluster(Images, Metadata, Objects):
             )
         self.remove_shared_secrets(profiles)
         # only now: until the releases are upgraded, pods of a renamed workload still need their old policy
-        self.prune_network_policies([ns(p) for p in SUPPORTED], keep=policies)
+        # not where a release was left as it is: its pods may run under a name the current policies no longer have
+        prunable = [ns(p) for p in SUPPORTED if p in profiles or self.has_no_release(p)]
+        self.prune_network_policies(prunable, keep=policies)
         return profiles
+
+    def has_no_release(self, profile: str) -> bool:
+        """True only if helm says so: a failed or timed-out question counts as "there may be one"."""
+        argv = ["helm", "--kube-context", CONTEXT, "status", f"lh-{profile}", "-n", ns(profile)]
+        rc, _, err = self.run(argv, None, 60)
+        return rc != 0 and "release: not found" in err
 
     def prune_network_policies(self, namespaces: Sequence[str], keep: Sequence[dict] = ()) -> None:
         """Delete the policies this project owns (label `OWNER`) in `namespaces`, except those in `keep`."""

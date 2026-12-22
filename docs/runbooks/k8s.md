@@ -75,7 +75,8 @@ Ingress is denied by default; `scripts/kube/network.py` lists who may call whom 
 times out, it is not refused. Add a row there and rerun `make up`. See the rules of a namespace with
 `kubectl --context minikube -n lakehouse-core describe networkpolicy`.
 
-`make up` refreshes the policies of every lab namespace, also of profiles not in `PROFILES`, and deletes stale ones;
+`make up` refreshes the policies of every lab namespace, also of profiles not in `PROFILES`, and deletes stale ones,
+except in a namespace whose release this run did not upgrade: an `up` with that profile deletes those.
 `make down` removes them. Only policies labelled `lakehouse/network-policy=true` are deleted, so one you add yourself
 stays.
 

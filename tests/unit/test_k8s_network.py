@@ -72,10 +72,12 @@ def test_every_policy_carries_the_owner_label():
 
 
 class PolicyCluster:
-    """A runner that lists `owned` policies and `namespaces`, and records what is applied and deleted."""
+    """A runner that lists `owned` policies and `namespaces`, and records what is applied and deleted. `helm status`
+    finds the profiles in `releases` and fails with `status_error` for the rest."""
 
-    def __init__(self, owned=(), namespaces=()):
+    def __init__(self, owned=(), namespaces=(), releases=(), status_error="Error: release: not found"):
         self.owned, self.namespaces = owned, namespaces
+        self.releases, self.status_error = releases, status_error
         self.calls, self.applied, self.deleted = [], [], []
 
     def __call__(self, argv, stdin, timeout):
@@ -93,13 +95,13 @@ class PolicyCluster:
             self.deleted.append((argv[argv.index("-n") + 1], argv[argv.index("networkpolicy") + 1]))
         if "apply" in argv:
             self.applied += json.loads(stdin)["items"]
-        return (1 if argv[0] == "helm" and "status" in argv else 0), "", ""
+        if argv[0] == "helm" and "status" in argv:
+            found = argv[argv.index("status") + 1].removeprefix("lh-") in self.releases
+            return (0, "deployed", "") if found else (1, "", self.status_error)
+        return 0, "", ""
 
 
-def test_up_refreshes_every_lab_namespace_and_prunes_only_stale_policies(tmp_path, monkeypatch):
-    core, etl = ns("core"), ns("etl")
-    owned = [(core, "trino"), (core, "removed-workload"), (etl, "jupyterlab"), (ns("ai"), "chat"), ("other", "trino")]
-    runner = PolicyCluster(owned, namespaces=[core, etl])
+def up_core(runner, tmp_path, monkeypatch):
     env = tmp_path / ".env"
     env.write_text("POLARIS_CATALOG=lakehouse\n")
     monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
@@ -114,9 +116,33 @@ def test_up_refreshes_every_lab_namespace_and_prunes_only_stale_policies(tmp_pat
     monkeypatch.setattr(c, "trino_config", lambda src, values: src)
     monkeypatch.setattr(Path, "is_dir", lambda self: True)
     c.up(["core"])
+
+
+def test_up_refreshes_every_lab_namespace_and_prunes_only_stale_policies(tmp_path, monkeypatch):
+    core, etl = ns("core"), ns("etl")
+    owned = [(core, "trino"), (core, "removed-workload"), (etl, "jupyterlab"), (ns("ai"), "chat"), ("other", "trino")]
+    runner = PolicyCluster(owned, namespaces=[core, etl])
+    up_core(runner, tmp_path, monkeypatch)
     applied = {o["metadata"]["namespace"] for o in runner.applied if o["kind"] == "NetworkPolicy"}
     assert applied == {core, etl}
     assert runner.deleted == [(core, "removed-workload"), (ns("ai"), "chat")]
+
+
+def test_up_prunes_nothing_where_it_leaves_a_release_as_it_is(tmp_path, monkeypatch):
+    """The pods there may still run under a renamed workload's old name; its rules are refreshed all the same."""
+    core, etl = ns("core"), ns("etl")
+    owned = [(core, "removed-workload"), (etl, "old-name"), (ns("ai"), "chat")]
+    runner = PolicyCluster(owned, namespaces=[core, etl], releases=["core", "etl"])
+    up_core(runner, tmp_path, monkeypatch)
+    assert runner.deleted == [(core, "removed-workload"), (ns("ai"), "chat")]
+    assert etl in {o["metadata"]["namespace"] for o in runner.applied if o["kind"] == "NetworkPolicy"}
+
+
+def test_up_prunes_only_its_own_profiles_when_helm_cannot_say_what_else_is_installed(tmp_path, monkeypatch):
+    owned = [(ns("core"), "removed-workload"), (ns("etl"), "old-name")]
+    runner = PolicyCluster(owned, status_error="Kubernetes cluster unreachable")
+    up_core(runner, tmp_path, monkeypatch)
+    assert runner.deleted == owned[:1]
 
 
 def test_down_removes_our_policies_of_the_given_profiles():
