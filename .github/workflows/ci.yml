@@ -72,5 +72,5 @@ jobs:
               | kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.37.0 -
           done
           for k in deploy/k8s/*/kustomize; do [ -d "$k" ] && kustomize build "$k" >/dev/null; done; true
-      - name: drift test (images, memory limits and ports of the charts)
-        run: uv run pytest tests/unit/test_k8s_drift.py -q
+      - name: drift and pod security tests of the charts
+        run: uv run pytest tests/unit/test_k8s_drift.py tests/unit/test_k8s_security.py -q

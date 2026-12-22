@@ -86,6 +86,20 @@ not upgraded, its old pods are refused until an `up` with that profile.
 JupyterLab cannot reach `shop-api` or `redpanda`, although the shared settings name both (`SHOP_API_URL`,
 `KAFKA_BROKERS`): no notebook uses them (least privilege). A call from a notebook times out.
 
+## Pod security
+
+Every container runs as a non-root UID with all capabilities dropped, no privilege escalation and the `RuntimeDefault`
+seccomp profile, with no exceptions. The namespaces enforce Pod Security `baseline` and warn about and audit
+`restricted`.
+
+An install from before this rule has a SeaweedFS volume written by root, which SeaweedFS (UID 1000) cannot take over:
+minikube's hostPath volumes ignore `fsGroup`. Volumes are disposable at this stage, so recreate the stack with
+`make reset CONFIRM=yes` (deletes the cluster, the data volumes and `.env`).
+
+Only Prometheus mounts a ServiceAccount token. A new workload sets `podSecurityContext.runAsUser` to its image's UID.
+`make deps` removes the `helm test` hooks from the fetched charts (two run an unpinned `busybox`); run it again on an
+existing checkout. `tests/unit/test_k8s_security.py` checks all this and lists the exceptions.
+
 ## M7 demo
 ```sh
 make reset CONFIRM=yes    # clean state: deletes the cluster, the data volumes and .env

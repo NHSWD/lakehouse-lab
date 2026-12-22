@@ -9,6 +9,9 @@ lib.workloads renders every entry of .Values.workloads. An entry (key = the serv
   persistence: [{name, mountPath, size, subPath}] PVCs (StatefulSet volumeClaimTemplates; Deployment: one PVC each)
   podSecurityContext, securityContext, serviceAccountName, replicas, strategy, backoffLimit, activeDeadlineSeconds
   restartPolicy                                  Job pods, default OnFailure
+  Every pod runs as non-root with the RuntimeDefault seccomp profile and every container drops all capabilities and
+  forbids privilege escalation; podSecurityContext.runAsUser is the image's UID, and a key set in podSecurityContext or
+  securityContext wins over the default. tests/unit/test_k8s_security.py lists the exceptions.
   annotations                                     Job metadata annotations (the DB bootstrap Jobs are Helm pre-install hooks)
   serviceAliases: [names]                         extra same-namespace Services selecting the same pods
 */}}
@@ -37,6 +40,21 @@ lib.workloads renders every entry of .Values.workloads. An entry (key = the serv
 {{- end }}
 {{- end -}}
 
+{{/* `dict "base" <default securityContext> "over" <the workload's>` as YAML, `over` winning. */}}
+{{- define "lib.merged" -}}
+{{- toYaml (mergeOverwrite (fromYaml .base) (deepCopy (default (dict) .over))) -}}
+{{- end -}}
+
+{{- define "lib.podSecurity" -}}
+runAsNonRoot: true
+seccompProfile: {type: RuntimeDefault}
+{{- end -}}
+
+{{- define "lib.containerSecurity" -}}
+allowPrivilegeEscalation: false
+capabilities: {drop: [ALL]}
+{{- end -}}
+
 {{- define "lib.podspec" -}}
 {{- $w := .w -}}
 {{- with $w.serviceAccountName }}
@@ -44,10 +62,8 @@ serviceAccountName: {{ . }}
 {{- end }}
 automountServiceAccountToken: false
 enableServiceLinks: false
-{{- with $w.podSecurityContext }}
 securityContext:
-  {{- toYaml . | nindent 2 }}
-{{- end }}
+  {{- include "lib.merged" (dict "base" (include "lib.podSecurity" .) "over" $w.podSecurityContext) | nindent 2 }}
 {{- if or $w.initContainers $w.waitFor }}
 initContainers:
   {{- range $w.waitFor }}
@@ -64,9 +80,13 @@ initContainers:
     resources:
       requests: {memory: 64Mi}
       limits: {memory: 64Mi}
+    securityContext:
+      {{- include "lib.merged" (dict "base" (include "lib.containerSecurity" $) "over" (dict "readOnlyRootFilesystem" true)) | nindent 6 }}
   {{- end }}
-  {{- with $w.initContainers }}
-  {{- toYaml . | nindent 2 }}
+  {{- range $w.initContainers }}
+  {{- $c := deepCopy . }}
+  {{- $_ := set $c "securityContext" (include "lib.merged" (dict "base" (include "lib.containerSecurity" $) "over" .securityContext) | fromYaml) }}
+  - {{- toYaml $c | nindent 4 }}
   {{- end }}
 {{- end }}
 containers:
@@ -113,10 +133,8 @@ containers:
     startupProbe:
       {{- toYaml . | nindent 6 }}
     {{- end }}
-    {{- with $w.securityContext }}
     securityContext:
-      {{- toYaml . | nindent 6 }}
-    {{- end }}
+      {{- include "lib.merged" (dict "base" (include "lib.containerSecurity" .) "over" $w.securityContext) | nindent 6 }}
     {{- if or $w.volumeMounts $w.persistence }}
     volumeMounts:
       {{- with $w.volumeMounts }}
