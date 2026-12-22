@@ -37,7 +37,7 @@ One-shot work is a Job, not a Helm hook. Chart versions are pinned; the repo URL
 | opensearch | `opensearch-project/opensearch` 3.11.0 chart, **our 3.4.0 image** | `singleNode`, `DISABLE_SECURITY_PLUGIN=true`, `persistence.enableInitChown: false` (drops the chart's unpinned `busybox:latest` init container) |
 | openmetadata | `open-metadata/openmetadata` **2.1.1** (matches our image, not the newer 2.1.2) | `image.repository: openmetadata/server`, dependencies chart off, two CronJobs off; the `run-db-migrations` initContainer replaces the Compose migrate service |
 | superset | **own template** (library chart), `superset-init` as a hook Job | the Superset operator's pod does not fit the `bi` quota; the `apache/superset` chart 0.23.1 is deprecated |
-| prometheus | `prometheus-community/prometheus` 31.3.1 | server only (alertmanager, kube-state-metrics, node-exporter, pushgateway off); its ClusterRole is kept, it is needed to scrape the kubelet |
+| prometheus | `prometheus-community/prometheus` 31.3.1 | server only (alertmanager, kube-state-metrics, node-exporter, pushgateway off); its ClusterRole is replaced by our own without ConfigMaps (#334 amendment) |
 | grafana | `grafana-community/grafana` 15.5.0 | repo `https://grafana-community.github.io/helm-charts` (the old repo is deprecated); `rbac.create=false`, sidecars off |
 | postgres-exporter | `prometheus-community/prometheus-postgres-exporter` 8.4.0 | `image.registry: docker.io` to match Compose |
 | postgres (pgvector) | **own StatefulSet** in the library chart | `lakehouse/postgres` image, existing `init.sh`, PVC, `fsGroup`; CloudNativePG rejected (11 CRDs, cluster-scoped roles, operator RAM, musl image unverified) |
@@ -187,9 +187,8 @@ the guard is within 10% of the VM.
 - **Observability.** cAdvisor is scraped from the kubelet on the node IP, port 10250 (job `kubelet-cadvisor`, RBAC `nodes/metrics`) instead of a `/metrics/resource` job. The
   containers dashboard is a K8s variant with a `$namespace` variable and per-pod series. Prometheus has no environment expansion, so
   `scripts/k8s.py` fills `deploy/k8s/obs/prometheus.yml.tmpl`.
-- **Accepted risks (single-node minikube only).** The `kubelet-cadvisor` job does not verify the kubelet certificate
-  (`insecure_skip_verify`), so the Prometheus ServiceAccount token is sent to an unverified endpoint. The upstream Prometheus
-  ClusterRole also reads ConfigMaps cluster-wide. Revisit both before any multi-node or shared cluster.
+- **Accepted risks.** The unverified kubelet certificate and the cluster-wide ConfigMap read, accepted here at first, are
+  fixed: see the #334 amendment below.
 - **Ollama.** `OLLAMA_URL` is overridden to `host.minikube.internal` (Compose uses `host.docker.internal`); Ollama runs on the host.
 - **Deferred.** Content-hash image tags (section 8) stay with the Compose tags and the image-ID state file.
 - **Volumes.** `make k8s-down` used to delete the SeaweedFS volume and keep Postgres, leaving Polaris pointing at missing files
@@ -274,3 +273,16 @@ the guard is within 10% of the VM.
   the #341 amendment above.
 - **Removed.** The `core` smoke's refusal-only path, the skipped Cube checks of `bi`, the `BI_SSO` switch and the
   conditional Prometheus Trino job and Grafana login.
+
+## M8 amendment: Prometheus RBAC and kubelet TLS (#334)
+
+- **RBAC.** `prometheus.rbac.create` is false: the chart's rules are fixed. `deploy/k8s/obs/templates/prometheus-rbac.yaml`
+  declares the same ClusterRole and binding without `configmaps`.
+- **Kubelet TLS.** The kubelet serves a self-signed certificate (DNS name of the node, no IP SAN). `make up` reads that
+  public certificate with `minikube ssh`, puts it in `lh-obs-prometheus-config`, and Prometheus trusts only it, with
+  `server_name: minikube`. No kubelet setting changes, so an existing cluster needs no restart.
+- **Renewal.** If the kubelet gets a new certificate, the `kubelet-cadvisor` target goes down until `make up` runs again.
+  A checksum annotation replaces the Prometheus pod when its config or this certificate changes.
+- **Rejected.** `serverTLSBootstrap` gives a cluster-CA certificate with an IP SAN, but every serving CSR needs approval
+  (also at each renewal), and the kubelet serves no logs or exec until then. The API server proxy needs `nodes/proxy`.
+- **Limit.** One node: a second kubelet needs its own certificate and name.

@@ -14,6 +14,7 @@ waitImages:
 configEnv: &config {configMapRef: {name: lakehouse-env}} # non-secret .env values; secrets are per workload (scripts/kube/scoping.py)
 
 prometheus:
+  rbac: {create: false} # the chart's ClusterRole also reads ConfigMaps: templates/prometheus-rbac.yaml replaces it
   alertmanager: {enabled: false}
   kube-state-metrics: {enabled: false}
   prometheus-node-exporter: {enabled: false}
