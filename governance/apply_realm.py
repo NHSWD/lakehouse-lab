@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
         "password": env["KEYCLOAK_ADMIN_PASSWORD"],
     }
     token = call(f"{base}/realms/master/protocol/openid-connect/token", urllib.parse.urlencode(form).encode())
-    body = {"ifResourceExists": "OVERWRITE", "clients": realm["clients"], "users": realm["users"]}
+    body = {"ifResourceExists": "OVERWRITE", **{k: realm[k] for k in ("roles", "clients", "users")}}
     headers = {"Authorization": f"Bearer {token['access_token']}", "Content-Type": "application/json"}
     try:
         res = call(f"{base}/admin/realms/{realm['realm']}/partialImport", json.dumps(body).encode(), headers)

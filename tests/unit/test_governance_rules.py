@@ -179,7 +179,7 @@ def test_bi_clients_and_app_roles():
     roles = {u: {r for r in users[u].get("realmRoles", []) if not r.startswith("chat-")} for u in rules.PERSONAS}
     assert roles["business_user"] == {"superset-gamma"}  # no Grafana, no Trino
     assert roles["auditor"] == {"grafana-viewer"}  # denied Superset (no mapped role)
-    assert roles["data_engineer"] == {"superset-admin", "grafana-admin"}
+    assert roles["data_engineer"] == {"data_engineer", "superset-admin", "grafana-admin"}
     assert all("superset-alpha" in roles[p] for p in ("analyst", "regional_analyst", "data_scientist"))
     app_roles = {r["name"] for r in REALM["roles"]["realm"]} - {f"chat-{p}" for p in rules.PERSONAS}  # test_agent_token
     assert app_roles == set().union(*roles.values())
@@ -199,6 +199,11 @@ def test_openmetadata_sign_in_and_its_headless_admin():
     chart = (ROOT / "deploy" / "k8s" / "governance" / "values.yaml").read_text()
     assert "initialAdmins: [service-account-svc-om-ingest]" in chart
     assert "jwtPrincipalClaims: [preferred_username]" in chart
+
+
+def test_only_data_engineer_holds_the_role_the_proxies_admit():
+    assert "data_engineer" in [r["name"] for r in REALM["roles"]["realm"]]
+    assert [u["username"] for u in REALM["users"] if "data_engineer" in u.get("realmRoles", [])] == ["data_engineer"]
 
 
 def test_realm_has_the_six_personas_and_the_agent():
