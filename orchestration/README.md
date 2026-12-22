@@ -44,7 +44,7 @@ ops:
 stack needs a reset (`ingestion/README.md`).
 
 The code is baked into the image, so run `make up PROFILES=etl` again after changing `ingestion/`, `orchestration/`,
-`spark/` or `transform/`. The graph is checked by `sh scripts/smoke_etl.sh`.
+`spark/` or `transform/`. The graph is checked by `make smoke PROFILES=etl`.
 
 `daily_batch` runs the whole graph except maintenance. Maintenance: launch job `maintenance`; to expire fresh snapshots in a demo set `snapshot_max_age_hours: 0` and `retain_last: 1` under `ops.iceberg_maintenance.config`. Set `orphan_dry_run: false` only after a dry run reported the planted orphan.
 

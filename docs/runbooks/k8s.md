@@ -13,16 +13,15 @@ Design: `docs/adr/0010-m6-kubernetes-architecture.md`; plans: `docs/milestones/M
 make stack-lock                                  # only if agents or other worktrees share this machine
 make doctor
 make deps                                    # once: the pinned upstream chart archives
-make up PROFILES=etl,governance,bi,ai,obs    # core is always included; writes .env if absent
+make up PROFILES=etl,governance,bi,ai,obs    # core and governance are always included; writes .env if absent
 make smoke PROFILES=etl,governance,bi,ai,obs     # opens its own port-forwards: stop make forward first
 make forward PROFILES=etl,governance,bi,ai,obs   # foreground, in its own terminal
 make down                                    # uninstalls the releases, keeps the data volumes and the cluster
 make stack-unlock
 ```
-`etl` always installs `governance` with it (#341): Trino asks for a Keycloak login in every profile set. Without `etl`
-and `governance` nobody can log in, so `make smoke` only checks that Trino refuses.
-With `governance` and `bi`, the verify scripts take `BI_SSO=true` and run against the forwarded
-ports: `uv run python -m tests.e2e.verify_m4` (and `verify_m5`, `verify_m6`).
+`core` and `governance` are part of every profile set (#345): Trino, Superset and Grafana log in through Keycloak.
+With `bi`, the verify scripts run against the forwarded ports: `uv run python -m tests.e2e.verify_m4` (and `verify_m5`,
+`verify_m6`).
 
 ## Kubernetes version
 `KUBERNETES_VERSION` in `scripts/kube/common.py` (v1.37.0, ADR-0012). A new cluster gets it. An existing cluster is upgraded

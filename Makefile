@@ -70,7 +70,7 @@ env: ## generate the git-ignored .env (0600) or add missing PORT_* variables; ne
 deps: ## fetch the pinned upstream chart archives (git-ignored; Chart.lock is committed)
 	python3 -I "$(K8S_PY)" deps
 
-up: ## start minikube and install the profiles: make up PROFILES=etl (core always, governance with etl; budget-guarded, ADR-0010)
+up: ## start minikube and install the profiles: make up PROFILES=etl (core and governance always; budget-guarded, ADR-0010)
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
 		python3 -I "$(K8S_PY)" normalize --profiles "$$PROFILES" >/dev/null || exit $$?; \
 		python3 -I "$(MAKEFILE_DIR)scripts/gen_env.py" --env "$$LAKEHOUSE_ENV_FILE" || exit $$?; \
@@ -80,7 +80,7 @@ forward: ## port-forward the host ports of deploy/ports.toml to the cluster (for
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
 		python3 -I "$(K8S_PY)" forward --profiles "$$PROFILES"
 
-smoke: ## smoke the cluster (core, plus the profiles in PROFILES): pods, Jobs, Trino, Dagster, SSO, BI, chat, Prometheus and Grafana
+smoke: ## smoke the cluster (core and governance, plus the profiles in PROFILES): pods, Jobs, Trino, Dagster, SSO, BI, chat, Prometheus and Grafana
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
 		python3 -I "$(K8S_PY)" smoke --profiles "$$PROFILES"
 
@@ -94,7 +94,7 @@ reset: ## DESTROY all data: the minikube cluster, its volumes and .env (needs CO
 eval-ai: ## run the agent on the Ollama model against the live Cube and score it vs Trino on gold (needs the etl, bi and ai profiles up and Ollama; LangSmith only if LANGSMITH_TRACING=true)
 	$(UV) run python -m ai.evals --live
 
-metadata-ingest: ## ingest Trino, dbt and Dagster metadata into OpenMetadata and add the landing lineage (needs etl, governance and a pipeline run)
+metadata-ingest: ## ingest Trino, dbt and Dagster metadata into OpenMetadata and add the landing lineage (needs etl and a pipeline run)
 	python3 -I "$(K8S_PY)" metadata-ingest
 
 demo-m2: ## M2 demo on minikube: up etl (with governance), run the pipeline for two simulated days via Dagster, verify it (ORDERS=1000 to scale; needs the stack lock)
@@ -123,7 +123,7 @@ demo-m5: ## M5 demo on minikube: up etl+governance+bi+ai, pipeline, chat per per
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
 		$(MAKE) --no-print-directory -f "$(MAKEFILE_DIR)Makefile" up PROFILES="$${PROFILES:-etl,governance,bi,ai}"
 	$(UV) run --project "$(MAKEFILE_DIR)" --group e2e playwright install chromium
-	BI_SSO=true PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" --group e2e \
+	PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" --group e2e \
 		python -m tests.e2e.demo_m5 --profiles "$${PROFILES:-etl,governance,bi,ai}" $${ORDERS:+--orders "$$ORDERS"}
 
 demo-m7: ## M7 demo: all profiles on a new minikube cluster, the pipeline, OpenMetadata ingestion, verify_m2..m6 (ORDERS=1000 to scale; needs no cluster, the stack lock and Ollama)

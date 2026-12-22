@@ -55,7 +55,7 @@ class Objects:
 
     def config_objects(self, profiles: Sequence[str]) -> list[dict]:
         values = read_env(Path(self.env_file()))
-        plain, secret = split_env(values, profiles)
+        plain, secret = split_env(values)
         conf = self.root / "deploy" / "config"
         tls, ca = (conf / "trino" / "tls" / f for f in ("trino.pem", "ca.pem"))
         objs: list[dict] = []
@@ -129,63 +129,62 @@ class Objects:
             if p in DB_SCRIPTS:
                 sql = db_bootstrap(txt(root / "scripts" / DB_SCRIPTS[p]))
                 objs.append(render_configmap("db-bootstrap", ns(p), sql))
-        if "governance" in profiles:
-            n = ns("governance")
-            realm = values["KEYCLOAK_REALM"]
-            common = {
-                "OAUTH2_PROXY_PROVIDER": "keycloak-oidc",
-                "OAUTH2_PROXY_HTTP_ADDRESS": f"0.0.0.0:{values['CPORT_OAUTH2_PROXY']}",
-                "OAUTH2_PROXY_SKIP_OIDC_DISCOVERY": "true",
-                "OAUTH2_PROXY_OIDC_ISSUER_URL": f"http://localhost:{values['PORT_KEYCLOAK']}/realms/{realm}",
-                "OAUTH2_PROXY_LOGIN_URL": f"http://localhost:{values['PORT_KEYCLOAK']}/realms/{realm}"
-                "/protocol/openid-connect/auth",
-                "OAUTH2_PROXY_REDEEM_URL": f"http://keycloak:{values['CPORT_KEYCLOAK']}/realms/{realm}"
-                "/protocol/openid-connect/token",
-                "OAUTH2_PROXY_OIDC_JWKS_URL": f"http://keycloak:{values['CPORT_KEYCLOAK']}/realms/{realm}"
-                "/protocol/openid-connect/certs",
-                "OAUTH2_PROXY_EMAIL_DOMAINS": "*",
-                "OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL": "true",
-                "OAUTH2_PROXY_COOKIE_SECURE": "false",
-                "OAUTH2_PROXY_SKIP_PROVIDER_BUTTON": "true",
-                "OAUTH2_PROXY_CODE_CHALLENGE_METHOD": "S256",
-                "OAUTH2_PROXY_WHITELIST_DOMAINS": "localhost",
+        n = ns("governance")
+        realm = values["KEYCLOAK_REALM"]
+        common = {
+            "OAUTH2_PROXY_PROVIDER": "keycloak-oidc",
+            "OAUTH2_PROXY_HTTP_ADDRESS": f"0.0.0.0:{values['CPORT_OAUTH2_PROXY']}",
+            "OAUTH2_PROXY_SKIP_OIDC_DISCOVERY": "true",
+            "OAUTH2_PROXY_OIDC_ISSUER_URL": f"http://localhost:{values['PORT_KEYCLOAK']}/realms/{realm}",
+            "OAUTH2_PROXY_LOGIN_URL": f"http://localhost:{values['PORT_KEYCLOAK']}/realms/{realm}"
+            "/protocol/openid-connect/auth",
+            "OAUTH2_PROXY_REDEEM_URL": f"http://keycloak:{values['CPORT_KEYCLOAK']}/realms/{realm}"
+            "/protocol/openid-connect/token",
+            "OAUTH2_PROXY_OIDC_JWKS_URL": f"http://keycloak:{values['CPORT_KEYCLOAK']}/realms/{realm}"
+            "/protocol/openid-connect/certs",
+            "OAUTH2_PROXY_EMAIL_DOMAINS": "*",
+            "OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL": "true",
+            "OAUTH2_PROXY_COOKIE_SECURE": "false",
+            "OAUTH2_PROXY_SKIP_PROVIDER_BUTTON": "true",
+            "OAUTH2_PROXY_CODE_CHALLENGE_METHOD": "S256",
+            "OAUTH2_PROXY_WHITELIST_DOMAINS": "localhost",
+        }
+        for who, upstream, secret, cookie, extra in (
+            ("dagster", f"http://dagster-webserver:{values['CPORT_DAGSTER']}", "DAGSTER", "DAGSTER", {}),
+            (
+                "jupyter",
+                f"http://jupyterlab:{values['CPORT_JUPYTERLAB']}",
+                "JUPYTER",
+                "JUPYTER",
+                {"OAUTH2_PROXY_PASS_ACCESS_TOKEN": "false"},
+            ),
+        ):
+            name = f"oauth2-proxy-{who}"
+            env = {
+                **common,
+                "OAUTH2_PROXY_COOKIE_NAME": f"_oauth2_proxy_{who}",
+                "OAUTH2_PROXY_REDIRECT_URL": f"http://localhost:{values['PORT_OAUTH2_PROXY_' + secret]}/oauth2/callback",  # noqa: E501
+                "OAUTH2_PROXY_UPSTREAMS": upstream,
+                **extra,
             }
-            for who, upstream, secret, cookie, extra in (
-                ("dagster", f"http://dagster-webserver:{values['CPORT_DAGSTER']}", "DAGSTER", "DAGSTER", {}),
-                (
-                    "jupyter",
-                    f"http://jupyterlab:{values['CPORT_JUPYTERLAB']}",
-                    "JUPYTER",
-                    "JUPYTER",
-                    {"OAUTH2_PROXY_PASS_ACCESS_TOKEN": "false"},
-                ),
-            ):
-                name = f"oauth2-proxy-{who}"
-                env = {
-                    **common,
-                    "OAUTH2_PROXY_COOKIE_NAME": f"_oauth2_proxy_{who}",
-                    "OAUTH2_PROXY_REDIRECT_URL": f"http://localhost:{values['PORT_OAUTH2_PROXY_' + secret]}/oauth2/callback",  # noqa: E501
-                    "OAUTH2_PROXY_UPSTREAMS": upstream,
-                    **extra,
-                }
-                objs += [
-                    render_configmap(f"{name}-env", n, env),
-                    render_secret(
-                        name,
-                        n,
-                        {
-                            "client-id": name,
-                            "client-secret": values[f"KEYCLOAK_CLIENT_{secret}_PROXY_SECRET"],
-                            "cookie-secret": values[f"OAUTH2_PROXY_{cookie}_COOKIE_SECRET"],
-                        },
-                    ),
-                ]
-            oidc = {"client-id": "openmetadata", "client-secret": values["KEYCLOAK_CLIENT_OPENMETADATA_SECRET"]}
             objs += [
-                render_secret("openmetadata-oidc", n, oidc),
-                render_configmap("keycloak-realm", n, {"realm.json": txt(conf / "keycloak/realm.json")}),
-                render_configmap("audit-writer-code", n, {"audit_writer.py": txt(root / "governance/audit_writer.py")}),
+                render_configmap(f"{name}-env", n, env),
+                render_secret(
+                    name,
+                    n,
+                    {
+                        "client-id": name,
+                        "client-secret": values[f"KEYCLOAK_CLIENT_{secret}_PROXY_SECRET"],
+                        "cookie-secret": values[f"OAUTH2_PROXY_{cookie}_COOKIE_SECRET"],
+                    },
+                ),
             ]
+        oidc = {"client-id": "openmetadata", "client-secret": values["KEYCLOAK_CLIENT_OPENMETADATA_SECRET"]}
+        objs += [
+            render_secret("openmetadata-oidc", n, oidc),
+            render_configmap("keycloak-realm", n, {"realm.json": txt(conf / "keycloak/realm.json")}),
+            render_configmap("audit-writer-code", n, {"audit_writer.py": txt(root / "governance/audit_writer.py")}),
+        ]
         if "bi" in profiles:
             n = ns("bi")
             objs += [
@@ -206,10 +205,9 @@ class Objects:
         if "obs" in profiles:
             n = ns("obs")
             prom = fill(txt(root / "deploy/k8s/obs/prometheus.yml.tmpl"), values)
-            if "governance" in profiles:
-                prom += fill(txt(conf / "prometheus/trino.yml.tmpl"), values).replace(
-                    "/tmp/svc-prom.secret", "/etc/prom-secrets/svc-prom.secret"
-                )
+            prom += fill(txt(conf / "prometheus/trino.yml.tmpl"), values).replace(
+                "/tmp/svc-prom.secret", "/etc/prom-secrets/svc-prom.secret"
+            )
             dash = {f.name: f.read_text() for f in sorted((conf / "grafana/dashboards").glob("*.json"))}
             # the containers dashboard is the Kubernetes one: kubelet cAdvisor series per pod
             dash["containers.json"] = txt(root / "deploy/k8s/obs/dashboards/containers-k8s.json")
@@ -226,7 +224,7 @@ class Objects:
                     n,
                     {
                         "GF_SERVER_ROOT_URL": f"http://localhost:{values['PORT_GRAFANA']}",
-                        "GF_AUTH_GENERIC_OAUTH_ENABLED": "true" if "governance" in profiles else "false",
+                        "GF_AUTH_GENERIC_OAUTH_ENABLED": "true",
                         "GF_AUTH_GENERIC_OAUTH_NAME": "Keycloak",
                         "GF_AUTH_GENERIC_OAUTH_CLIENT_ID": "grafana",
                         "GF_AUTH_GENERIC_OAUTH_SCOPES": "openid profile email",

@@ -21,14 +21,14 @@ The platform runs on minikube (ADR-0011); details and troubleshooting are in `do
 
 ```sh
 make deps                    # once: the pinned upstream chart archives
-make up PROFILES=etl,bi      # starts minikube and installs the profiles (etl brings governance); writes .env if absent
+make up PROFILES=etl,bi      # starts minikube and installs the profiles (governance always); writes .env if absent
 make smoke PROFILES=etl,bi   # opens its own port-forwards, so run it before make forward
 make forward PROFILES=etl,bi # foreground: the host ports of deploy/ports.toml
 make down                    # uninstalls the releases, keeps the data volumes and the cluster
 make reset CONFIRM=yes       # deletes the cluster, the data volumes and .env
 ```
 
-`core` is always included, and an unknown profile is a usage error (exit 2). `make up` refuses a set of profiles above the
+`core` and `governance` are always included, and an unknown profile is a usage error (exit 2). `make up` refuses a set of profiles above the
 RAM budget of `deploy/budgets.toml` (ADR-0002). `PROFILES` accepts only `a-z 0-9 , space -`.
 Like `make pr-ready PR=...`, `make up PROFILES=...` carries an argument, so it is not in the permission allow list and prompts.
 
