@@ -4,7 +4,7 @@ Drawn from the code after #358. The sign-in diagram changes again with the authe
 
 ## System context
 
-The lakehouse runs on minikube on one Mac. All data is synthetic, including the personal data.
+The lakehouse runs on minikube on one machine. All data is synthetic, including the personal data.
 
 ```mermaid
 flowchart LR
@@ -12,7 +12,7 @@ flowchart LR
     analysts([Analysts, data scientist, business user])
     auditor([Auditor])
 
-    subgraph mac[One Mac]
+    subgraph machine[One machine]
         lake[lakehouse-lab on minikube]
         ollama[Ollama, local models]
     end
@@ -160,4 +160,4 @@ flowchart TB
 
 `make up` refuses a set whose requests plus 1.0 GiB for the control plane exceed the node's memory minus a 2.0 GiB margin
 (19.4 GiB on the reference machine). The limit quotas add up to more than the VM, so not everything can peak at once. Ollama runs
-on the Mac and is not counted. The figures come from `deploy/budgets.toml`, which is the source of truth.
+on the host and is not counted. The figures come from `deploy/budgets.toml`, which is the source of truth.
