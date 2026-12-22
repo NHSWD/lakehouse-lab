@@ -56,7 +56,7 @@ More diagrams are in [the architecture overview](docs/architecture.md).
 ## Quick start
 
 You need a machine that can run Docker with 22 GiB of memory and 20 GB of free disk for it, plus `minikube`, `kubectl`,
-`helm`, `kustomize`, `uv` and Python 3.12 or newer as `python3` (the one that ships with macOS is too old). It is developed on
+`helm`, `kustomize`, `uv` and Python 3.14 or newer as `python3` (the one that ships with macOS is too old). It is developed on
 Apple Silicon. Other platforms are untested, and `make doctor` warns on anything that is not arm64.
 
 ```sh
