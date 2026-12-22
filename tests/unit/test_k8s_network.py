@@ -1,13 +1,18 @@
 """NetworkPolicies of scripts/kube/network.py: default deny per namespace and an allow list without typos."""
 
+import json
+import os
 import re
+import socket
+import subprocess
 from pathlib import Path
 
 import pytest
 
+from scripts.kube.cluster import Cluster as KubeCluster
 from scripts.kube.common import SUPPORTED, Refused, ns
-from scripts.kube.network import ALLOW, WORKLOADS, network_policies
-from scripts.kube.smoke.security import SecuritySmoke
+from scripts.kube.network import ALLOW, OWNER, WORKLOADS, network_policies
+from scripts.kube.smoke.security import PROBE, SecuritySmoke
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -54,6 +59,74 @@ def test_database_is_closed_to_workloads_without_a_database(workload):
 )
 def test_flows_no_setting_names_stay_allowed(caller, destination, port):
     assert caller in callers(policies(*SUPPORTED)[ns(WORKLOADS[destination]), destination], port)
+
+
+@pytest.mark.parametrize(("destination", "port"), [("shop-api", 8000), ("redpanda", 9092), ("redpanda", 9644)])
+def test_jupyterlab_may_not_reach_the_sources(destination, port):
+    got = callers(policies(*SUPPORTED)[ns("etl"), destination], port)
+    assert got and "jupyterlab" not in got
+
+
+def test_every_policy_carries_the_owner_label():
+    assert all(p["metadata"]["labels"][OWNER] == "true" for p in network_policies(SUPPORTED))
+
+
+class PolicyCluster:
+    """A runner that lists `owned` policies and `namespaces`, and records what is applied and deleted."""
+
+    def __init__(self, owned=(), namespaces=()):
+        self.owned, self.namespaces = owned, namespaces
+        self.calls, self.applied, self.deleted = [], [], []
+
+    def __call__(self, argv, stdin, timeout):
+        self.calls.append(list(argv))
+        if "get-contexts" in argv:
+            return 0, "minikube\n", ""
+        if "nodes" in argv:
+            return 0, "node/minikube\n", ""
+        if "get" in argv and "namespaces" in argv:
+            return 0, "".join(f"namespace/{n}\n" for n in self.namespaces), ""
+        if "get" in argv and "networkpolicy" in argv:
+            assert argv[argv.index("-l") + 1] == f"{OWNER}=true", "only our own policies may be listed"
+            return 0, "".join(f"{namespace} {name}\n" for namespace, name in self.owned), ""
+        if "delete" in argv and "networkpolicy" in argv:
+            self.deleted.append((argv[argv.index("-n") + 1], argv[argv.index("networkpolicy") + 1]))
+        if "apply" in argv:
+            self.applied += json.loads(stdin)["items"]
+        return (1 if argv[0] == "helm" and "status" in argv else 0), "", ""
+
+
+def test_up_refreshes_every_lab_namespace_and_prunes_only_stale_policies(tmp_path, monkeypatch):
+    core, etl = ns("core"), ns("etl")
+    owned = [(core, "trino"), (core, "removed-workload"), (etl, "jupyterlab"), (ns("ai"), "chat"), ("other", "trino")]
+    runner = PolicyCluster(owned, namespaces=[core, etl])
+    env = tmp_path / ".env"
+    env.write_text("POLARIS_CATALOG=lakehouse\n")
+    monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
+    c = KubeCluster(runner=runner)
+    c.state = tmp_path / "images.json"
+    for name in ("start_minikube", "enable_metrics", "guard", "pin_recreate"):
+        monkeypatch.setattr(c, name, lambda *a: None)
+    monkeypatch.setattr(c, "secrets_encrypted", lambda: True)
+    monkeypatch.setattr(c, "mem_total", lambda: 64 * 2**30)
+    monkeypatch.setattr(c, "sync_images", lambda profiles: [])
+    monkeypatch.setattr(c, "config_objects", lambda profiles: [])
+    monkeypatch.setattr(c, "trino_config", lambda src, values: src)
+    monkeypatch.setattr(Path, "is_dir", lambda self: True)
+    c.up(["core"])
+    applied = {o["metadata"]["namespace"] for o in runner.applied if o["kind"] == "NetworkPolicy"}
+    assert applied == {core, etl}
+    assert runner.deleted == [(core, "removed-workload"), (ns("ai"), "chat")]
+
+
+def test_down_removes_our_policies_of_the_given_profiles():
+    owned = [(ns("core"), "trino"), (ns("core"), "default-deny-ingress"), (ns("etl"), "spark")]
+    runner = PolicyCluster(owned)
+    KubeCluster(runner=runner).down(["core"])
+    assert runner.deleted == owned[:2]
+    runner = PolicyCluster(owned)
+    KubeCluster(runner=runner).down()
+    assert runner.deleted == owned
 
 
 def test_a_peer_is_one_workload_of_one_namespace():
@@ -108,3 +181,58 @@ def test_smoke_fails_when_a_forbidden_connection_is_not_dropped():
     cluster = Cluster("forbidden postgres:5432 was not dropped (exit 0)")
     with pytest.raises(Refused, match="was not dropped"):
         SecuritySmoke(cluster, ["core"]).network_policies_enforced()
+
+
+# Stand-ins for `timeout` and `getent` (macOS has neither as used here). Connections are real; only a dropped packet,
+# which a test cannot produce, is faked: the host `dropped` ends like a timeout.
+STUBS = {
+    "timeout": 'shift\ncase "$*" in *"/dev/tcp/dropped/"*) exit 124;; esac\nexec "$@"\n',
+    "getent": '[ "$2" != unresolvable ]\n',
+}
+
+
+@pytest.fixture
+def probe(tmp_path):
+    """Run `PROBE` in bash: `probe(allowed_host, allowed_port, forbidden_host, forbidden_port)` -> its output."""
+    for name, body in STUBS.items():
+        (tmp_path / name).write_text("#!/bin/sh\n" + body)
+        (tmp_path / name).chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
+
+    def run(*args):
+        argv = ["bash", "-c", PROBE, "bash", *map(str, args)]
+        return subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30, check=True).stdout.strip()
+
+    return run
+
+
+@pytest.fixture
+def ports():
+    """A port that accepts connections and one that refuses them."""
+    with socket.socket() as listening, socket.socket() as bound:
+        listening.bind(("127.0.0.1", 0))
+        listening.listen()
+        bound.bind(("127.0.0.1", 0))  # bound but not listening: refused, and nobody else can take it
+        yield listening.getsockname()[1], bound.getsockname()[1]
+
+
+def test_the_probe_passes_only_when_the_forbidden_connection_times_out(probe, ports):
+    opens, _ = ports
+    assert probe("127.0.0.1", opens, "dropped", 5432) == "ok"
+
+
+@pytest.mark.parametrize(("index", "code"), [(0, 0), (1, 1)], ids=["opened", "refused"])
+def test_the_probe_rejects_a_forbidden_connection_that_was_not_dropped(probe, ports, index, code):
+    opens, target = ports[0], ports[index]
+    got = probe("127.0.0.1", opens, "127.0.0.1", target)
+    assert got == f"forbidden 127.0.0.1:{target} was not dropped (exit {code})"
+
+
+def test_the_probe_stops_when_the_allowed_port_does_not_open(probe, ports):
+    _, refused = ports
+    assert probe("127.0.0.1", refused, "dropped", 5432) == f"allowed 127.0.0.1:{refused} did not open"
+
+
+def test_the_probe_stops_when_the_forbidden_name_does_not_resolve(probe, ports):
+    opens, _ = ports
+    assert probe("127.0.0.1", opens, "unresolvable", 5432) == "forbidden unresolvable does not resolve"

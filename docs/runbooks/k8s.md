@@ -75,6 +75,13 @@ Ingress is denied by default; `scripts/kube/network.py` lists who may call whom 
 times out, it is not refused. Add a row there and rerun `make up`. See the rules of a namespace with
 `kubectl --context minikube -n lakehouse-core describe networkpolicy`.
 
+`make up` refreshes the policies of every lab namespace, also of profiles not in `PROFILES`, and deletes stale ones;
+`make down` removes them. Only policies labelled `lakehouse/network-policy=true` are deleted, so one you add yourself
+stays.
+
+JupyterLab cannot reach `shop-api` or `redpanda`, although the shared settings name both (`SHOP_API_URL`,
+`KAFKA_BROKERS`): no notebook uses them (least privilege). A call from a notebook times out.
+
 ## M7 demo
 ```sh
 make reset CONFIRM=yes    # clean state: deletes the cluster, the data volumes and .env

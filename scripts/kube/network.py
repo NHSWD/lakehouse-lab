@@ -11,6 +11,9 @@ from collections.abc import Sequence
 
 from .common import ns
 
+# on every policy rendered here and on nothing else: `up` and `down` delete only policies that carry it
+OWNER = "lakehouse/network-policy"
+
 # workload (the `app.kubernetes.io/name` label of its pods) -> profile
 WORKLOADS = {
     name: profile
@@ -28,7 +31,8 @@ WORKLOADS = {
 
 # destination -> [(container ports, callers)]. A workload may always reach itself (through its own Service name).
 # `postgres` calls Cube and `audit-writer` calls OpenMetadata only for checks run with `kubectl exec` (demo-m4, smoke,
-# demo-m3).
+# demo-m3). JupyterLab has no row for `shop-api` or `redpanda` on purpose: the shared settings name both, but no
+# notebook uses them.
 ALLOW: dict[str, list[tuple[tuple[int, ...], str]]] = {
     "postgres": [
         (
@@ -85,7 +89,11 @@ def _policy(name: str, profile: str, selector: dict, ingress: list[dict]) -> dic
     return {
         "apiVersion": "networking.k8s.io/v1",
         "kind": "NetworkPolicy",
-        "metadata": {"name": name, "namespace": ns(profile), "labels": {"app.kubernetes.io/part-of": "lab"}},
+        "metadata": {
+            "name": name,
+            "namespace": ns(profile),
+            "labels": {"app.kubernetes.io/part-of": "lab", OWNER: "true"},
+        },
         "spec": {"podSelector": selector, "policyTypes": ["Ingress"], "ingress": ingress},
     }
 

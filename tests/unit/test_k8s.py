@@ -285,7 +285,8 @@ def test_down_waits_until_the_pods_are_gone():
         return 0, "node/minikube\n" if "nodes" in argv else "", ""
 
     k8s.Cluster(runner=fake).down(["core"])
-    assert calls[-1][-5:] == ["-n", "lakehouse-core", "--cascade", "foreground", "--wait"]
+    uninstall = next(a for a in calls if "uninstall" in a)
+    assert uninstall[-5:] == ["-n", "lakehouse-core", "--cascade", "foreground", "--wait"]
 
 
 def test_apply_with_no_objects_calls_nothing():

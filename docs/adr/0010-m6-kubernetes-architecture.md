@@ -237,6 +237,11 @@ the guard is within 10% of the VM.
 - **Rules.** Each installed profile's namespace gets a default-deny ingress policy, and each workload one policy that
   admits itself and the callers of `scripts/kube/network.py`, on those container ports only. `make up` applies them
   before the releases. A new connection between pods needs a row there.
+- **Lifecycle.** `make up` refreshes the policies of every existing lab namespace, also of profiles not named, and after
+  the releases deletes those no longer rendered; `make down` removes them. Only policies labelled
+  `lakehouse/network-policy=true` are deleted.
+- **JupyterLab.** Not admitted to `shop-api` or `redpanda`, although the shared settings name both: no notebook uses
+  them.
 - **Check.** `make smoke` fails unless a connection that no rule allows times out (from Trino, and with `etl` from
   JupyterLab into `core`).
 - **Not restricted.** Egress; `kubectl port-forward` and `exec`; traffic from node processes running as root, the kubelet

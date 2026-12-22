@@ -29,7 +29,7 @@ from .common import (
 )
 from .images import Images
 from .metadata import Metadata
-from .network import network_policies
+from .network import OWNER, network_policies
 from .objects import Objects
 from .render import (
     alias_map,
@@ -339,7 +339,10 @@ class Cluster(Images, Metadata, Objects):
                 for o in (render_namespace(p), render_quota(p, self.budgets), render_limitrange(p, self.budgets))
             ]
         )
-        self.apply(*network_policies(profiles))  # before the releases, so no pod ever starts unprotected
+        # also for namespaces of an earlier `up` with more profiles, so their rules do not go stale
+        existing = self.kubectl("get", "namespaces", "-o", "name").split()
+        policies = network_policies([p for p in SUPPORTED if p in profiles or f"namespace/{ns(p)}" in existing])
+        self.apply(*policies)  # before the releases, so no pod ever starts unprotected
         if "governance" in profiles:
             self.ensure_om_jwt_keys()
         with step("images"):
@@ -396,7 +399,25 @@ class Cluster(Images, Metadata, Objects):
                 "--timeout=10m",
             )
         self.remove_shared_secrets(profiles)
+        # only now: until the releases are upgraded, pods of a renamed workload still need their old policy
+        self.prune_network_policies([ns(p) for p in SUPPORTED], keep=policies)
         return profiles
+
+    def prune_network_policies(self, namespaces: Sequence[str], keep: Sequence[dict] = ()) -> None:
+        """Delete the policies this project owns (label `OWNER`) in `namespaces`, except those in `keep`."""
+        kept = {(o["metadata"]["namespace"], o["metadata"]["name"]) for o in keep}
+        out = self.kubectl(
+            "get",
+            "networkpolicy",
+            "-A",
+            "-l",
+            f"{OWNER}=true",
+            "-o",
+            'jsonpath={range .items[*]}{.metadata.namespace} {.metadata.name}{"\\n"}{end}',
+        )
+        for namespace, name in (line.split() for line in out.splitlines() if line.strip()):
+            if namespace in namespaces and (namespace, name) not in kept:
+                self.kubectl("-n", namespace, "delete", "networkpolicy", name, "--ignore-not-found")
 
     def remove_shared_secrets(self, profiles: Sequence[str]) -> None:
         """Delete what clusters from before per-workload Secrets still hold: the all-keys `lakehouse-secrets`, and the
@@ -453,7 +474,8 @@ class Cluster(Images, Metadata, Objects):
             if rc == 0:
                 # wait for the pods too, so a following `up` finds the quota free
                 self.helm("uninstall", f"lh-{p}", "-n", ns(p), "--cascade", "foreground", "--wait")
-        print("down: releases removed (volumes, namespaces and secrets are kept)")
+        self.prune_network_policies([ns(p) for p in profiles])  # after the pods are gone
+        print("down: releases and network policies removed (volumes, namespaces and secrets are kept)")
 
     def reset(self) -> None:
         if os.environ.get("CONFIRM") != "yes":
