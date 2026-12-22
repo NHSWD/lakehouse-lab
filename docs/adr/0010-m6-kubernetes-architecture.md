@@ -37,7 +37,7 @@ One-shot work is a Job, not a Helm hook. Chart versions are pinned; the repo URL
 | opensearch | `opensearch-project/opensearch` 3.11.0 chart, **our 3.4.0 image** | `singleNode`, `DISABLE_SECURITY_PLUGIN=true`, `persistence.enableInitChown: false` (drops the chart's unpinned `busybox:latest` init container) |
 | openmetadata | `open-metadata/openmetadata` **2.1.1** (matches our image, not the newer 2.1.2) | `image.repository: openmetadata/server`, dependencies chart off, two CronJobs off; the `run-db-migrations` initContainer replaces the Compose migrate service |
 | superset | **own template** (library chart), `superset-init` as a hook Job | the Superset operator's pod does not fit the `bi` quota; the `apache/superset` chart 0.23.1 is deprecated |
-| prometheus | `prometheus-community/prometheus` 31.3.1 | server only (alertmanager, kube-state-metrics, node-exporter, pushgateway off); its ClusterRole is kept, it is needed to scrape the kubelet |
+| prometheus | `prometheus-community/prometheus` 31.3.1 | server only (alertmanager, kube-state-metrics, node-exporter, pushgateway off); its ClusterRole is replaced by our own without ConfigMaps (#334 amendment) |
 | grafana | `grafana-community/grafana` 15.5.0 | repo `https://grafana-community.github.io/helm-charts` (the old repo is deprecated); `rbac.create=false`, sidecars off |
 | postgres-exporter | `prometheus-community/prometheus-postgres-exporter` 8.4.0 | `image.registry: docker.io` to match Compose |
 | postgres (pgvector) | **own StatefulSet** in the library chart | `lakehouse/postgres` image, existing `init.sh`, PVC, `fsGroup`; CloudNativePG rejected (11 CRDs, cluster-scoped roles, operator RAM, musl image unverified) |
