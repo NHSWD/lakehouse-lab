@@ -35,7 +35,7 @@ Also Conventional Commits subjects (they become the squash-merge commit).
 | `make conventions` | local check before pushing |
 
 ### Tooling
-Python 3.12, uv (locked, `uv sync --frozen`), ruff (lint + format), pytest; GNU Make as the command surface; dev scripts prefer the
+Python as set in `.python-version` (3.14 since #343), uv (locked, `uv sync --frozen`), ruff (lint + format), pytest; GNU Make as the command surface; dev scripts prefer the
 stdlib; third-party packages are allowed when they clearly simplify the code (executive decision 2026-12-14, amended
 into this ADR 2026-12-16). Docker images will be pinned and multi-arch (arm64 first) when the stack arrives (ADR-0002).
 
