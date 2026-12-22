@@ -215,7 +215,7 @@ class Translator(DagsterDbtTranslator):
 @dbt_assets(manifest=dbt_project.manifest_path, project=dbt_project, dagster_dbt_translator=Translator())
 def dbt_models(context: dg.AssetExecutionContext, dbt: DbtCliResource):
     """silver and gold models; dbt tests show up as asset checks."""
-    os.environ.update(trino_auth.dbt_env())  # a service-account token when Trino has authentication (ADR-0006 s3)
+    os.environ.update(trino_auth.dbt_env())  # a service-account token for Trino (ADR-0006 s3)
     yield from dbt.cli(["build"], context=context).stream()
 
 

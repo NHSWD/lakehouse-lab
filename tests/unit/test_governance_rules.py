@@ -141,7 +141,7 @@ def test_business_user_reads_gold_with_masked_pii_and_nothing_else():
 
 def test_business_user_cannot_reach_trino_directly_only_through_cube():
     """ADR-0007 s4, decided in G4: Trino's user mapping refuses the principal; svc-cube acting as it is another."""
-    config = (ROOT / "deploy" / "config" / "trino" / "config.oauth2.properties").read_text()
+    config = (ROOT / "deploy" / "config" / "trino" / "config.properties").read_text()
     pattern = re.search(r"^http-server\.authentication\.oauth2\.user-mapping\.pattern=(.+)$", config, re.M).group(1)
     assert re.fullmatch(pattern, "business_user") is None
     for allowed in ("analyst", "data_engineer", "service-account-svc-cube", "business_user2", "ai-agent"):
@@ -226,7 +226,7 @@ def test_every_trino_client_gets_the_trino_audience_and_no_account_audience_is_a
         assert mapper["protocolMapper"] == "oidc-audience-mapper"
         assert mapper["config"]["included.client.audience"] == "trino"
         assert mapper["config"]["access.token.claim"] == "true"
-    config = (ROOT / "deploy" / "config" / "trino" / "config.oauth2.properties").read_text()
+    config = (ROOT / "deploy" / "config" / "trino" / "config.properties").read_text()
     assert "additional-audiences" not in config and "oauth2.client-id=trino" in config
 
 

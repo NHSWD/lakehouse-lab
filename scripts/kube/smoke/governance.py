@@ -42,7 +42,7 @@ class GovernanceSmoke(SmokeBase):
         if "etl" in self.profiles:
             code = (
                 "import sys; sys.path.insert(0, '/opt/dagster/code')\nfrom orchestration import trino_auth\n"
-                "c = trino_auth.connect('svc-dagster', 'smoke').cursor()\n"
+                "c = trino_auth.connect('svc-dagster').cursor()\n"
                 "c.execute('SELECT 1')\nassert c.fetchall() == [[1]]\n"
             )
             self.py("etl", "deploy/dagster-daemon", code)
@@ -124,11 +124,7 @@ class GovernanceSmoke(SmokeBase):
         if info.get("starting") is not False:
             self.fail(f"Trino HTTPS info: {info}")
         self.get(self.url("trino", "/v1/info"))
-        plain = self.http(self.url("trino", "/v1/statement"), data=b"SELECT 1", headers={"X-Trino-User": "anybody"})[0]
-        secure = self.http(f"{tls}/v1/statement", data=b"SELECT 1", cafile=pem)[0]
-        if (plain, secure) != (403, 401):
-            self.fail(f"Trino without a login: plain HTTP {plain} (want 403), HTTPS {secure} (want 401)")
-        self.ok("Trino HTTPS has a verified certificate and refuses queries without a login")
+        self.trino_refuses()
         res = self.trino(f"SELECT count(*) FROM {self.env['POLARIS_CATALOG']}.information_schema.schemata")
         self.ok(f"svc-e2e logs in through Keycloak and queries Trino over HTTPS: {res} schemas")
 

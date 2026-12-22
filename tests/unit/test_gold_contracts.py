@@ -17,9 +17,9 @@ def test_every_gold_model_enforces_a_contract_with_typed_columns():
         assert names and len(names) == len(types), m.splitlines()[0]
 
 
-def test_dbt_profile_uses_the_service_account_when_trino_has_authentication():
+def test_dbt_profile_uses_the_service_account():
     profile = (ROOT / "transform" / "profiles.yml").read_text()
-    assert "TRINO_JWT" in profile and "TRINO_DBT_METHOD" in profile and "'https'" in profile
+    assert "TRINO_JWT" in profile and "method: jwt" in profile and "http_scheme: https" in profile
     assert "password" not in profile and "secret" not in profile.lower().replace("no secrets", "")
 
 
@@ -28,14 +28,12 @@ def test_dagster_gets_the_dbt_token_before_every_build():
     assert src.index("trino_auth.dbt_env()") < src.index('dbt.cli(["build"]')
 
 
-def test_trino_auth_helper_is_plain_without_governance_and_a_jwt_with_it(monkeypatch):
+def test_trino_auth_helper_gives_dbt_a_jwt(monkeypatch):
     from orchestration import trino_auth
 
-    assert trino_auth.dbt_env({"TRINO_AUTH": "none"}) == {}
-    env = {"TRINO_AUTH": "oauth2", "KEYCLOAK_TOKEN_URL": "http://x", "KEYCLOAK_SVC_DBT_SECRET": "s"}
+    env = {"KEYCLOAK_TOKEN_URL": "http://x", "KEYCLOAK_SVC_DBT_SECRET": "s"}
     monkeypatch.setattr(trino_auth, "service_token", lambda client, e: f"token-of-{client}")
     assert trino_auth.dbt_env(env) == {
-        "TRINO_DBT_METHOD": "jwt",
         "TRINO_JWT": "token-of-svc-dbt",
         "TRINO_DBT_USER": "service-account-svc-dbt",
     }

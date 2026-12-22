@@ -29,10 +29,10 @@ class BiSmoke(SmokeBase):
         if "access_token" not in res:
             self.fail("Superset login: no token")
         self.ok("Superset admin login returns a token; Cube REST answers on the host")
-        self.cube_sql()
         if "governance" not in self.profiles:
-            print("skip: Cube to Trino checks (Trino has no auth; add the governance profile)")
+            print("skip: Cube SQL API and Cube to Trino checks (Cube logs in to Keycloak; add the etl profile)")
             return
+        self.cube_sql()
         here = Path(__file__).parent
         self.sh("bi", "deploy/cube", "node", stdin=(here / "cube_connect.js").read_text())
         self.ok("Cube reaches Trino (no persona, analyst) and refuses an unknown persona")

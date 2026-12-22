@@ -202,12 +202,11 @@ def test_realm_records_logins_and_the_writer_can_read_them():
     assert user["clientRoles"] == {"realm-management": ["view-events"]}  # read events, nothing more
 
 
-def test_trino_posts_completed_queries_to_the_writer_in_oauth2_mode_only():
+def test_trino_posts_completed_queries_to_the_writer():
     assert (
         "event-listener.config-files=/etc/trino/http-event-listener.properties"
-        in (TRINO / "config.oauth2.properties").read_text()
+        in (TRINO / "config.properties").read_text()
     )
-    assert "event-listener" not in (TRINO / "config.none.properties").read_text()  # core works without governance
     props = (TRINO / "http-event-listener.properties").read_text()
     assert "http-event-listener.log-completed=true" in props and "event-listener.name=http" in props
     assert "audit-writer:${ENV:CPORT_AUDIT_WRITER}" in props and "Bearer ${ENV:AUDIT_INGEST_TOKEN}" in props

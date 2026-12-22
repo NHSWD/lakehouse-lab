@@ -178,7 +178,7 @@ def forwarded(profiles: Iterable[str]) -> Iterator[None]:
     try:
         cluster = k8s.Cluster()
         cluster.guard()
-        with k8s.forwarding(cluster, list(dict.fromkeys(["core", *profiles]))):
+        with k8s.forwarding(cluster, k8s.normalize_profiles(",".join(profiles))):
             yield
     except k8s.Refused as e:
         raise StackError(str(e)) from e

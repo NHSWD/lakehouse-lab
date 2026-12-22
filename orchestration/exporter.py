@@ -175,9 +175,7 @@ def table_samples(rows: list[list]) -> list[tuple]:
 
 
 def collect_trino(env=os.environ) -> list[tuple]:
-    cursor = trino_auth.connect(
-        "svc-exporter", "dagster-exporter", env, catalog=env["POLARIS_CATALOG"], source="dagster-exporter"
-    ).cursor()
+    cursor = trino_auth.connect("svc-exporter", env, catalog=env["POLARIS_CATALOG"], source="dagster-exporter").cursor()
     return read_tables(cursor, [(s, t) for s, names in TABLES.items() for t in names])
 
 

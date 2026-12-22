@@ -13,7 +13,7 @@ seaweedfs-s3 = 8333
 polaris-api = 8181
 polaris-mgmt = 8182
 trino = 8090
-trino-https = 8443 # ADR-0006 s3: TLS listener (self-signed, make env); 8090 stays plain HTTP until Trino OAuth2 lands (G1)
+trino-https = 8443 # ADR-0006 s3: TLS listener (self-signed, make env); queries on plain-HTTP 8090 are refused
 postgres = 5432
 
 [profiles.etl]
