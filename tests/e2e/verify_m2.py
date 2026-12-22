@@ -145,7 +145,7 @@ def trino_cursor(env):
     sys.path.insert(0, "/opt/dagster/code")  # this script is piped into the code-location container
     from orchestration import trino_auth
 
-    return trino_auth.connect("svc-dagster", "demo", env).cursor()
+    return trino_auth.connect("svc-dagster", env).cursor()
 
 
 def duckdb_connection(env):

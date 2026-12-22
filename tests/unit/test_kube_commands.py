@@ -147,10 +147,10 @@ def test_each_subcommand_calls_its_method(argv, method):
     assert [name for name, *_ in c.method_calls] == [method]
 
 
-def test_up_gets_normalised_profiles_and_the_governance_flag():
+def test_up_gets_normalised_profiles_with_governance_for_etl():
     c = mock.Mock()
-    assert k8s.main(["up", "--profiles", "bi etl", "--keep-governance"], cluster=c) == 0
-    c.up.assert_called_once_with(["core", "etl", "bi"], keep_governance=True)
+    assert k8s.main(["up", "--profiles", "bi etl"], cluster=c) == 0
+    c.up.assert_called_once_with(["core", "etl", "governance", "bi"])
 
 
 @pytest.mark.parametrize("problems,rc", [([], 0), (["helm is not installed"], 1)])

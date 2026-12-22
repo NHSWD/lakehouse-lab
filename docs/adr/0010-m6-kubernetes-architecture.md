@@ -257,3 +257,12 @@ the guard is within 10% of the VM.
 - **Namespaces** enforce Pod Security `baseline` and warn about and audit `restricted`.
 - **Tokens.** `make up` turns the automount off on each namespace's `default` ServiceAccount.
 - **Test hooks.** `make deps` strips `templates/tests/` from the fetched chart archives.
+
+## M8 amendment: no Trino without a login (#341)
+
+- **Profiles.** `etl` always installs `governance` (ADR-0002 amendment of 2026-12-22). `make up`, `smoke`, `forward` and
+  the demos share that rule through `normalize_profiles`; `--keep-governance` is gone.
+- **Trino.** One configuration (`deploy/config/trino/config.properties`): OAuth2 and file access control. The allow-all
+  one and `TRINO_AUTH` are removed, and every client logs in to Keycloak.
+- **Sets without `etl`** (`core` alone, or with `bi`, `ai`, `obs`) still install; without `governance` Trino refuses
+  every query. The `core` smoke checks the refusal; the nightly run smokes `etl` to query Trino.

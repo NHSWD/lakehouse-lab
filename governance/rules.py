@@ -24,9 +24,9 @@ The service accounts (`service-account-svc-*`, Keycloak client credentials) get 
   svc-prom              no data; may only read Trino's system information, which `/metrics` needs (ADR-0007 s4)
   svc-exporter          read-only; only `$snapshots` and `$files` metadata tables of bronze, silver and gold, never
                         the `$files` columns that carry data values (the pipeline exporter, ADR-0007 s6)
-`business_user` is denied a direct Trino query by the OAuth2 user mapping of Trino (config.oauth2.properties), which
+`business_user` is denied a direct Trino query by the OAuth2 user mapping of Trino (config.properties), which
 refuses that principal at login; svc-cube acting as it is a different principal and passes (checked on Trino 484).
-Any other user matches no rule: denied. (Without `governance`, Trino runs with allow-all and no authentication.)
+Any other user matches no rule: denied.
 """
 
 from __future__ import annotations

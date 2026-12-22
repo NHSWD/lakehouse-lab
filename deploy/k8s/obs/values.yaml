@@ -108,7 +108,6 @@ workloads:
       - {name: DAGSTER_URL, value: "http://dagster-webserver:3000"}
       - {name: TRINO_TLS_PORT, value: "8443"}
       - {name: TRINO_CA, value: /etc/trino-tls/ca.pem}
-      - {name: TRINO_AUTH, value: oauth2}
     resources: {requests: {memory: 64Mi}, limits: {memory: 128Mi}}
     volumeMounts:
       - {name: code, mountPath: /app/orchestration, readOnly: true}

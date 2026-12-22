@@ -53,7 +53,7 @@ def test_only_the_requested_profiles_get_objects(env_file, monkeypatch):
     assert {ns for _, ns, _ in every} == {k8s.ns(p) for p in k8s.SUPPORTED}
 
 
-def test_governance_switches_trino_prometheus_and_grafana_to_oauth(env_file, monkeypatch):
+def test_trino_always_has_login_and_governance_switches_prometheus_and_grafana(env_file, monkeypatch):
     def view(profiles):
         o = render(env_file, monkeypatch, profiles)
         trino = o["ConfigMap", "lakehouse-core", "trino-config"]["data"]
@@ -63,10 +63,10 @@ def test_governance_switches_trino_prometheus_and_grafana_to_oauth(env_file, mon
 
     config, prometheus, oauth = view(["core", "obs"])
     assert oauth == "false" and "svc-prom.secret" not in prometheus
-    assert config == (ROOT / "deploy/config/trino/config.none.properties").read_text()
+    assert config == (ROOT / "deploy/config/trino/config.properties").read_text()
     config, prometheus, oauth = view(["core", "governance", "obs"])
     assert oauth == "true" and "/etc/prom-secrets/svc-prom.secret" in prometheus and "/tmp/svc-prom" not in prometheus
-    assert config == (ROOT / "deploy/config/trino/config.oauth2.properties").read_text()
+    assert config == (ROOT / "deploy/config/trino/config.properties").read_text()
 
 
 # every workload's secret keys, written out apart from scripts/kube/scoping.py so that widening one there fails here

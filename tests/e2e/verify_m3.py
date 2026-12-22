@@ -69,7 +69,7 @@ def gold_rows(env) -> int:
     sys.path.insert(0, str(CODE))
     from orchestration import trino_auth
 
-    cur = trino_auth.connect("svc-dagster", "demo", env).cursor()
+    cur = trino_auth.connect("svc-dagster", env).cursor()
     cur.execute(f"SELECT count(*) FROM {env['POLARIS_CATALOG']}.gold.{CONTRACT_MODEL}")
     return int(cur.fetchone()[0])
 

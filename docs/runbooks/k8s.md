@@ -19,7 +19,9 @@ make forward PROFILES=etl,governance,bi,ai,obs   # foreground, in its own termin
 make down                                    # uninstalls the releases, keeps the data volumes and the cluster
 make stack-unlock
 ```
-With `governance` and `bi`, the verify scripts take `TRINO_AUTH=oauth2 BI_SSO=true` and run against the forwarded
+`etl` always installs `governance` with it (#341): Trino asks for a Keycloak login in every profile set. Without `etl`
+and `governance` nobody can log in, so `make smoke` only checks that Trino refuses.
+With `governance` and `bi`, the verify scripts take `BI_SSO=true` and run against the forwarded
 ports: `uv run python -m tests.e2e.verify_m4` (and `verify_m5`, `verify_m6`).
 
 ## Kubernetes version

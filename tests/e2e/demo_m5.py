@@ -7,7 +7,7 @@
 4. scope, PII (#202), refusals, the real model per persona with a cited RAG answer, audit rows with the persona,
    svc-cube and ai-agent, and Cube's log without failed-auth tokens (tests/e2e/verify_m5.py)
 5. `python -m ai.evals --live`: the eval suite on the Ollama model against the live Cube, the reference read from Trino
-   gold as the svc-e2e service account (EVAL_TRINO_AUTH=oauth2); the scores must meet the ADR-0008 s7 bar
+   gold as the svc-e2e service account; the scores must meet the ADR-0008 s7 bar
 6. report: peaks from `kubectl top` against ADR-0002 and the chat pod against its memory limit (ADR-0009 s7);
    it is written to stdout and build/m5-demo-report.md
 
@@ -91,7 +91,7 @@ def eval_check(env_file: Path) -> tuple[Check, dict | None]:
     EVAL_JSON.parent.mkdir(exist_ok=True)
     EVAL_JSON.unlink(missing_ok=True)
     argv = [sys.executable, "-m", "ai.evals", "--live", "--json", str(EVAL_JSON)]
-    env = os.environ | {"PYTHONPATH": str(ROOT), "LAKEHOUSE_ENV_FILE": str(env_file), "EVAL_TRINO_AUTH": "oauth2"}
+    env = os.environ | {"PYTHONPATH": str(ROOT), "LAKEHOUSE_ENV_FILE": str(env_file)}
     p = subprocess.run(argv, capture_output=True, text=True, timeout=EVAL_TIMEOUT, check=False, env=env, cwd=ROOT)
     print(p.stdout + p.stderr, flush=True)
     name = "eval-ai: the live suite meets the bar (ADR-0008 s7)"
@@ -193,7 +193,6 @@ def demo(orders: int, days: int, events: int, skip_pipeline: bool, skip_eval: bo
 
 
 def main(argv: list[str] | None = None) -> int:
-    os.environ.setdefault("TRINO_AUTH", "oauth2")  # the verify scripts read it; Trino asks for a login under governance
     os.environ.setdefault("BI_SSO", "true")
     p = argparse.ArgumentParser(description="Run and verify the M5 demo.")
     p.add_argument("--orders", type=int, default=gen.DEFAULT_ORDERS)

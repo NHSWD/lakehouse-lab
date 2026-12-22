@@ -317,7 +317,6 @@ def demo(orders: int, days: int, events: int) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    os.environ.setdefault("TRINO_AUTH", "oauth2")  # the verify scripts read it; Trino asks for a login under governance
     p = argparse.ArgumentParser(description="Run and verify the M3 governance demo.")
     p.add_argument("--orders", type=int, default=gen.DEFAULT_ORDERS)
     p.add_argument(
