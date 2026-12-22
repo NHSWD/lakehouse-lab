@@ -1,4 +1,4 @@
-"""Checks that hold for every profile: what is reachable from outside and who may read Secrets."""
+"""Checks that hold for every profile: what is reachable, from outside and between pods, and who may read Secrets."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import base64
 import json
 
 from .. import encryption
-from ..common import NODE, NS_PREFIX
+from ..common import NODE, NS_PREFIX, ns
 from .base import SmokeBase
 
 
@@ -22,9 +22,31 @@ def secret_readers(can_i_list: str) -> list[str]:
     return out
 
 
+# `ok` when the allowed port opens, the forbidden name resolves and connecting to it times out (a dropped packet; a
+# refused connection or a DNS failure would not show that a policy did it)
+PROBE = """
+timeout 5 bash -c "</dev/tcp/$1/$2" || { echo "allowed $1:$2 did not open"; exit 0; }
+getent hosts "$3" >/dev/null || { echo "forbidden $3 does not resolve"; exit 0; }
+timeout 5 bash -c "</dev/tcp/$3/$4"
+rc=$?
+[ $rc = 124 ] && echo ok || echo "forbidden $3:$4 was not dropped (exit $rc)"
+"""
+
+
 class SecuritySmoke(SmokeBase):
     def items(self, kind: str) -> list[dict]:
         return json.loads(self.c.kubectl("get", kind, "-A", "-o", "json"))["items"]
+
+    def network_policies_enforced(self) -> None:
+        """A connection no policy allows must fail: a cluster whose CNI ignores NetworkPolicy fails here."""
+        probes = [("core", "deploy/trino-coordinator", ("seaweedfs-s3", "8333", "postgres", "5432"))]
+        if "etl" in self.profiles:  # across namespaces: a notebook must not reach the database server
+            probes.append(("etl", "deploy/jupyterlab", ("trino", "8080", "postgres", "5432")))
+        for profile, target, args in probes:
+            got = self.c.kubectl("-n", ns(profile), "exec", target, "--", "bash", "-c", PROBE, "bash", *args).strip()
+            if got != "ok":
+                self.fail(f"NetworkPolicy, from {target}: {got}")
+            self.ok(f"{target} reaches {args[0]}:{args[1]} and is blocked from {args[2]}:{args[3]}")
 
     def not_published(self) -> None:
         """Nothing leaves the cluster except through a port-forward."""

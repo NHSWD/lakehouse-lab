@@ -29,6 +29,7 @@ from .common import (
 )
 from .images import Images
 from .metadata import Metadata
+from .network import network_policies
 from .objects import Objects
 from .render import (
     alias_map,
@@ -52,6 +53,8 @@ def step(name: str) -> Iterator[None]:
         print(f"step {name}: {time.monotonic() - began:.0f}s", flush=True)
 
 
+# the CNI that enforces our NetworkPolicies (ADR-0010 s4); minikube's default for this driver and runtime, pinned
+CNI = "--cni=kindnet"
 MANIFESTS = "/etc/kubernetes/manifests"
 CONTROL_PLANE = ("etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler")
 
@@ -230,7 +233,7 @@ class Cluster(Images, Metadata, Objects):
         cpus = self.node_cpus()
         if older:
             self.prepare_upgrade(version, cpus, record)
-        self.boot(KUBERNETES_VERSION, cpus, [encryption.EXTRA_CONFIG, kubelet.EXTRA_CONFIG] if create else [])
+        self.boot(KUBERNETES_VERSION, cpus, [CNI, encryption.EXTRA_CONFIG, kubelet.EXTRA_CONFIG] if create else [])
         if record.exists():
             self.check_upgrade(record)
 
@@ -336,6 +339,7 @@ class Cluster(Images, Metadata, Objects):
                 for o in (render_namespace(p), render_quota(p, self.budgets), render_limitrange(p, self.budgets))
             ]
         )
+        self.apply(*network_policies(profiles))  # before the releases, so no pod ever starts unprotected
         if "governance" in profiles:
             self.ensure_om_jwt_keys()
         with step("images"):

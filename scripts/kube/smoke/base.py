@@ -140,6 +140,7 @@ class SmokeBase:
             for name in ("etl", "governance", "bi", "ai", "obs"):
                 if name in self.profiles:
                     getattr(self, name)()
+        self.network_policies_enforced()
         self.not_published()
         self.no_secret_access()
         self.secrets_encrypted_in_etcd()

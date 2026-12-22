@@ -70,6 +70,11 @@ A setup from before this split is moved by the next `make up`: it makes a new Tr
 clients get the new certificate. A second checkout that has only the old `trino.pem` needs both files from the checkout
 that started the stack.
 
+## Connections between pods
+Ingress is denied by default; `scripts/kube/network.py` lists who may call whom (ADR-0010, #328). A blocked connection
+times out, it is not refused. Add a row there and rerun `make up`. See the rules of a namespace with
+`kubectl --context minikube -n lakehouse-core describe networkpolicy`.
+
 ## M7 demo
 ```sh
 make reset CONFIRM=yes    # clean state: deletes the cluster, the data volumes and .env

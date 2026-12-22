@@ -63,7 +63,7 @@ do it. A PR that adds an overlay without a row fails QA.
   (`trino` in `lakehouse-bi` -> `trino.lakehouse-core.svc.cluster.local`). Trino's TLS SAN stays the short name. A unit test checks
   the alias map against the Compose `depends_on` and env references.
 - Pod resources: `requests` = measured peak x 1.25 (at least 64Mi), `limits` = the Compose `mem_limit`.
-- NetworkPolicies are out of scope (minikube's default CNI does not enforce them).
+- NetworkPolicies deny ingress by default in every namespace and allow listed callers per workload (M8 amendment, #328).
 
 ### 5. Config single source and secrets (executive, #226)
 - `scripts/k8s.py` (stdlib) creates ConfigMaps from `deploy/config/<svc>/` (`superset_config.py` is baked into the image from `deploy/images/superset/`). The Compose files are not copied into charts.
@@ -228,3 +228,18 @@ the guard is within 10% of the VM.
   and 3555Mi), so both are exceptions, as in the close-out amendment.
 - **Heaps unchanged** (Spark driver 2g, Trino `-Xmx1700m`): the extra memory is headroom.
 - **Not re-measured.** The peaks above were taken at the old limits.
+
+## M8 amendment: NetworkPolicies (#328)
+
+- **Enforced.** Section 4 said minikube's default CNI does not enforce NetworkPolicies. On Kubernetes 1.37.0 with kindnet
+  (`kindnetd:v20260820-69b56db7`) it does: a throwaway deny-all policy made a working connection time out. A new cluster
+  is created with `--cni=kindnet`.
+- **Rules.** Each installed profile's namespace gets a default-deny ingress policy, and each workload one policy that
+  admits itself and the callers of `scripts/kube/network.py`, on those container ports only. `make up` applies them
+  before the releases. A new connection between pods needs a row there.
+- **Check.** `make smoke` fails unless a connection that no rule allows times out (from Trino, and with `etl` from
+  JupyterLab into `core`).
+- **Not restricted.** Egress; `kubectl port-forward` and `exec`; traffic from node processes running as root, the kubelet
+  probes included.
+- **Fails open.** The kindnet rules queue packets with `bypass`: while its agent is not running, nothing is filtered.
+
