@@ -60,6 +60,6 @@ kubectl --context minikube -n lakehouse-core exec -it deploy/trino-coordinator -
 | `silver = rows_written - duplicates - invalid` fails after `--day N` | the demo expects the history only (day 0); start from a clean state |
 | `password authentication failed` on start | volumes were created with another `.env`; restore it or start from a clean state |
 | Dagster run ends with `FAILURE` | open the run in the Dagster UI; `kubectl logs` of dagster-daemon spark |
-| `make up` refuses | over the 24 GiB budget, or a port is taken; see the message and `make doctor` |
+| `make up` refuses | pod requests do not fit the VM (`deploy/budgets.toml`), or a port is taken; see the message and `make doctor` |
 
 The nightly `e2e-slice` workflow is paused until #267 (CI on minikube); run the demo locally.
