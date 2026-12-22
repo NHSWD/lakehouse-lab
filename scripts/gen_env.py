@@ -30,6 +30,7 @@ ASSIGN = re.compile(r"^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=(.*)$")
 # OPENMETADATA_FERNET_KEY is the exception: an OpenMetadata database written under another key has to be recreated.
 LATE_SECRETS = (
     "JUPYTER_TOKEN",
+    "SPARK_CONNECT_TOKEN",  # Spark Connect pre-shared token (ADR-0013)
     # governance profile (ADR-0006); the databases are created by scripts/governance_db.sh with these passwords
     "KEYCLOAK_DB_PASSWORD",
     "OPENMETADATA_DB_PASSWORD",

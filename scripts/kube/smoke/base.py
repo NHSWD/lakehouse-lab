@@ -140,6 +140,7 @@ class SmokeBase:
                 if name in self.profiles:
                     getattr(self, name)()
         self.network_policies_enforced()
+        self.spark_connect_token()
         self.not_published()
         self.no_secret_access()
         self.pod_security()

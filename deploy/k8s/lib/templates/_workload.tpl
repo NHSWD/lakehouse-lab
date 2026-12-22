@@ -74,8 +74,11 @@ initContainers:
     {{- else if .http }}
     image: {{ $.root.Values.waitImages.curl | quote }}
     command: [sh, -c, "until curl -sf {{ .http }} >/dev/null; do sleep 2; done"]
+    {{- else if .tcp }}
+    image: {{ $.root.Values.waitImages.curl | quote }}
+    command: [sh, -c, "until nc -z {{ .tcp }} {{ .port }}; do sleep 2; done"]
     {{- else }}
-    {{- fail (printf "%s: waitFor entry %s needs pg or http" $.name .name) }}
+    {{- fail (printf "%s: waitFor entry %s needs pg, http or tcp" $.name .name) }}
     {{- end }}
     resources:
       requests: {memory: 64Mi}

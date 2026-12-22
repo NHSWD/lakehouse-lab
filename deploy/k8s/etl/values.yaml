@@ -12,6 +12,9 @@ waitImages:
   postgres: lakehouse/postgres:17.12-pgvector0.8.7
 
 configEnv: &config {configMapRef: {name: lakehouse-env}} # non-secret .env values; secrets are per workload (scripts/kube/scoping.py)
+# Spark Connect clients send the token as a header parameter of the URL (ADR-0013: `token=` would switch the client to TLS).
+# This SPARK_REMOTE overrides the one in lakehouse-env; $(SPARK_CONNECT_TOKEN) is expanded by the kubelet.
+sparkRemote: &sparkRemote {name: SPARK_REMOTE, value: "sc://spark:15002/;authorization=Bearer%20$(SPARK_CONNECT_TOKEN)"}
 
 workloads:
   spark:
@@ -22,6 +25,8 @@ workloads:
     envFrom: [*config, {secretRef: {name: lakehouse-spark}}]
     env:
       - {name: SPARK_CONF_DIR, value: /run/spark-conf}
+      # the server rejects requests without this token (ADR-0013)
+      - {name: SPARK_CONNECT_AUTHENTICATE_TOKEN, valueFrom: {secretKeyRef: {name: lakehouse-spark, key: SPARK_CONNECT_TOKEN}}}
     resources: {requests: {memory: 2080Mi}, limits: {memory: 3456Mi}}
     podSecurityContext: {runAsUser: 185, fsGroup: 185}
     waitFor: [{name: wait-catalog-init, http: "http://polaris-mgmt.lakehouse-core.svc.cluster.local:8182/q/health/ready"}]
@@ -47,11 +52,14 @@ workloads:
     command: [/opt/dagster/entrypoint-code.sh]
     ports: {grpc: 4000}
     envFrom: [*config, {secretRef: {name: lakehouse-dagster-daemon}}]
+    env:
+      - {name: SPARK_CONNECT_TOKEN, valueFrom: {secretKeyRef: {name: lakehouse-dagster-daemon, key: SPARK_CONNECT_TOKEN}}}
+      - *sparkRemote
     resources: {requests: {memory: 1024Mi}, limits: {memory: 1536Mi}}
     waitFor:
       - {name: wait-postgres, pg: postgres}
       - {name: wait-trino, http: "http://trino:8080/v1/info"}
-      - {name: wait-spark, http: "http://spark:4040/api/v1/applications"}
+      - {name: wait-spark, tcp: spark, port: 15002}
       - {name: wait-shop-api, http: "http://shop-api:8000/health"}
     persistence: [{name: dagster-storage, mountPath: /opt/dagster/home/storage, size: 1Gi}]
     podSecurityContext: {runAsUser: 1000, fsGroup: 1000}
@@ -130,9 +138,12 @@ workloads:
     command: [jupyter, lab, --ip=0.0.0.0, --port=8888, --no-browser]
     ports: {http: 8888}
     envFrom: [*config, {secretRef: {name: lakehouse-jupyterlab}}]
+    env:
+      - {name: SPARK_CONNECT_TOKEN, valueFrom: {secretKeyRef: {name: lakehouse-jupyterlab, key: SPARK_CONNECT_TOKEN}}}
+      - *sparkRemote
     resources: {requests: {memory: 96Mi}, limits: {memory: 512Mi}}
     waitFor:
-      - {name: wait-spark, http: "http://spark:4040/api/v1/applications"}
+      - {name: wait-spark, tcp: spark, port: 15002}
       - {name: wait-trino, http: "http://trino:8080/v1/info"}
     volumeMounts:
       - {name: trino-ca, mountPath: /etc/trino-tls, readOnly: true}

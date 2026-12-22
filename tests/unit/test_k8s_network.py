@@ -176,6 +176,7 @@ def test_every_wait_for_of_a_chart_is_allowed():
                 continue
             waits = [(h, int(p)) for h, p in re.findall(r"name: wait-[^}]*http: \"http://([a-z-]+)[^:]*:(\d+)", line)]
             waits += [(h, 5432) for h in re.findall(r"name: wait-[^}]*pg: ([a-z-]+)", line)]
+            waits += [(h, int(p)) for h, p in re.findall(r"name: wait-[^}]*tcp: ([a-z-]+), port: (\d+)", line)]
             for host, port in waits:
                 destination = {"keycloak": "keycloakx", "polaris-mgmt": "polaris"}.get(host, host)
                 allowed = {c for ports, names in ALLOW[destination] if port in ports for c in names.split()}
@@ -201,6 +202,7 @@ def test_smoke_probes_within_and_across_namespaces():
     SecuritySmoke(cluster, ["core", "etl"]).network_policies_enforced()
     assert [(c[1], c[3]) for c in cluster.calls] == [
         (ns("core"), "deploy/trino-coordinator"),
+        (ns("etl"), "deploy/jupyterlab"),
         (ns("etl"), "deploy/jupyterlab"),
     ]
 
