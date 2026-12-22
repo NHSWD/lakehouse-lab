@@ -58,7 +58,7 @@ class Objects:
     def kubelet_certificate(self) -> str:
         """The public certificate the kubelet serves on port 10250, self-signed unless the node is configured otherwise.
         It is read over minikube's own channel, not from the port it is used to verify."""
-        pem = self.minikube("ssh", "--", "cat", KUBELET_CERT).replace("\r", "").strip()
+        pem = self.minikube("ssh", "--", "sudo", "cat", KUBELET_CERT).replace("\r", "").strip()
         if not pem.startswith("-----BEGIN CERTIFICATE-----") or "PRIVATE KEY" in pem:
             raise Refused(f"no certificate in {KUBELET_CERT} on the node")
         return pem + "\n"
