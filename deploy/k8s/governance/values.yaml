@@ -107,6 +107,8 @@ openmetadata:
       pipelineServiceClientConfig: {enabled: false, airflow: {auth: {enabled: false}}}
       deployPipelinesConfig: {enabled: false} # no Airflow, no ingestion pipelines (ADR-0006 s5: metadata-ingest runs on demand)
       reindexConfig: {enabled: false}
+      # Stored credentials are encrypted with this per-install key, not the public default of the chart (#325).
+      fernetkey: {secretRef: lakehouse-openmetadata, secretKey: OPENMETADATA_FERNET_KEY}
       # OpenMetadata signs its own tokens (the ingestion bot's) with this per-install key pair, not the one published in the
       # image (#303). scripts/k8s.py generates the Secret openmetadata-jwt-keys once; extraVolumes below mounts it.
       jwtTokenConfiguration:
