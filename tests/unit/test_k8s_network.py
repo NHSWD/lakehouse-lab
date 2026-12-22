@@ -5,6 +5,7 @@ import os
 import re
 import socket
 import subprocess
+from collections import defaultdict
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ import pytest
 from scripts.kube.cluster import Cluster as KubeCluster
 from scripts.kube.common import SUPPORTED, Refused, ns
 from scripts.kube.network import ALLOW, OWNER, WORKLOADS, network_policies
+from scripts.kube.smoke import Smoke
 from scripts.kube.smoke.security import PROBE, SecuritySmoke
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -207,6 +209,78 @@ def test_smoke_fails_when_a_forbidden_connection_is_not_dropped():
     cluster = Cluster("forbidden postgres:5432 was not dropped (exit 0)")
     with pytest.raises(Refused, match="was not dropped"):
         SecuritySmoke(cluster, ["core"]).network_policies_enforced()
+
+
+class Anything:
+    """Stands for any answer a smoke check reads from the host."""
+
+    def __getitem__(self, key):
+        return self
+
+    get = __getitem__
+
+    def __contains__(self, item):
+        return True
+
+    def __iter__(self):
+        return iter(())
+
+
+# in-cluster Service names that differ from the workload's name
+SERVICE_NAMES = {
+    "keycloak": "keycloakx",
+    "openmetadata-server": "openmetadata",
+    "seaweedfs-s3": "seaweedfs",
+    "trino-coordinator": "trino",
+}
+
+
+def in_pod_calls(monkeypatch) -> list[tuple[str, str]]:
+    """(workload, script) of everything the profile smokes run in a pod, with the cluster and the host faked."""
+    ran = []
+
+    def sh(self, profile, target, script, *, stdin=None, python=False):
+        name = target.split("/")[1]
+        ran.append((SERVICE_NAMES.get(name, name), f"{script}\n{stdin or ''}"))
+        return '{"status": "green"}' if "_cluster/health" in script else "9"
+
+    cluster = Cluster("")
+    smoke = Smoke(cluster, list(SUPPORTED))
+    smoke.env = defaultdict(lambda: "x", CPORT_CUBE_SQL="15432")
+    fakes = {
+        "sh": sh,
+        "url": lambda self, service, path="", **kw: path,
+        "get": lambda self, *a, **kw: "{}",
+        "get_json": lambda self, *a, **kw: Anything(),
+        "http": lambda self, *a, **kw: (200, "", ""),
+        "openmetadata_sso": lambda self, persona: None,
+        "check_script": lambda self, name: None,
+        "buckets": lambda self: None,
+        "prometheus": lambda self, want: None,  # asks from the host, and would wait for targets
+        "ok": lambda self, msg: None,
+        "fail": lambda self, msg: None,  # the answers are fake: only what is called matters
+    }
+    for name, fake in fakes.items():
+        monkeypatch.setattr(Smoke, name, fake, raising=False)
+    monkeypatch.setenv("SMOKE_AI_OLLAMA", "skip")
+    for profile in SUPPORTED:
+        getattr(smoke, profile)()
+    return ran
+
+
+def test_every_service_a_smoke_script_names_admits_its_pod(monkeypatch):
+    """Finds URLs and psql `host= port=` written in the scripts, not addresses read from the pod's environment."""
+    found, denied = set(), []
+    for caller, script in in_pod_calls(monkeypatch):
+        for host, port in re.findall(r"(?:https?://|host=)([a-z][a-z0-9-]*)(?::| port=)(\d+)", script):
+            destination = SERVICE_NAMES.get(host, host)
+            if destination in ("localhost", caller):
+                continue
+            found.add((caller, destination))
+            if not any(int(port) in ports and caller in names.split() for ports, names in ALLOW.get(destination, [])):
+                denied.append(f"{caller} -> {host}:{port}")
+    assert not denied
+    assert {("audit-writer", "keycloakx"), ("superset", "cube"), ("postgres", "cube")} <= found
 
 
 # Stand-ins for `timeout` and `getent` (macOS has neither as used here). Connections are real; only a dropped packet,
