@@ -157,6 +157,11 @@ without a login. This is the one exception to the rule that a profile depends on
 `scripts/k8s.py` adds it to any set that has `etl`; the smallest `etl` set is `core+etl+governance` (requests 12.25 GiB
 plus the 1 GiB control plane, of 19.4; quotas 19.25 GiB). The budgets are unchanged and all six profiles still fit.
 
+**Amendment (2026-12-22, M8; tag: executive, #345):** `governance` is part of every profile set, like `core`; this
+supersedes the #341 amendment's `etl` condition. Other profiles may depend on it. `scripts/k8s.py` adds both to any set,
+so the smallest set is `core+governance` (requests 9.5 GiB, control plane included, of 19.4; quotas 12.25 GiB). The
+budgets are unchanged and every allowed set fits: all six profiles request 15.75 GiB.
+
 ## Alternatives considered
 - **Sum observed usage instead of limits**: reflects reality, but is not reproducible and cannot run before the stack is up.
 - **One flat profile set (everything or nothing)**: simpler, but exceeds the 20 GiB budget by 6.5 GiB.

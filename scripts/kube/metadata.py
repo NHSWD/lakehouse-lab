@@ -39,8 +39,6 @@ class Metadata:
         """Run governance/ingest.py as a Job: it ingests the tables, dbt and the pipelines, then adds the lineage."""
         self.guard()
         namespace = ns("governance")
-        if not self.governance_installed():
-            raise Refused("the governance profile is not installed: run make up PROFILES=etl")
         job = self.ingest_job()
         # gzip + base64: the manifest is larger than a ConfigMap may be in plain text once the project grows
         manifest = self.kubectl(

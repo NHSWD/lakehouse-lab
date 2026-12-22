@@ -266,3 +266,11 @@ the guard is within 10% of the VM.
   one and `TRINO_AUTH` are removed, and every client logs in to Keycloak.
 - **Sets without `etl`** (`core` alone, or with `bi`, `ai`, `obs`) still install; without `governance` Trino refuses
   every query. The `core` smoke checks the refusal; the nightly run smokes `etl` to query Trino.
+
+## M8 amendment: governance in every profile set (#345)
+
+- **Profiles.** `normalize_profiles` adds `core` and `governance` to every set, so `make up`, `smoke`, `forward`, the
+  demos and CI cannot run without Keycloak. This supersedes the `etl` condition and the "sets without `etl`" bullet of
+  the #341 amendment above.
+- **Removed.** The `core` smoke's refusal-only path, the skipped Cube checks of `bi`, the `BI_SSO` switch and the
+  conditional Prometheus Trino job and Grafana login.

@@ -28,7 +28,7 @@ def test_the_all_profiles_combination_is_checked():
 
 
 def test_a_combination_over_the_node_fails_the_check(capsys):
-    over = {**BUDGETS, "k8s": {**BUDGETS["k8s"], "mem_total_gib": 10}}
+    over = {**BUDGETS, "k8s": {**BUDGETS["k8s"], "mem_total_gib": 13}}
     rows = k8s.budget_static(over)
     assert not all(ok for _, ok, _ in rows) and any(ok for _, ok, _ in rows)
 
