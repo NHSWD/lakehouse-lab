@@ -25,12 +25,14 @@ flowchart LR
     end
 
     claude[Claude API, off by default]
+    langsmith[LangSmith tracing, opt-in]
 
     engineer -->|runs pipelines, notebooks, SQL| lake
     analysts -->|dashboards, chat, SQL| lake
     auditor -->|reads the audit log| lake
     lake -->|model and embedding calls| ollama
     lake -.->|only with an API key| claude
+    lake -.->|chat and eval traces| langsmith
 ```
 
 More diagrams are in [the architecture overview](docs/architecture.md).
