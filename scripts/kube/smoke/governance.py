@@ -128,6 +128,16 @@ class GovernanceSmoke(SmokeBase):
         res = self.trino(f"SELECT count(*) FROM {self.env['POLARIS_CATALOG']}.information_schema.schemata")
         self.ok(f"svc-e2e logs in through Keycloak and queries Trino over HTTPS: {res} schemas")
 
+    def trino_refuses(self) -> None:
+        """Without a token neither listener runs a query."""
+        pem = str(self.c.root / "deploy/config/trino/tls/ca.pem")
+        tls = self.url("trino-https", scheme="https")
+        plain = self.http(self.url("trino", "/v1/statement"), data=b"SELECT 1", headers={"X-Trino-User": "anybody"})[0]
+        secure = self.http(f"{tls}/v1/statement", data=b"SELECT 1", cafile=pem)[0]
+        if (plain, secure) != (403, 401):
+            self.fail(f"Trino without a login: plain HTTP {plain} (want 403), HTTPS {secure} (want 401)")
+        self.ok("Trino HTTPS has a verified certificate and refuses queries without a login")
+
     def metadata(self) -> None:
         """PII tags and lineage in OpenMetadata (governance/ingest.py --verify); skipped before the first ingestion."""
         source = (self.c.root / "governance" / "ingest.py").read_text()

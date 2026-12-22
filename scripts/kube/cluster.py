@@ -307,11 +307,6 @@ class Cluster(Images, Metadata, Objects):
         """metrics-server (a minikube addon, off on a new cluster): `kubectl top` and the RAM checks read it."""
         self.minikube("addons", "enable", "metrics-server", timeout=300)
 
-    def governance_installed(self) -> bool:
-        """Raises `Refused` if the cluster cannot be asked: "unknown" must not count as "not installed"."""
-        out = self.kubectl("-n", ns("governance"), "get", "statefulset", "keycloak", "--ignore-not-found", "-o", "name")
-        return bool(out.strip())
-
     def up(self, profiles: Sequence[str]) -> None:
         with step("total"):
             installed = self._up(profiles)
@@ -346,8 +341,7 @@ class Cluster(Images, Metadata, Objects):
         existing = self.kubectl("get", "namespaces", "-o", "name").split()
         policies = network_policies([p for p in SUPPORTED if p in profiles or f"namespace/{ns(p)}" in existing])
         self.apply(*policies)  # before the releases, so no pod ever starts unprotected
-        if "governance" in profiles:
-            self.ensure_om_jwt_keys()
+        self.ensure_om_jwt_keys()
         with step("images"):
             changed = self.sync_images(profiles)
         objs = self.config_objects(profiles)

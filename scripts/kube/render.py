@@ -129,8 +129,8 @@ def is_secret_key(name: str) -> bool:
     return bool(SECRET_KEY_RE.search(name)) and not name.startswith(("PORT_", "CPORT_")) and not name.endswith("_URL")
 
 
-def derived_env(values: dict[str, str], profiles: Sequence[str]) -> dict[str, str]:
-    """Values derived from .env and the selected profiles, as plain ConfigMap keys."""
+def derived_env(values: dict[str, str]) -> dict[str, str]:
+    """Values derived from .env, as plain ConfigMap keys."""
     realm = values.get("KEYCLOAK_REALM", "")
     cp = lambda n: values[f"CPORT_{n}"]  # noqa: E731
     out = {
@@ -144,16 +144,13 @@ def derived_env(values: dict[str, str], profiles: Sequence[str]) -> dict[str, st
         "KEYCLOAK_TOKEN_URL": f"http://keycloak:{values.get('CPORT_KEYCLOAK', '8080')}/realms/{realm}"
         "/protocol/openid-connect/token",
     }
-    out["BI_SSO"] = "false"
-    if "governance" in profiles:
-        out["BI_SSO"] = "true"
     if values.get("OLLAMA_URL"):
         out["OLLAMA_URL"] = values["OLLAMA_URL"].replace("host.docker.internal", HOST_OLLAMA)
     return {k: v for k, v in out.items() if v is not None}
 
 
-def split_env(values: dict[str, str], profiles: Sequence[str]) -> tuple[dict[str, str], dict[str, str]]:
-    merged = {**values, **derived_env(values, profiles)}
+def split_env(values: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
+    merged = {**values, **derived_env(values)}
     plain = {k: v for k, v in merged.items() if not is_secret_key(k)}
     secret = {k: v for k, v in merged.items() if is_secret_key(k)}
     return plain, secret

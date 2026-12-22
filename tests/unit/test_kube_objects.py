@@ -48,25 +48,19 @@ def test_no_secret_value_reaches_a_config_map(env_file, monkeypatch, profiles):
 
 
 def test_only_the_requested_profiles_get_objects(env_file, monkeypatch):
-    assert {ns for _, ns, _ in render(env_file, monkeypatch, ["core"])} == {"lakehouse-core"}
+    base = render(env_file, monkeypatch, k8s.normalize_profiles(""))
+    assert {ns for _, ns, _ in base} == {"lakehouse-core", "lakehouse-governance"}
     every = render(env_file, monkeypatch, list(k8s.SUPPORTED))
     assert {ns for _, ns, _ in every} == {k8s.ns(p) for p in k8s.SUPPORTED}
 
 
-def test_trino_always_has_login_and_governance_switches_prometheus_and_grafana(env_file, monkeypatch):
-    def view(profiles):
-        o = render(env_file, monkeypatch, profiles)
-        trino = o["ConfigMap", "lakehouse-core", "trino-config"]["data"]
-        prometheus = o["ConfigMap", "lakehouse-obs", "lh-obs-prometheus-config"]["data"]["prometheus.yml"]
-        grafana = o["ConfigMap", "lakehouse-obs", "grafana-env"]["data"]
-        return trino["config.properties"], prometheus, grafana["GF_AUTH_GENERIC_OAUTH_ENABLED"]
-
-    config, prometheus, oauth = view(["core", "obs"])
-    assert oauth == "false" and "svc-prom.secret" not in prometheus
-    assert config == (ROOT / "deploy/config/trino/config.properties").read_text()
-    config, prometheus, oauth = view(["core", "governance", "obs"])
-    assert oauth == "true" and "/etc/prom-secrets/svc-prom.secret" in prometheus and "/tmp/svc-prom" not in prometheus
-    assert config == (ROOT / "deploy/config/trino/config.properties").read_text()
+def test_trino_login_prometheus_trino_job_and_grafana_sso_are_always_on(env_file, monkeypatch):
+    o = render(env_file, monkeypatch, k8s.normalize_profiles("obs"))
+    trino = o["ConfigMap", "lakehouse-core", "trino-config"]["data"]["config.properties"]
+    prometheus = o["ConfigMap", "lakehouse-obs", "lh-obs-prometheus-config"]["data"]["prometheus.yml"]
+    assert trino == (ROOT / "deploy/config/trino/config.properties").read_text()
+    assert "/etc/prom-secrets/svc-prom.secret" in prometheus and "/tmp/svc-prom" not in prometheus
+    assert o["ConfigMap", "lakehouse-obs", "grafana-env"]["data"]["GF_AUTH_GENERIC_OAUTH_ENABLED"] == "true"
 
 
 # every workload's secret keys, written out apart from scripts/kube/scoping.py so that widening one there fails here
