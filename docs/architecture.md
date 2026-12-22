@@ -18,12 +18,14 @@ flowchart LR
     end
 
     claude[Claude API, off by default]
+    langsmith[LangSmith tracing, opt-in]
 
     engineer -->|runs pipelines, notebooks, SQL| lake
     analysts -->|dashboards, chat, SQL| lake
     auditor -->|reads the audit log| lake
     lake -->|model and embedding calls| ollama
     lake -.->|only with an API key| claude
+    lake -.->|chat and eval traces| langsmith
 ```
 
 Sources are simulated inside the cluster: an order generator, a shop REST API and a clickstream producer. What each
@@ -95,8 +97,8 @@ flowchart LR
 | UI | What limits a persona after sign-in |
 |---|---|
 | Superset | Realm role to Superset role; data is limited by Trino |
-| Chat | `auditor` is refused; data is limited by Trino |
-| Grafana | Realm role to Grafana role |
+| Chat | `data_engineer` and `auditor` are refused; data is limited by Trino |
+| Grafana | Realm role to Grafana role; `business_user` is refused |
 | OpenMetadata | No persona is an admin |
 | Trino | `rules.json`; `business_user` cannot sign in directly |
 | Dagster | **Nothing: any realm user is admitted** |
@@ -124,28 +126,29 @@ flowchart LR
     audit -.->|audit.events| trino
 ```
 
-- **Masks and row filters exist only in Trino.** Spark and DuckDB read the files with Polaris credentials and bypass them,
-  and so does anyone who can run code in JupyterLab.
+- **Masks and row filters exist only in Trino.** Spark and DuckDB read the files with a static S3 key and bypass them,
+  and so does anyone who can run code in JupyterLab. That key has full rights on the buckets, so the `data_scientist`
+  "gold only" grant limits what the catalog shows, not the files its holder can reach.
 - Polaris has its own principals and does not use Keycloak.
 - Spark and DuckDB reads are not in the audit log.
 
 ## Kubernetes profiles and RAM
 
-One minikube node in a 22 GiB Docker VM. Each profile is a Helm release in its own namespace, `lh-<profile>`. `core` and
+One minikube node in a 22 GiB Docker VM. Each profile is a Helm release in its own namespace, `lakehouse-<profile>`. `core` and
 `governance` are in every install; the others are chosen with `make up PROFILES=...`. Each box shows the namespace's memory
 request and limit quota in GiB.
 
 ```mermaid
 flowchart TB
     subgraph always[Always installed]
-        core["lh-core<br/>request 5.0, limit 6.25<br/>Postgres, Polaris, Trino, SeaweedFS"]
-        gov["lh-governance<br/>request 3.5, limit 6<br/>Keycloak, OpenMetadata, OpenSearch, login proxies, audit writer"]
+        core["lakehouse-core<br/>request 5.0, limit 6.25<br/>Postgres, Polaris, Trino, SeaweedFS"]
+        gov["lakehouse-governance<br/>request 3.5, limit 6<br/>Keycloak, OpenMetadata, OpenSearch, login proxies, audit writer"]
     end
     subgraph chosen[Chosen per install]
-        etl["lh-etl<br/>request 3.75, limit 7<br/>Dagster, Spark, Redpanda, shop API, JupyterLab"]
-        bi["lh-bi<br/>request 1.25, limit 2.5<br/>Cube, Superset"]
-        ai["lh-ai<br/>request 0.5, limit 2<br/>chat, RAG index"]
-        obs["lh-obs<br/>request 0.75, limit 1.75<br/>Prometheus, Grafana, exporters"]
+        etl["lakehouse-etl<br/>request 3.75, limit 7<br/>Dagster, Spark, Redpanda, shop API, JupyterLab"]
+        bi["lakehouse-bi<br/>request 1.25, limit 2.5<br/>Cube, Superset"]
+        ai["lakehouse-ai<br/>request 0.5, limit 2<br/>chat, RAG index"]
+        obs["lakehouse-obs<br/>request 0.75, limit 1.75<br/>Prometheus, Grafana, exporters"]
     end
     always ~~~ chosen
 ```
