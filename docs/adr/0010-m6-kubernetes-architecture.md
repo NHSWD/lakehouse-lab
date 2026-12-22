@@ -249,3 +249,10 @@ the guard is within 10% of the VM.
   probes included.
 - **Fails open.** The kindnet rules queue packets with `bypass`: while its agent is not running, nothing is filtered.
 
+## M8 amendment: pod security (#329)
+
+- **Contexts.** Non-root, no capabilities, no privilege escalation and `RuntimeDefault` seccomp everywhere; read-only
+  root for our simple containers. The one exception and the check are in `docs/runbooks/k8s.md` ("Pod security").
+- **Namespaces** enforce Pod Security `baseline` and warn about and audit `restricted`.
+- **Tokens.** `make up` turns the automount off on each namespace's `default` ServiceAccount.
+- **Test hooks.** `make deps` strips `templates/tests/` from the fetched chart archives.
