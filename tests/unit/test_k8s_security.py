@@ -11,12 +11,7 @@ from scripts.kube.render import render_default_serviceaccount, render_namespace,
 from tests.unit.test_k8s_drift import CHARTS, needs_charts, render
 
 # (workload, container) -> why it may differ from the rule. A new entry needs a reason a reviewer accepts.
-EXCEPTIONS = {
-    ("seaweedfs-all-in-one", "chown-data"): (
-        "root with CHOWN and DAC_OVERRIDE: earlier installs wrote the volume as root and minikube's hostPath volumes"
-        " ignore fsGroup"
-    ),
-}
+EXCEPTIONS: dict[tuple[str, str], str] = {}
 # containers that must not write to their image (issue #329); the stateful and third-party servers are out of scope
 READ_ONLY = ("wait-", "unflatten", "unzip-manifest", "audit-writer", "dagster-exporter", "shop-api")
 TOKEN_ACCOUNTS = {"prometheus"}  # Prometheus discovers its scrape targets through the API

@@ -89,11 +89,12 @@ JupyterLab cannot reach `shop-api` or `redpanda`, although the shared settings n
 ## Pod security
 
 Every container runs as a non-root UID with all capabilities dropped, no privilege escalation and the `RuntimeDefault`
-seccomp profile. The namespaces enforce Pod Security `baseline` and warn about and audit `restricted`, so `make up` and
-`kubectl` print a warning for the one exception:
+seccomp profile, with no exceptions. The namespaces enforce Pod Security `baseline` and warn about and audit
+`restricted`.
 
-- `seaweedfs`, init container `chown-data`: root with `CHOWN` and `DAC_OVERRIDE`. Earlier installs wrote the volume as
-  root, and minikube's hostPath volumes ignore `fsGroup`.
+An install from before this rule has a SeaweedFS volume written by root, which SeaweedFS (UID 1000) cannot take over:
+minikube's hostPath volumes ignore `fsGroup`. Volumes are disposable at this stage, so recreate the stack with
+`make reset CONFIRM=yes` (deletes the cluster, the data volumes and `.env`).
 
 Only Prometheus mounts a ServiceAccount token. A new workload sets `podSecurityContext.runAsUser` to its image's UID.
 `make deps` removes the `helm test` hooks from the fetched charts (two run an unpinned `busybox`); run it again on an
