@@ -1,6 +1,6 @@
 # lakehouse-lab
 
-A data lakehouse with governance, BI and a chat assistant, running on one Mac. It is a learning and portfolio project, built by a
+A data lakehouse with governance, BI and a chat assistant, running on one machine. It is a learning and portfolio project, built by a
 team of [Claude Code](https://claude.com/claude-code) agents under [a written plan](docs/MASTER_PLAN.md), with every pull request
 merged by a person.
 
@@ -11,7 +11,9 @@ merged by a person.
 - **Use:** Cube semantic layer, Superset dashboards, a chat that answers questions from the governed metrics, JupyterLab, and
   Prometheus with Grafana.
 
-All data is synthetic, including the personal data. It runs on minikube and is not built for production.
+All data is synthetic, including the personal data. The lab is built with production in mind: single sign-on, TLS to Trino,
+secrets scoped per workload, network policies and a memory budget. It runs on a single-node minikube and is not
+production-ready; some security hardening is still open.
 
 ```mermaid
 flowchart LR
@@ -19,7 +21,7 @@ flowchart LR
     analysts([Analysts, data scientist, business user])
     auditor([Auditor])
 
-    subgraph mac[One Mac]
+    subgraph machine[One machine]
         lake[lakehouse-lab on minikube]
         ollama[Ollama, local models]
     end
@@ -53,8 +55,9 @@ More diagrams are in [the architecture overview](docs/architecture.md).
 
 ## Quick start
 
-You need an Apple Silicon Mac with a 22 GiB Docker Desktop VM, 20 GB free on its disk, `minikube`, `kubectl`, `helm`,
-`kustomize`, `uv` and Python 3.12 or newer as `python3` (the one that ships with macOS is too old).
+You need a machine that can run Docker with 22 GiB of memory and 20 GB of free disk for it, plus `minikube`, `kubectl`,
+`helm`, `kustomize`, `uv` and Python 3.12 or newer as `python3` (the one that ships with macOS is too old). It is developed on
+Apple Silicon. Other platforms are untested, and `make doctor` warns on anything that is not arm64.
 
 ```sh
 make doctor                  # check the machine
@@ -64,11 +67,41 @@ make smoke PROFILES=etl,bi   # check that it works
 make forward PROFILES=etl,bi # open the ports; runs until Ctrl-C
 ```
 
-Superset is then on port 8088 and Dagster, behind its sign-in, on 8150. The persona passwords are in `.env`. The `ai` profile
-also needs [Ollama](https://ollama.com) running on the Mac.
+Superset is then on port 8088 and Dagster, behind its sign-in, on 8150. The persona passwords are in `.env`.
 
 Every port is in [`deploy/ports.toml`](deploy/ports.toml). Preflight results, stopping, resetting and the demos are covered in
 [the operations runbook](docs/runbooks/operations.md).
+
+## The chat assistant (`ai` profile)
+
+The chat answers plain-language questions about the data. It queries Cube as the signed-in persona, so that persona's scope and
+masking apply, and it cites the project's documents through a pgvector index.
+
+By default the models run locally in [Ollama](https://ollama.com) on the same machine, outside the cluster:
+
+```sh
+ollama pull qwen2.5:7b          # chat model
+ollama pull nomic-embed-text    # embeddings
+make up PROFILES=etl,bi,ai      # the chat needs Cube (bi); etl loads the data it answers from
+make forward PROFILES=etl,bi,ai # chat on http://localhost:8501
+```
+
+A new install has no data. `make demo-m5` installs what it needs, loads data and checks the chat
+([M5 runbook](docs/runbooks/m5.md)).
+
+### Optional: answer with Claude
+
+The chat model can be switched to the Claude API. This is off by default, and Anthropic bills each call. Questions, retrieved
+documents and query results then leave your machine. Set these in `.env`, then run `make up` again with the `ai` profile:
+
+```sh
+AI_LLM_PROVIDER=anthropic
+ANTHROPIC_API_KEY=<your key>
+ANTHROPIC_MODEL=claude-sonnet-5-5   # the default in .env.example
+```
+
+Ollama is still needed, because embeddings always run there. The tests use no Claude calls, so this path has not been run
+against the real API.
 
 ## License
 
