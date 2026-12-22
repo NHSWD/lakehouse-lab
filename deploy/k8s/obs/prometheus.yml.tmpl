@@ -15,7 +15,10 @@ scrape_configs:
     authorization:
       credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
     tls_config:
-      insecure_skip_verify: true # the kubelet serving certificate has no IP SAN; the call stays inside the node network
+      # the kubelet's self-signed serving certificate, which scripts/k8s.py copies from the node into this ConfigMap. It
+      # has no IP SAN, so the name to verify is the node's (ADR-0010, M8 amendment #334)
+      ca_file: /etc/config/kubelet.crt
+      server_name: minikube
     kubernetes_sd_configs:
       - role: node
     relabel_configs:

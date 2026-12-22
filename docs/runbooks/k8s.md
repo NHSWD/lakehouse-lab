@@ -101,6 +101,9 @@ Only Prometheus mounts a ServiceAccount token. A new workload sets `podSecurityC
 `make deps` removes the `helm test` hooks from the fetched charts (two run an unpinned `busybox`); run it again on an
 existing checkout. `tests/unit/test_k8s_security.py` checks all this and lists the exceptions.
 
+Prometheus verifies the kubelet with the certificate `make up` copies from the node. If the `kubelet-cadvisor` target is
+down with a certificate error, the kubelet has a new one: run `make up` again.
+
 ## M7 demo
 ```sh
 make reset CONFIRM=yes    # clean state: deletes the cluster, the data volumes and .env

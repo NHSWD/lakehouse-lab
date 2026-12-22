@@ -7,7 +7,7 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from .common import ns
+from .common import Refused, ns
 from .render import (
     DB_SCRIPTS,
     db_bootstrap,
@@ -20,6 +20,8 @@ from .render import (
     tree_files,
 )
 from .scoping import TRINO_CLIENTS, WORKLOAD_SECRETS, secret_name
+
+KUBELET_CERT = "/var/lib/kubelet/pki/kubelet.crt"
 
 
 def jwt_key_pair() -> dict[str, bytes]:
@@ -52,6 +54,14 @@ class Objects:
         out.parent.mkdir(exist_ok=True)
         out.write_text(text)
         return out
+
+    def kubelet_certificate(self) -> str:
+        """The public certificate the kubelet serves on port 10250, self-signed unless the node is configured otherwise.
+        It is read over minikube's own channel, not from the port it is used to verify."""
+        pem = self.minikube("ssh", "--", "sudo", "cat", KUBELET_CERT).replace("\r", "").strip()
+        if not pem.startswith("-----BEGIN CERTIFICATE-----") or "PRIVATE KEY" in pem:
+            raise Refused(f"no certificate in {KUBELET_CERT} on the node")
+        return pem + "\n"
 
     def config_objects(self, profiles: Sequence[str]) -> list[dict]:
         values = read_env(Path(self.env_file()))
@@ -218,7 +228,9 @@ class Objects:
             dash["containers.json"] = txt(root / "deploy/k8s/obs/dashboards/containers-k8s.json")
             realm = values["KEYCLOAK_REALM"]
             objs += [
-                render_configmap("lh-obs-prometheus-config", n, {"prometheus.yml": prom}),
+                render_configmap(
+                    "lh-obs-prometheus-config", n, {"prometheus.yml": prom, "kubelet.crt": self.kubelet_certificate()}
+                ),
                 render_secret("svc-prom", n, {"svc-prom.secret": values["KEYCLOAK_SVC_PROM_SECRET"]}),
                 render_configmap("grafana-dashboards", n, dash),
                 render_secret(
