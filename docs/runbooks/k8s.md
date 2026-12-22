@@ -128,8 +128,14 @@ Open http://localhost:8585 (with `make forward`), choose the Keycloak sign-in an
 
 On a stack installed before #260 the running realm lacks the two new clients (`--import-realm` skips an existing realm). After
 `make up`, which adds the secrets to `.env`, run this once with `make forward` running in another terminal:
-`python3 governance/apply_realm.py`. It overwrites the realm's clients and users from `realm.json`. Until then the sign-in and
+`python3 governance/apply_realm.py`. It applies the roles, clients and users of `realm.json`. Until then the sign-in and
 `make metadata-ingest` fail.
+
+**Dagster and JupyterLab proxies (#355).** Only `data_engineer` passes them. On a stack installed before #355 the running realm
+lacks the role `data_engineer`, so both proxies refuse everyone, and `make smoke` fails, until you run `make up` and then, with
+`make forward` running in another terminal, `python3 governance/apply_realm.py`. It keeps the existing
+persona accounts, so their Superset, Grafana and OpenMetadata accounts stay as they are. It replaces the clients, so for up
+to 5 minutes afterwards the audit writer is refused (HTTP 401) with its old token; wait that long before `make smoke`.
 
 **Signing key (#303).** The first `make up` with `governance` on a cluster creates the RSA key pair in the Secret
 `openmetadata-jwt-keys` and never replaces it. On a stack installed before that, tokens signed with the image's key are refused from

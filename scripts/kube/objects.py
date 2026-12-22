@@ -153,6 +153,7 @@ class Objects:
             "OAUTH2_PROXY_OIDC_JWKS_URL": f"http://keycloak:{values['CPORT_KEYCLOAK']}/realms/{realm}"
             "/protocol/openid-connect/certs",
             "OAUTH2_PROXY_EMAIL_DOMAINS": "*",
+            "OAUTH2_PROXY_ALLOWED_ROLES": "data_engineer",  # the realm role; every other user gets 403 (#355)
             "OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL": "true",
             "OAUTH2_PROXY_COOKIE_SECURE": "false",
             "OAUTH2_PROXY_SKIP_PROVIDER_BUTTON": "true",

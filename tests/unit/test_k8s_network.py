@@ -254,6 +254,7 @@ def in_pod_calls(monkeypatch) -> list[tuple[str, str]]:
         "get_json": lambda self, *a, **kw: Anything(),
         "http": lambda self, *a, **kw: (200, "", ""),
         "openmetadata_sso": lambda self, persona: None,
+        "proxy_admits_only": lambda self, proxy, admitted: None,
         "check_script": lambda self, name: None,
         "buckets": lambda self: None,
         "prometheus": lambda self, want: None,  # asks from the host, and would wait for targets

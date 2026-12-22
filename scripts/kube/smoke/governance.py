@@ -6,11 +6,14 @@ import html
 import http.cookiejar
 import json
 import re
+import urllib.error
 import urllib.parse
 import urllib.request
 
 from ..common import ns
 from .base import SmokeBase
+
+OTHER_PERSONAS = ("analyst", "regional_analyst", "data_scientist", "auditor", "business_user")
 
 
 class GovernanceSmoke(SmokeBase):
@@ -82,9 +85,46 @@ class GovernanceSmoke(SmokeBase):
                 self.fail(f"proxy {name}: login redirect is {location}")
             self.get(location)
             self.ok(f"SSO proxy {name} redirects to the Keycloak login")
+            self.proxy_admits_only(proxy, "data_engineer")
         version = self.get(self.url("openmetadata", "/api/v1/system/version"))
         self.ok(f"OpenMetadata API answers on the host: {version}")
         self.openmetadata_sso("data_engineer")
+
+    def keycloak_sign_in(self, start: str, persona: str) -> tuple[int, str]:
+        """Signs a persona in the way the browser does; (status, URL) of the page the redirects end on."""
+        # Keycloak marks its cookies Secure; a browser sends them to http://localhost, so this jar does too
+        policy = http.cookiejar.DefaultCookiePolicy(secure_protocols=("http", "https"))
+        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar(policy)))
+        try:
+            with browser.open(start, timeout=30) as r:
+                page, login_url = r.read().decode(errors="replace"), r.url
+            action = re.search(r'<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"', page)
+            if not (login_url.startswith(self.url("keycloak", "/realms/")) and action):
+                self.fail(f"sign-in as {persona}: no Keycloak login form at {login_url.split('?')[0]}")
+            password = self.env[f"KEYCLOAK_PERSONA_PASSWORD_{persona.upper()}"]
+            form = urllib.parse.urlencode({"username": persona, "password": password}).encode()
+            with browser.open(html.unescape(action.group(1)), form, timeout=60) as r:
+                return r.status, r.url
+        except urllib.error.HTTPError as e:  # the proxy answers its callback with 403 for a persona it refuses
+            return e.code, e.url
+        except OSError as e:
+            self.fail(f"sign-in as {persona}: {e}")
+            return 0, ""
+
+    def proxy_admits_only(self, proxy: str, admitted: str) -> None:
+        """`admitted` reaches the upstream through the proxy; every other persona gets 403 (issue #355)."""
+        start = self.url(proxy, "/oauth2/start?rd=/")
+        status, url = self.keycloak_sign_in(start, admitted)
+        if status != 200 or not url.startswith(self.url(proxy, "/")):
+            self.fail(
+                f"{proxy}: {admitted} got HTTP {status} at {url.split('?')[0]}, want to be admitted "
+                "(a stack installed before #355 needs `python3 governance/apply_realm.py`)"
+            )
+        for persona in OTHER_PERSONAS:
+            status, url = self.keycloak_sign_in(start, persona)
+            if status != 403 or not url.startswith(self.url(proxy, "/oauth2/callback")):
+                self.fail(f"{proxy}: {persona} got HTTP {status} at {url.split('?')[0]}, want 403")
+        self.ok(f"{proxy} admits {admitted} and refuses {', '.join(OTHER_PERSONAS)}")
 
     def openmetadata_sso(self, persona: str) -> None:
         """A persona signs in to OpenMetadata the way the browser does (issue #260); password login is off."""
@@ -93,25 +133,12 @@ class GovernanceSmoke(SmokeBase):
         status, _, _ = self.http(f"{om}/api/v1/users/login", data=body, headers={"Content-Type": "application/json"})
         if status != 403:
             self.fail(f"OpenMetadata password login: HTTP {status}, want 403")
-        # Keycloak marks its cookies Secure; a browser sends them to http://localhost, so this jar does too
-        policy = http.cookiejar.DefaultCookiePolicy(secure_protocols=("http", "https"))
-        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar(policy)))
-        try:
-            query = urllib.parse.urlencode({"redirectUri": f"{om}/auth/callback"})
-            with browser.open(f"{om}/api/v1/auth/login?{query}", timeout=30) as r:
-                page, login_url = r.read().decode(errors="replace"), r.url
-            action = re.search(r'<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"', page)
-            if not (login_url.startswith(self.url("keycloak", "/realms/")) and action):
-                self.fail(f"OpenMetadata sign-in: no Keycloak login form at {login_url.split('?')[0]}")
-            password = self.env[f"KEYCLOAK_PERSONA_PASSWORD_{persona.upper()}"]
-            form = urllib.parse.urlencode({"username": persona, "password": password}).encode()
-            with browser.open(html.unescape(action.group(1)), form, timeout=60) as r:
-                back = urllib.parse.urlsplit(r.url)
-            token = urllib.parse.parse_qs(back.fragment or back.query).get("id_token", [""])[0]
-            if not token:
-                self.fail(f"OpenMetadata sign-in: no token at {back.path}")
-        except OSError as e:
-            self.fail(f"OpenMetadata sign-in: {e}")
+        query = urllib.parse.urlencode({"redirectUri": f"{om}/auth/callback"})
+        status, url = self.keycloak_sign_in(f"{om}/api/v1/auth/login?{query}", persona)
+        back = urllib.parse.urlsplit(url)
+        token = urllib.parse.parse_qs(back.fragment or back.query).get("id_token", [""])[0]
+        if not token:
+            self.fail(f"OpenMetadata sign-in: HTTP {status}, no token at {back.path}")
         user = self.get_json(f"{om}/api/v1/users/loggedInUser", headers={"Authorization": f"Bearer {token}"})
         if user.get("name") != persona or user.get("isAdmin"):
             self.fail(f"OpenMetadata signed in {user.get('name')} (admin: {user.get('isAdmin')}), want {persona}")
