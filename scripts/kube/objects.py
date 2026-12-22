@@ -192,7 +192,11 @@ class Objects:
                 render_configmap("cube-conf", n, {"cube.js": txt(conf / "cube/cube.js")}),
                 render_configmap("cube-model", n, tree_files(root / "semantic", ["model/**/*"])),
                 render_configmap("superset-assets", n, tree_files(conf / "superset" / "assets", ["**/*"])),
-                render_configmap("superset-code", n, {"import_assets.py": txt(conf / "superset/import_assets.py")}),
+                render_configmap(
+                    "superset-code",
+                    n,
+                    {name: txt(conf / "superset" / name) for name in ("create_users.py", "import_assets.py")},
+                ),
             ]
         if "ai" in profiles:
             n = ns("ai")
