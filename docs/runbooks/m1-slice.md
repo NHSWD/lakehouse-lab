@@ -39,7 +39,7 @@ Memory is sampled with `kubectl top` during and after the run and compared with 
 reported, not a failure: more than 15% over budget calls for an ADR-0002 amendment.
 
 ## Clean state
-This **deletes all lakehouse data** (volumes `lakehouse_*`) and keeps `.env`:
+This **deletes all lakehouse data** and `.env`. The next `make up` generates a new one, so first copy out any values you added yourself:
 ```sh
 make reset CONFIRM=yes   # deletes the minikube cluster, the data volumes and .env
 make demo-m1
