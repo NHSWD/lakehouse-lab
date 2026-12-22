@@ -339,3 +339,30 @@ def test_the_probe_stops_when_the_allowed_port_does_not_open(probe, ports):
 def test_the_probe_stops_when_the_forbidden_name_does_not_resolve(probe, ports):
     opens, _ = ports
     assert probe("127.0.0.1", opens, "unresolvable", 5432) == "forbidden unresolvable does not resolve"
+
+
+class Kube(Cluster):
+    """Answers by verb: the in-pod script and the probe pod's log."""
+
+    def __init__(self, exec_out="done", logs_out="done"):
+        super().__init__("")
+        self.out = {"exec": exec_out, "logs": logs_out, "get": "chrislusf/seaweedfs:x"}
+
+    def kubectl(self, *args, **kwargs):
+        self.calls.append((args, kwargs.get("stdin")))
+        return self.out.get(args[2], "") + "\n"
+
+
+def test_smoke_probes_the_master_from_a_pod_taken_for_a_listed_caller():
+    cluster = Kube()
+    SecuritySmoke(cluster, ["core"]).seaweedfs_auth()
+    (manifest,) = [json.loads(stdin) for args, stdin in cluster.calls if args[2] == "apply"]
+    assert manifest["metadata"]["labels"]["app.kubernetes.io/name"] in ALLOW["seaweedfs"][1][1].split()
+    assert cluster.calls[-1][0][2:4] == ("delete", "pod")
+
+
+@pytest.mark.parametrize("where", ["exec_out", "logs_out"])
+def test_smoke_fails_when_seaweedfs_answers_without_a_login(where):
+    cluster = Kube(**{where: "http://seaweedfs answered 200\ndone"})
+    with pytest.raises(Refused, match="answered 200"):
+        SecuritySmoke(cluster, ["core"]).seaweedfs_auth()

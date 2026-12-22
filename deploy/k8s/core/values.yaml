@@ -90,6 +90,9 @@ seaweedfs: # chrislusf/seaweedfs 4.57, all-in-one (master, volume, filer, S3 in 
       enableSecurity: false
       serviceAccountName: seaweedfs
       automountServiceAccountToken: false
+      # the chart generates the keys into the seaweedfs-security-config Secret and keeps them across upgrades (ADR-0013)
+      securityConfig:
+        jwtSigning: {volumeWrite: true, volumeRead: true, filerWrite: true, filerRead: true}
   master: {enabled: false, imageOverride: "chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f"}
   volume: {enabled: false}
   filer: {enabled: false}
@@ -100,6 +103,7 @@ seaweedfs: # chrislusf/seaweedfs 4.57, all-in-one (master, volume, filer, S3 in 
     enabled: true
     metricsPort: 9327 # Prometheus scrapes seaweedfs:9327 (obs profile)
     extraArgs: ["-s3.port.iceberg=0", "-s3.port.lance=0"]
+    whiteList: "127.0.0.1,${POD_IP}" # the only callers of the master's and volume server's admin and write routes
     s3:
       enabled: true
       enableAuth: true

@@ -141,6 +141,7 @@ class SmokeBase:
                     getattr(self, name)()
         self.network_policies_enforced()
         self.spark_connect_token()
+        self.seaweedfs_auth()
         self.not_published()
         self.no_secret_access()
         self.pod_security()

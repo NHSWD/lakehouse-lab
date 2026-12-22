@@ -49,6 +49,39 @@ for label, url in (("no", base), ("a wrong", base + "/;authorization=Bearer%20wr
         raise SystemExit(f"Spark Connect answered a request with {label} token")
 """
 
+# prints `done` alone when every request is refused with 401
+DENY = """
+deny() {
+  code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$@") || true
+  [ "$code" = 401 ] || echo "$* answered $code"
+}
+"""
+
+# run in the SeaweedFS pod, whose loopback the IP white list trusts: what is refused here needs a JWT
+SEAWEEDFS_NO_JWT = (
+    DENY
+    + """
+deny http://127.0.0.1:8888/
+deny -X DELETE http://127.0.0.1:8888/lakehouse-smoke-probe
+deny http://127.0.0.1:8080/999999,0100000000
+deny -d x http://127.0.0.1:8080/999999,0100000000
+echo done
+"""
+)
+
+# run in a pod the NetworkPolicy admits to the master; the status route shows that the network lets it through
+SEAWEEDFS_NOT_LISTED = (
+    DENY
+    + """
+status=http://seaweedfs:9333/cluster/status
+for i in $(seq 30); do curl -sf -o /dev/null -m 2 $status && break; sleep 1; done
+curl -sf -o /dev/null -m 5 $status || { echo "cannot reach $status"; exit 0; }
+deny http://seaweedfs:9333/dir/assign
+deny "http://seaweedfs:9333/col/delete?collection=lakehouse-smoke-probe"
+echo done
+"""
+)
+
 
 class SecuritySmoke(SmokeBase):
     def items(self, kind: str) -> list[dict]:
@@ -73,6 +106,50 @@ class SecuritySmoke(SmokeBase):
             return
         self.sh("etl", "deploy/jupyterlab", SPARK_REJECTS, python=True)
         self.ok("Spark Connect refuses a listed caller without the token or with a wrong one")
+
+    def seaweedfs_auth(self) -> None:
+        """Filer and volume HTTP need a JWT; the master's admin routes refuse every other pod (ADR-0013)."""
+        got = self.sh("core", "deploy/seaweedfs-all-in-one", SEAWEEDFS_NO_JWT).strip()
+        if got != "done":
+            self.fail(f"SeaweedFS without a JWT: {got}")
+        self.ok("SeaweedFS filer and volume server refuse reads and writes without a JWT")
+        got = self.run_as("core", "polaris-catalog-init", "deploy/seaweedfs-all-in-one", SEAWEEDFS_NOT_LISTED).strip()
+        if got != "done":
+            self.fail(f"SeaweedFS master, from a pod like polaris-catalog-init: {got}")
+        self.ok("SeaweedFS master refuses the admin routes to a listed caller")
+
+    def run_as(self, profile: str, workload: str, image_of: str, script: str) -> str:
+        """Run a script in a short-lived pod that NetworkPolicy takes for `workload`, whose own pods are Jobs that
+        have finished. The image is the one `image_of` runs, so nothing is pulled."""
+        kubectl = lambda *args, **kw: self.c.kubectl("-n", ns(profile), *args, **kw)  # noqa: E731
+        image = kubectl("get", image_of, "-o", "jsonpath={.spec.template.spec.containers[0].image}").strip()
+        name = "smoke-probe"
+        pod = {
+            "apiVersion": "v1",
+            "kind": "Pod",
+            "metadata": {"name": name, "labels": {"app.kubernetes.io/name": workload}},
+            "spec": {
+                "restartPolicy": "Never",
+                "automountServiceAccountToken": False,
+                "securityContext": {"runAsUser": 1000, "runAsNonRoot": True},
+                "containers": [
+                    {
+                        "name": name,
+                        "image": image,
+                        "command": ["sh", "-c", script],
+                        "resources": {"requests": {"memory": "32Mi"}, "limits": {"memory": "64Mi"}},
+                        "securityContext": {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}},
+                    }
+                ],
+            },
+        }
+        kubectl("delete", "pod", name, "--ignore-not-found")  # left by an interrupted run
+        try:
+            kubectl("apply", "-f", "-", stdin=json.dumps(pod))
+            kubectl("wait", "--for=jsonpath={.status.phase}=Succeeded", f"pod/{name}", "--timeout=120s")
+            return kubectl("logs", name)
+        finally:
+            kubectl("delete", "pod", name, "--ignore-not-found", "--wait=false")
 
     def not_published(self) -> None:
         """Nothing leaves the cluster except through a port-forward."""
