@@ -170,6 +170,8 @@ def test_each_oauth2_proxy_gets_its_own_client_and_cookie_secret(env_file, monke
         secret = objs["Secret", "lakehouse-governance", f"oauth2-proxy-{who}"]
         assert values[f"KEYCLOAK_CLIENT_{var}_PROXY_SECRET"] in decoded(secret)
         assert values[f"OAUTH2_PROXY_{var}_COOKIE_SECRET"] in decoded(secret)
+        env = objs["ConfigMap", "lakehouse-governance", f"oauth2-proxy-{who}-env"]["data"]
+        assert env["OAUTH2_PROXY_ALLOWED_ROLES"] == "data_engineer"
 
 
 def test_the_jwt_key_pair_is_a_new_matching_der_pair(tmp_path):

@@ -16,7 +16,8 @@
       {"name": "chat-analyst", "description": "Chat persona analyst (ADR-0008 s3; the chat maps it to the Cube persona)"},
       {"name": "chat-regional_analyst", "description": "Chat persona regional_analyst"},
       {"name": "chat-data_scientist", "description": "Chat persona data_scientist"},
-      {"name": "chat-business_user", "description": "Chat persona business_user"}
+      {"name": "chat-business_user", "description": "Chat persona business_user"},
+      {"name": "data_engineer", "description": "May pass the Dagster and JupyterLab proxies (OAUTH2_PROXY_ALLOWED_ROLES, ADR-0006 s2)"}
     ]
   },
   "clients": [
@@ -452,7 +453,7 @@
       "email": "data_engineer@demo.invalid",
       "firstName": "Data",
       "lastName": "Engineer",
-      "realmRoles": ["superset-admin", "grafana-admin"],
+      "realmRoles": ["data_engineer", "superset-admin", "grafana-admin"],
       "credentials": [
         {
           "type": "password",

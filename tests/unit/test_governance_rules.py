@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from governance import check_personas, rules
+from governance import apply_realm, check_personas, rules
 
 ROOT = Path(__file__).resolve().parents[2]
 REALM = json.loads((ROOT / "deploy" / "config" / "keycloak" / "realm.json").read_text())
@@ -179,7 +179,7 @@ def test_bi_clients_and_app_roles():
     roles = {u: {r for r in users[u].get("realmRoles", []) if not r.startswith("chat-")} for u in rules.PERSONAS}
     assert roles["business_user"] == {"superset-gamma"}  # no Grafana, no Trino
     assert roles["auditor"] == {"grafana-viewer"}  # denied Superset (no mapped role)
-    assert roles["data_engineer"] == {"superset-admin", "grafana-admin"}
+    assert roles["data_engineer"] == {"data_engineer", "superset-admin", "grafana-admin"}
     assert all("superset-alpha" in roles[p] for p in ("analyst", "regional_analyst", "data_scientist"))
     app_roles = {r["name"] for r in REALM["roles"]["realm"]} - {f"chat-{p}" for p in rules.PERSONAS}  # test_agent_token
     assert app_roles == set().union(*roles.values())
@@ -199,6 +199,34 @@ def test_openmetadata_sign_in_and_its_headless_admin():
     chart = (ROOT / "deploy" / "k8s" / "governance" / "values.yaml").read_text()
     assert "initialAdmins: [service-account-svc-om-ingest]" in chart
     assert "jwtPrincipalClaims: [preferred_username]" in chart
+
+
+def test_only_data_engineer_holds_the_role_the_proxies_admit():
+    assert "data_engineer" in [r["name"] for r in REALM["roles"]["realm"]]
+    assert [u["username"] for u in REALM["users"] if "data_engineer" in u.get("realmRoles", [])] == ["data_engineer"]
+
+
+def test_apply_realm_never_recreates_an_existing_persona_or_role(monkeypatch):
+    sent = {}
+
+    def call(url, data=None, headers=None, method=None):
+        path = url.removeprefix("admin/")
+        if data is not None:
+            sent[path] = json.loads(data)
+            return None
+        if path.startswith("users?"):
+            return [{"id": "1"}] if path.startswith("users?username=data_engineer&") else []
+        return [{"name": "superset-admin"}] if path == "roles" else {"name": path.removeprefix("roles/")}
+
+    monkeypatch.setattr(apply_realm, "call", call)
+    apply_realm.apply("admin", REALM, {})
+    imported = sent["partialImport"]
+    roles = [r["name"] for r in imported["roles"]["realm"]]
+    assert "data_engineer" in roles and "superset-admin" not in roles
+    users = [u["username"] for u in imported["users"]]
+    assert "data_engineer" not in users and {"analyst", "service-account-svc-dbt"} <= set(users)
+    assert {"name": "data_engineer"} in sent["users/1/role-mappings/realm"]
+    assert sent["users/1/reset-password"]["type"] == "password"
 
 
 def test_realm_has_the_six_personas_and_the_agent():

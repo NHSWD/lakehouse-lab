@@ -1,6 +1,6 @@
 # Architecture
 
-Drawn from the code after #358. The sign-in diagram changes again with the authentication tasks (#333, #355).
+Drawn from the code after #358. The sign-in diagram changes again with the authentication tasks (#333).
 
 ## System context
 
@@ -101,10 +101,8 @@ flowchart LR
 | Grafana | Realm role to Grafana role; `business_user` is refused |
 | OpenMetadata | No persona is an admin |
 | Trino | `rules.json`; `business_user` cannot sign in directly |
-| Dagster | **Nothing: any realm user is admitted** |
-| JupyterLab | Any realm user passes the proxy; JupyterLab then asks for its token |
-
-Decided in #354, not yet implemented (#355): only `data_engineer` will pass the Dagster and JupyterLab proxies.
+| Dagster | Only `data_engineer` passes the proxy; Dagster has no login of its own |
+| JupyterLab | Only `data_engineer` passes the proxy; JupyterLab then asks for its token |
 
 ### How a query is authorized
 
