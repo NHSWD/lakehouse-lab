@@ -1,0 +1,6 @@
+# Drivers and OAuth library the Superset base image lacks (ADR-0007 s5); the image runs Python 3.10. Regenerate with
+#   uv pip compile deploy/images/superset/requirements.in --python-version 3.10 --universal --generate-hashes -o deploy/images/superset/requirements.txt
+# Shared dependencies must stay at the versions in apache/superset's requirements/base.txt for the base image's tag.
+psycopg2-binary==2.9.10
+trino==0.340.0
+authlib==1.6.5
