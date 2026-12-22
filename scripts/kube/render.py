@@ -6,6 +6,7 @@ import base64
 import json
 import math
 import re
+import tarfile
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -19,6 +20,26 @@ DB_SCRIPTS = {  # profile -> script whose heredoc SQL bootstraps the roles and d
     "ai": "ai_db.sh",
 }
 HOST_OLLAMA = "host.minikube.internal"  # the host from a minikube pod
+# Pod Security Admission (#316 F13): violations of `restricted` are reported, those of `baseline` refused
+POD_SECURITY_LABELS = {
+    f"pod-security.kubernetes.io/{mode}": level
+    for mode, level in (("enforce", "baseline"), ("warn", "restricted"), ("audit", "restricted"))
+}
+
+
+def strip_chart_tests(archive: Path) -> None:
+    """Rewrite a fetched chart archive without its `helm test` hooks: two of them run an unpinned `busybox` that no
+    value can change (#316 F8), and nothing here runs `helm test`."""
+    with tarfile.open(archive) as src:
+        members = src.getmembers()
+        keep = [m for m in members if "/templates/tests/" not in m.name]
+        if len(keep) == len(members):
+            return
+        out = archive.with_suffix(".tmp")
+        with tarfile.open(out, "w:gz") as dst:
+            for m in keep:
+                dst.addfile(m, src.extractfile(m) if m.isfile() else None)
+    out.replace(archive)
 
 
 def quantity_mi(gib: float) -> str:
@@ -31,8 +52,18 @@ def render_namespace(profile: str) -> dict:
         "kind": "Namespace",
         "metadata": {
             "name": ns(profile),
-            "labels": {"lakehouse/profile": profile, "app.kubernetes.io/part-of": "lab"},
+            "labels": {"lakehouse/profile": profile, "app.kubernetes.io/part-of": "lab", **POD_SECURITY_LABELS},
         },
+    }
+
+
+def render_default_serviceaccount(profile: str) -> dict:
+    """Pods that name no account use `default`, the upstream charts' too: none of them calls the API (#316 F12)."""
+    return {
+        "apiVersion": "v1",
+        "kind": "ServiceAccount",
+        "metadata": {"name": "default", "namespace": ns(profile)},
+        "automountServiceAccountToken": False,
     }
 
 

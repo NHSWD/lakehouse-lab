@@ -83,6 +83,7 @@ workloads:
     # scripts/bi_obs_db.sh (scripts/k8s.py copies it into the ConfigMap db-bootstrap), one file per database.
     kind: Job
     image: lakehouse/postgres:17.12-pgvector0.8.7
+    podSecurityContext: {runAsUser: 70}
     annotations: {helm.sh/hook: "pre-install,pre-upgrade", helm.sh/hook-delete-policy: before-hook-creation, helm.sh/hook-weight: "-5"}
     command: [sh, -c, 'for f in /sql/*.sql; do b=$(basename "$f" .sql); psql -v ON_ERROR_STOP=1 --quiet -h postgres -U postgres -d "${b#*-}" -f "$f" || exit 1; done']
     envFrom: [*config, {secretRef: {name: lakehouse-obs-db}}]
@@ -96,6 +97,8 @@ workloads:
   dagster-exporter: # Dagster freshness metrics, ADR-0007 s6
     kind: Deployment
     image: lakehouse/dagster-exporter:0.1.0 # built from deploy/images/dagster-exporter by scripts/k8s.py
+    securityContext: {readOnlyRootFilesystem: true}
+    podSecurityContext: {runAsUser: 65534}
     command: [python, -u, -m, orchestration.exporter]
     workingDir: /app
     ports: {metrics: 9400}

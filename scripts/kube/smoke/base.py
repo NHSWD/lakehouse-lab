@@ -143,5 +143,6 @@ class SmokeBase:
         self.network_policies_enforced()
         self.not_published()
         self.no_secret_access()
+        self.pod_security()
         self.secrets_encrypted_in_etcd()
         print("k8s smoke passed: " + ", ".join(self.profiles))

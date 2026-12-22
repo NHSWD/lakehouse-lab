@@ -7,6 +7,7 @@ import json
 
 from .. import encryption
 from ..common import NODE, NS_PREFIX, ns
+from ..render import POD_SECURITY_LABELS
 from .base import SmokeBase
 
 
@@ -64,6 +65,33 @@ class SecuritySmoke(SmokeBase):
         if bad:
             self.fail(f"published outside the cluster: {', '.join(bad)}")
         self.ok("no NodePort, LoadBalancer, hostPort or hostNetwork in our namespaces")
+
+    def pod_security(self) -> None:
+        """The namespaces carry the Pod Security labels, and no pod but Prometheus holds an API token."""
+        ours = {
+            n["metadata"]["name"]: n["metadata"].get("labels", {})
+            for n in json.loads(self.c.kubectl("get", "ns", "-o", "json"))["items"]
+            if n["metadata"]["name"].startswith(NS_PREFIX)
+        }
+        if not ours:
+            self.fail("no namespace of ours found")
+        unlabelled = [n for n, labels in ours.items() if not POD_SECURITY_LABELS.items() <= labels.items()]
+        if unlabelled:
+            self.fail(f"Pod Security labels missing on {', '.join(unlabelled)}")
+        tokens = [
+            f"{p['metadata']['namespace']}/{p['metadata']['name']}"
+            for p in self.items("pods")
+            if p["metadata"]["namespace"] in ours
+            and p["spec"].get("serviceAccountName") != "prometheus"  # its scrape discovery calls the API
+            and any(
+                "serviceAccountToken" in s
+                for v in p["spec"].get("volumes", [])
+                for s in v.get("projected", {}).get("sources", [])
+            )
+        ]
+        if tokens:
+            self.fail(f"ServiceAccount token mounted in {', '.join(tokens)}")
+        self.ok(f"{len(ours)} namespaces enforce baseline; only Prometheus mounts an API token")
 
     def secrets_encrypted_in_etcd(self) -> None:
         """Read our Secrets as etcd stores them: each must be ciphertext of the configured provider."""

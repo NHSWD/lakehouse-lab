@@ -22,6 +22,8 @@ keycloakx:
   args: [start, --import-realm]
   http: {relativePath: "/"}
   dbchecker: {enabled: false}
+  podSecurityContext: {fsGroup: 1000, runAsUser: 1000, runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+  securityContext: {runAsUser: 1000, runAsNonRoot: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
   database: {vendor: postgres, hostname: postgres, port: 5432, database: keycloak, username: keycloak,
     existingSecret: lakehouse-keycloak, existingSecretKey: KEYCLOAK_DB_PASSWORD}
   serviceAccount: {create: false, automountServiceAccountToken: false}
@@ -74,6 +76,8 @@ opensearch:
   protocol: http
   opensearchJavaOpts: "-Xms512m -Xmx512m"
   securityConfig: {enabled: false}
+  podSecurityContext: {fsGroup: 1000, runAsUser: 1000, runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+  securityContext: {runAsUser: 1000, runAsNonRoot: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
   extraEnvs:
     - {name: DISABLE_SECURITY_PLUGIN, value: "true"}
     - {name: DISABLE_INSTALL_DEMO_CONFIG, value: "true"}
@@ -85,6 +89,8 @@ openmetadata:
   image: {repository: openmetadata/server, tag: "2.1.1@sha256:ea4869d6f36129ede1d33f2090c011bd436181718d70e8bbc061c075dd61d0bc", pullPolicy: IfNotPresent}
   serviceAccount: {create: false}
   automountServiceAccountToken: false
+  podSecurityContext: {runAsUser: 65532, runAsGroup: 65532, runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+  securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}} # also of run-db-migrations
   resources: {requests: {memory: 1232Mi}, limits: {memory: 1536Mi}}
   openmetadata:
     config:
@@ -150,6 +156,7 @@ openmetadata:
       env:
         - {name: KEYCLOAK_REALM, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: KEYCLOAK_REALM}}}
       resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
+      securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
   extraVolumes:
     - {name: jwt-keys, secret: {secretName: openmetadata-jwt-keys}}
   extraVolumeMounts:
@@ -160,6 +167,7 @@ workloads:
     # scripts/governance_db.sh (scripts/k8s.py copies it into the ConfigMap db-bootstrap), one file per database.
     kind: Job
     image: lakehouse/postgres:17.12-pgvector0.8.7
+    podSecurityContext: {runAsUser: 70}
     annotations: {helm.sh/hook: "pre-install,pre-upgrade", helm.sh/hook-delete-policy: before-hook-creation}
     command: [sh, -c, 'for f in /sql/*.sql; do b=$(basename "$f" .sql); psql -v ON_ERROR_STOP=1 --quiet -h postgres -U postgres -d "${b#*-}" -f "$f" || exit 1; done']
     envFrom: [*config, {secretRef: {name: lakehouse-governance-db}}]
@@ -172,6 +180,8 @@ workloads:
   audit-writer: # Trino completed-query events and Keycloak login events into <catalog>.audit.events (ADR-0006 s7)
     kind: Deployment
     image: python:3.13-alpine@sha256:45931069a444ca8586114b55e61868fea391bef37b12e01c456863a313b55e84
+    securityContext: {readOnlyRootFilesystem: true}
+    podSecurityContext: {runAsUser: 65534} # the python image runs as root by default; nobody is enough
     command: [python, -u, /app/audit_writer.py]
     ports: {http: 8700}
     envFrom: [*config, {secretRef: {name: lakehouse-audit-writer}}]
@@ -202,6 +212,7 @@ workloads:
     enabled: false
     kind: Job
     image: lakehouse/openmetadata-ingestion:2.1.1.0
+    podSecurityContext: {runAsUser: 1000}
     command: [python, -m, governance.ingest]
     backoffLimit: 0
     restartPolicy: Never # a failed run keeps its pod, so its log can be read
@@ -221,6 +232,7 @@ workloads:
         image: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
         command: [sh, -c, "gunzip -c /src/manifest.json.gz > /data/manifest.json"]
         resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
+        securityContext: {readOnlyRootFilesystem: true}
         volumeMounts: [{name: manifest-src, mountPath: /src, readOnly: true}, {name: data, mountPath: /data}]
     volumeMounts:
       - {name: code, mountPath: /app/governance, readOnly: true}

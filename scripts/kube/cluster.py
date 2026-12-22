@@ -36,10 +36,12 @@ from .render import (
     budget_guard,
     read_env,
     render_alias,
+    render_default_serviceaccount,
     render_limitrange,
     render_namespace,
     render_quota,
     repo_config,
+    strip_chart_tests,
 )
 
 
@@ -336,7 +338,12 @@ class Cluster(Images, Metadata, Objects):
             *[
                 o
                 for p in profiles
-                for o in (render_namespace(p), render_quota(p, self.budgets), render_limitrange(p, self.budgets))
+                for o in (
+                    render_namespace(p),
+                    render_default_serviceaccount(p),
+                    render_quota(p, self.budgets),
+                    render_limitrange(p, self.budgets),
+                )
             ]
         )
         # also for namespaces of an earlier `up` with more profiles, so their rules do not go stale
@@ -473,6 +480,8 @@ class Cluster(Images, Metadata, Objects):
                     )
                 if rc:
                     raise Refused(f"helm dependency {p}: {err.strip()[-400:]}")
+                for archive in (self.root / "deploy/k8s" / p / "charts").glob("*.tgz"):
+                    strip_chart_tests(archive)
         print("deps: charts fetched")
 
     def down(self, profiles: Sequence[str] = SUPPORTED) -> None:

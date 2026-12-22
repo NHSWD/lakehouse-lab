@@ -20,7 +20,7 @@ workloads:
     env:
       - {name: PGDATA, value: /var/lib/postgresql/data/pgdata} # a subdirectory: the PVC root may hold lost+found
     resources: {requests: {memory: 272Mi}, limits: {memory: 512Mi}}
-    podSecurityContext: {fsGroup: 70} # postgres:alpine runs as uid 70
+    podSecurityContext: {runAsUser: 70, runAsGroup: 70, fsGroup: 70} # postgres:alpine runs as uid 70
     persistence: [{name: postgres-data, mountPath: /var/lib/postgresql/data, size: 2Gi}]
     volumeMounts:
       - {name: postgres-init, mountPath: /docker-entrypoint-initdb.d/10-init.sh, subPath: init.sh, readOnly: true}
@@ -40,6 +40,7 @@ workloads:
   polaris-bootstrap: # one-shot realm bootstrap; exits 0 on an already bootstrapped realm
     kind: Job
     image: apache/polaris-admin-tool:1.9.1@sha256:813fddcd6e335e31e754d50fd47c3a3fb3e7fbbd20f015556a45990152c57e56
+    podSecurityContext: {runAsUser: 10000}
     command: [/bin/sh, /bootstrap.sh]
     envFrom: [*config, {secretRef: {name: lakehouse-polaris-bootstrap}}]
     env: &polarisdb
@@ -59,6 +60,7 @@ workloads:
   polaris-catalog-init: # creates the buckets, the catalog, the principals and their roles
     kind: Job
     image: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
+    podSecurityContext: {runAsUser: 101}
     command: [/bin/sh, /catalog-init.sh]
     envFrom: [*config, {secretRef: {name: lakehouse-polaris-catalog-init}}]
     resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
@@ -87,6 +89,7 @@ seaweedfs: # chrislusf/seaweedfs 4.57, all-in-one (master, volume, filer, S3 in 
       createClusterRole: false
       enableSecurity: false
       serviceAccountName: seaweedfs
+      automountServiceAccountToken: false
   master: {enabled: false, imageOverride: "chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f"}
   volume: {enabled: false}
   filer: {enabled: false}
@@ -106,7 +109,23 @@ seaweedfs: # chrislusf/seaweedfs 4.57, all-in-one (master, volume, filer, S3 in 
       size: 5Gi
       annotations: {helm.sh/resource-policy: keep} # make down keeps it, as it keeps the Postgres volume Polaris points into it
     affinity: ""
-    podSecurityContext: {enabled: true, fsGroup: 1000}
+    podSecurityContext: {enabled: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, runAsNonRoot: true,
+      seccompProfile: {type: RuntimeDefault}}
+    containerSecurityContext: {enabled: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+    # Exception (tests/unit/test_k8s_security.py): the volume of an earlier install holds files written by root, and the
+    # hostPath volumes of minikube ignore fsGroup, so this one init container runs as root to hand them to uid 1000.
+    initContainers: |
+      - name: chown-data
+        image: "chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f"
+        command: [chown, -R, "1000:1000", /data]
+        securityContext:
+          runAsUser: 0
+          runAsNonRoot: false
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL], add: [CHOWN, DAC_OVERRIDE]}
+        resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
+        volumeMounts: [{name: data, mountPath: /data}]
     resources:
       requests: {memory: 512Mi}
       limits: {memory: 768Mi}
@@ -137,6 +156,8 @@ polaris: # apache/polaris 1.9.1 (the chart default tag is 1.9.0)
       image: lakehouse/postgres:17.12-pgvector0.8.7
       command: [sh, -c, "until pg_isready -h postgres -U postgres -d polaris; do sleep 2; done"]
       resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
+      securityContext: {runAsUser: 70, runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+        capabilities: {drop: [ALL]}}
   resources:
     requests: {memory: 672Mi}
     limits: {memory: 1Gi}
@@ -149,6 +170,7 @@ trino: # trinodb/trino 484, coordinator only; /etc/trino comes from deploy/confi
     digest: sha256:0d22d9d4333a49dbb3194118d9a14e6726ed90f7eb76afdfe883df90a8b6ece1
   server:
     workers: 0
+  securityContext: {runAsUser: 1000, runAsGroup: 1000, runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
   catalogs: {}
   additionalCatalogs: {} # trino.catalogs.<POLARIS_CATALOG> is set from deploy/config/trino/catalog by scripts/k8s.py
   envFrom: [*config, {secretRef: {name: lakehouse-trino}}]

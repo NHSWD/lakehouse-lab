@@ -23,7 +23,7 @@ workloads:
     env:
       - {name: SPARK_CONF_DIR, value: /run/spark-conf}
     resources: {requests: {memory: 2080Mi}, limits: {memory: 3456Mi}}
-    podSecurityContext: {fsGroup: 185}
+    podSecurityContext: {runAsUser: 185, fsGroup: 185}
     waitFor: [{name: wait-catalog-init, http: "http://polaris-mgmt.lakehouse-core.svc.cluster.local:8182/q/health/ready"}]
     volumeMounts:
       - {name: spark-scripts, mountPath: /spark-entrypoint.sh, subPath: entrypoint.sh, readOnly: true}
@@ -54,7 +54,7 @@ workloads:
       - {name: wait-spark, http: "http://spark:4040/api/v1/applications"}
       - {name: wait-shop-api, http: "http://shop-api:8000/health"}
     persistence: [{name: dagster-storage, mountPath: /opt/dagster/home/storage, size: 1Gi}]
-    podSecurityContext: {fsGroup: 1000}
+    podSecurityContext: {runAsUser: 1000, fsGroup: 1000}
     volumeMounts:
       - {name: dagster-config, mountPath: /opt/dagster/home/dagster.yaml, subPath: dagster.yaml, readOnly: true}
       - {name: dagster-config, mountPath: /opt/dagster/home/workspace.yaml, subPath: workspace.yaml, readOnly: true}
@@ -79,7 +79,7 @@ workloads:
     ports: {http: 3000}
     envFrom: [*config, {secretRef: {name: lakehouse-dagster-webserver}}]
     resources: {requests: {memory: 176Mi}, limits: {memory: 512Mi}}
-    podSecurityContext: {fsGroup: 1000}
+    podSecurityContext: {runAsUser: 1000, fsGroup: 1000}
     volumeMounts:
       - {name: dagster-config, mountPath: /opt/dagster/home/dagster.yaml, subPath: dagster.yaml, readOnly: true}
       - {name: dagster-config, mountPath: /opt/dagster/home/workspace.yaml, subPath: workspace.yaml, readOnly: true}
@@ -96,6 +96,8 @@ workloads:
   shop-api: # mock shop REST API (ADR-0005 s3), no host port
     kind: Deployment
     image: lakehouse/dagster:1.13.33
+    securityContext: {readOnlyRootFilesystem: true}
+    podSecurityContext: {runAsUser: 1000}
     command: [python, -m, ingestion.shop_api, --host, 0.0.0.0, --port, "8000"]
     ports: {http: 8000}
     resources: {requests: {memory: 64Mi}, limits: {memory: 128Mi}}
@@ -113,7 +115,7 @@ workloads:
     ports: {kafka: 9092, admin: 9644}
     envFrom: [*config]
     resources: {requests: {memory: 192Mi}, limits: {memory: 768Mi}}
-    podSecurityContext: {fsGroup: 101}
+    podSecurityContext: {runAsUser: 101, runAsGroup: 101, fsGroup: 101}
     persistence: [{name: redpanda-data, mountPath: /var/lib/redpanda/data, size: 1Gi}]
     readinessProbe:
       exec: {command: [curl, -sf, "http://localhost:9644/v1/status/ready"]}
@@ -124,6 +126,7 @@ workloads:
   jupyterlab: # token login (ADR-0005 s7); holds the pipeline principal and the static S3 key
     kind: Deployment
     image: lakehouse/jupyterlab:4.6.7 # built from deploy/images/jupyter by scripts/k8s.py
+    podSecurityContext: {runAsUser: 1000}
     command: [jupyter, lab, --ip=0.0.0.0, --port=8888, --no-browser]
     ports: {http: 8888}
     envFrom: [*config, {secretRef: {name: lakehouse-jupyterlab}}]
@@ -146,6 +149,7 @@ workloads:
     enabled: false
     kind: Job
     image: lakehouse/dagster:1.13.33
+    podSecurityContext: {runAsUser: 1000}
     command: [python, -m, ingestion.clickstream]
     envFrom: [*config]
     resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
