@@ -22,7 +22,6 @@ from .common import (
     SUPPORTED,
     Refused,
     Runner,
-    normalize_profiles,
     ns,
     require_minikube,
     run,
@@ -313,20 +312,17 @@ class Cluster(Images, Metadata, Objects):
         out = self.kubectl("-n", ns("governance"), "get", "statefulset", "keycloak", "--ignore-not-found", "-o", "name")
         return bool(out.strip())
 
-    def up(self, profiles: Sequence[str], keep_governance: bool = False) -> None:
+    def up(self, profiles: Sequence[str]) -> None:
         with step("total"):
-            installed = self._up(profiles, keep_governance)
+            installed = self._up(profiles)
         print("up: " + ", ".join(installed))
 
-    def _up(self, profiles: Sequence[str], keep_governance: bool) -> Sequence[str]:
+    def _up(self, profiles: Sequence[str]) -> Sequence[str]:
         """Returns the profiles it installed."""
         with step("start"):
             self.start_minikube()
             self.enable_metrics()
         self.guard()
-        if keep_governance and "governance" not in profiles and self.governance_installed():
-            print("governance is installed: keeping it, so Trino keeps its login")
-            profiles = normalize_profiles(",".join([*profiles, "governance"]))
         if not self.secrets_encrypted():
             print(
                 "WARNING: this cluster was created without encryption at rest: Kubernetes Secrets are stored in plain "
@@ -372,12 +368,11 @@ class Cluster(Images, Metadata, Objects):
                 # subPath mounts into the chart's read-only /etc/trino fail on the node (runc "not a directory"): ship
                 # every file in the chart's own ConfigMap instead (a same-named key overrides the generated one).
                 t = self.root / "deploy/config/trino"
-                mode = "oauth2" if "governance" in profiles else "none"
                 for key, src in (
-                    ("config\\.properties", self.trino_config(t / f"config.{mode}.properties", values)),
+                    ("config\\.properties", self.trino_config(t / "config.properties", values)),
                     ("jvm\\.config", t / "jvm.config"),
                     ("node\\.properties", t / "node.properties"),
-                    ("access-control\\.properties", t / f"access-control.{mode}.properties"),
+                    ("access-control\\.properties", t / "access-control.properties"),
                     ("rules\\.json", t / "rules.json"),
                     ("http-event-listener\\.properties", t / "http-event-listener.properties"),
                 ):

@@ -8,7 +8,7 @@ BASE ?= origin/main
 # Make level: GNU Make expands $(shell ...) inside ANY command-line variable before the recipe runs, and no Makefile
 # can prevent that. Hence the permission allow list contains only exact `make <target>` strings (no `*`); anything
 # with arguments prompts. Use `python3 scripts/pr_ready.py <n>` for an unprompted gate run.
-export PR BASE DOCTOR_ARGS PROFILES ORDERS KEEP_GOVERNANCE
+export PR BASE DOCTOR_ARGS PROFILES ORDERS
 # Absolute paths from the Makefile's own directory, so `make -f /path/Makefile up` works from any cwd.
 MAKEFILE_DIR := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))
 # The platform runs on minikube (ADR-0011). scripts/k8s.py pins every kubectl/helm/minikube call to the context `minikube`
@@ -70,11 +70,11 @@ env: ## generate the git-ignored .env (0600) or add missing PORT_* variables; ne
 deps: ## fetch the pinned upstream chart archives (git-ignored; Chart.lock is committed)
 	python3 -I "$(K8S_PY)" deps
 
-up: ## start minikube and install the profiles: make up PROFILES=etl (core always included; budget-guarded, ADR-0010)
+up: ## start minikube and install the profiles: make up PROFILES=etl (core always, governance with etl; budget-guarded, ADR-0010)
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
 		python3 -I "$(K8S_PY)" normalize --profiles "$$PROFILES" >/dev/null || exit $$?; \
 		python3 -I "$(MAKEFILE_DIR)scripts/gen_env.py" --env "$$LAKEHOUSE_ENV_FILE" || exit $$?; \
-		python3 -I "$(K8S_PY)" up --profiles "$$PROFILES" $${KEEP_GOVERNANCE:+--keep-governance}
+		python3 -I "$(K8S_PY)" up --profiles "$$PROFILES"
 
 forward: ## port-forward the host ports of deploy/ports.toml to the cluster (foreground; Ctrl-C stops): make forward PROFILES=etl
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
@@ -91,24 +91,22 @@ reset: ## DESTROY all data: the minikube cluster, its volumes and .env (needs CO
 	@[ "$$CONFIRM" = yes ] || { echo "refusing: this deletes the minikube cluster, all data volumes and the generated .env; rerun with CONFIRM=yes"; exit 2; }
 	python3 -I "$(K8S_PY)" reset && rm -f "$$LAKEHOUSE_ENV_FILE"
 
-eval-ai: ## run the agent on the Ollama model against the live Cube and score it vs Trino on gold (needs the etl, bi and ai profiles up and Ollama; EVAL_TRINO_AUTH=oauth2 under governance; LangSmith only if LANGSMITH_TRACING=true)
+eval-ai: ## run the agent on the Ollama model against the live Cube and score it vs Trino on gold (needs the etl, bi and ai profiles up and Ollama; LangSmith only if LANGSMITH_TRACING=true)
 	$(UV) run python -m ai.evals --live
 
 metadata-ingest: ## ingest Trino, dbt and Dagster metadata into OpenMetadata and add the landing lineage (needs etl, governance and a pipeline run)
 	python3 -I "$(K8S_PY)" metadata-ingest
 
-demo-m2: ## M2 demo on minikube: up etl, run the pipeline for two simulated days via Dagster, verify it (ORDERS=1000 to scale; needs the stack lock)
+demo-m2: ## M2 demo on minikube: up etl (with governance), run the pipeline for two simulated days via Dagster, verify it (ORDERS=1000 to scale; needs the stack lock)
 	@case "$$ORDERS" in *[!0-9]*) echo "invalid ORDERS (digits only)"; exit 2;; esac
-	@# `up` without an installed governance profile would switch Trino to no login (#160); `up` checks after starting
-	@# minikube, because a stopped cluster cannot be asked (#283)
-	@$(MAKE) --no-print-directory -f "$(MAKEFILE_DIR)Makefile" up PROFILES=etl KEEP_GOVERNANCE=1
+	@$(MAKE) --no-print-directory -f "$(MAKEFILE_DIR)Makefile" up PROFILES=etl
 	PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" \
 		python -m tests.e2e.demo_m2 $${ORDERS:+--orders "$$ORDERS"}
 
 demo-m3: ## M3 demo on minikube: up etl+governance, pipeline, personas, masks, audit, gates, catalog lineage (ORDERS=1000 to scale; needs the stack lock)
 	@case "$$ORDERS" in *[!0-9]*) echo "invalid ORDERS (digits only)"; exit 2;; esac
 	@$(MAKE) --no-print-directory -f "$(MAKEFILE_DIR)Makefile" up PROFILES=etl,governance
-	TRINO_AUTH=oauth2 PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" \
+	PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" \
 		python -m tests.e2e.demo_m3 $${ORDERS:+--orders "$$ORDERS"}
 
 demo-m4: ## M4 demo on minikube: up etl+governance+bi+obs, pipeline, Superset per persona, metric parity, audit, Grafana (ORDERS=1000 to scale; needs the stack lock)
@@ -117,7 +115,7 @@ demo-m4: ## M4 demo on minikube: up etl+governance+bi+obs, pipeline, Superset pe
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
 		$(MAKE) --no-print-directory -f "$(MAKEFILE_DIR)Makefile" up PROFILES="$${PROFILES:-etl,governance,bi,obs}"
 	$(UV) run --project "$(MAKEFILE_DIR)" --group e2e playwright install chromium
-	TRINO_AUTH=oauth2 PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" --group e2e \
+	PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" --group e2e \
 		python -m tests.e2e.demo_m4 --profiles "$${PROFILES:-etl,governance,bi,obs}" $${ORDERS:+--orders "$$ORDERS"}
 
 demo-m5: ## M5 demo on minikube: up etl+governance+bi+ai, pipeline, chat per persona, PII, audit, RAG, live eval (ORDERS=1000 to scale; needs the stack lock and Ollama)
@@ -125,7 +123,7 @@ demo-m5: ## M5 demo on minikube: up etl+governance+bi+ai, pipeline, chat per per
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
 		$(MAKE) --no-print-directory -f "$(MAKEFILE_DIR)Makefile" up PROFILES="$${PROFILES:-etl,governance,bi,ai}"
 	$(UV) run --project "$(MAKEFILE_DIR)" --group e2e playwright install chromium
-	TRINO_AUTH=oauth2 BI_SSO=true PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" --group e2e \
+	BI_SSO=true PYTHONPATH="$(MAKEFILE_DIR)" $(UV) run --project "$(MAKEFILE_DIR)" --group e2e \
 		python -m tests.e2e.demo_m5 --profiles "$${PROFILES:-etl,governance,bi,ai}" $${ORDERS:+--orders "$$ORDERS"}
 
 demo-m7: ## M7 demo: all profiles on a new minikube cluster, the pipeline, OpenMetadata ingestion, verify_m2..m6 (ORDERS=1000 to scale; needs no cluster, the stack lock and Ollama)

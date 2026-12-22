@@ -1,4 +1,5 @@
 import base64
+import itertools
 import json
 import re
 import socket
@@ -85,6 +86,23 @@ def test_profiles_normalise_with_core_first(raw):
     assert k8s.normalize_profiles(raw)[0] == "core"
 
 
+@pytest.mark.parametrize("raw", ["etl", "etl,bi", "core obs etl", "governance,etl"])
+def test_etl_always_brings_governance_once(raw):
+    assert k8s.normalize_profiles(raw).count("governance") == 1
+
+
+def test_only_etl_brings_governance():
+    assert "governance" not in k8s.normalize_profiles("core,bi,ai,obs")
+
+
+def test_every_allowed_profile_set_fits_the_budget():
+    others = [p for p in k8s.SUPPORTED if p != "core"]
+    for n in range(len(others) + 1):
+        for chosen in itertools.combinations(others, n):
+            profiles = k8s.normalize_profiles(",".join(chosen))
+            k8s.budget_guard(profiles, BUDGETS, int(BUDGETS["k8s"]["mem_total_gib"] * GIB))
+
+
 @pytest.mark.parametrize("raw", ["data", "etl;id", "ETL", "../x"])
 def test_unsupported_or_unsafe_profiles_are_refused(raw):
     with pytest.raises(k8s.Refused):
@@ -128,7 +146,7 @@ def test_secrets_split_from_plain_values():
         ["core"],
     )
     assert {"S3_SECRET_KEY", "JUPYTER_TOKEN", "S3_ACCESS_KEY", "POLARIS_DB_PASSWORD"} == set(secret)
-    assert plain["POLARIS_CATALOG"] == "lakehouse" and plain["PORT_TRINO"] == "8090" and plain["TRINO_AUTH"] == "none"
+    assert plain["POLARIS_CATALOG"] == "lakehouse" and plain["PORT_TRINO"] == "8090"
     assert not any("SECRET" in k or "PASSWORD" in k for k in plain)
 
 
@@ -379,7 +397,7 @@ def test_up_replaces_no_pod_of_a_new_release(tmp_path, monkeypatch):
 
 
 def up_with_env(tmp_path, monkeypatch, mode: str, releases: str = "lh-core\n") -> list:
-    """`up core` with TRINO_AUTH=`mode`; returns the pods it deleted."""
+    """`up core` with BI_SSO=`mode`; returns the pods it deleted."""
     deleted = []
 
     def pod(name, **container):
@@ -416,7 +434,7 @@ def up_with_env(tmp_path, monkeypatch, mode: str, releases: str = "lh-core\n") -
     monkeypatch.setattr(c, "sync_images", lambda profiles: [])
     n = "lakehouse-core"
     objs = [
-        {"kind": "ConfigMap", "metadata": {"name": "lakehouse-env", "namespace": n}, "data": {"TRINO_AUTH": mode}},
+        {"kind": "ConfigMap", "metadata": {"name": "lakehouse-env", "namespace": n}, "data": {"BI_SSO": mode}},
         {"kind": "Secret", "metadata": {"name": "lakehouse-secrets", "namespace": n}, "data": {"P": "eA=="}},
     ]
     monkeypatch.setattr(c, "config_objects", lambda profiles: objs)
@@ -710,49 +728,6 @@ def test_up_reports_a_cluster_without_encryption_and_keeps_it(tmp_path, monkeypa
     c.up(["core"])
     assert ("without encryption at rest" in capsys.readouterr().out) == (not flag)
     assert not any("delete" in argv for argv in calls if argv[0] == "minikube")
-
-
-def stopped_cluster_up(tmp_path, monkeypatch, keycloak: tuple[int, str, str]):
-    """`up --profiles etl --keep-governance` on a stopped cluster: kubectl answers only after `minikube start`."""
-    calls, installed = [], []
-    state = {"running": False}
-
-    def fake(argv, stdin, timeout):
-        calls.append(list(argv))
-        if argv[0] == "minikube":
-            state["running"] = state["running"] or "start" in argv
-            return 0, "Running" if state["running"] else "Stopped", ""
-        if argv[0] == "kubectl" and not state["running"]:
-            return 1, "", "connection refused"
-        return keycloak if "keycloak" in argv else (0, "", "")
-
-    (tmp_path / ".env").write_text("POLARIS_CATALOG=lake\n")
-    for p in ("core", "etl", "governance"):
-        (tmp_path / "deploy/k8s" / p / "charts").mkdir(parents=True)
-    monkeypatch.setattr(k8s.Cluster, "guard", lambda self: None)
-    monkeypatch.setattr(k8s.Cluster, "mem_total", lambda self: 64 * k8s.GIB)
-    c = k8s.Cluster(runner=fake)
-    c.root = tmp_path
-    c.env_file = lambda: str(tmp_path / ".env")
-    c.sync_images = lambda profiles: installed.extend(profiles) or []
-    c.config_objects = lambda profiles: []
-    c.trino_config = lambda path, values: path
-    rc = k8s.main(["up", "--profiles", "etl", "--keep-governance"], cluster=c)
-    return rc, installed, [a for a in calls if a[0] == "helm"]
-
-
-@pytest.mark.parametrize(("found", "mode"), [("statefulset.apps/keycloak\n", "oauth2"), ("", "none")])
-def test_up_keeps_the_login_of_governance_installed_on_a_stopped_cluster(tmp_path, monkeypatch, found, mode):
-    rc, installed, helm = stopped_cluster_up(tmp_path, monkeypatch, (0, found, ""))
-    assert rc == 0
-    assert installed == ["core", "etl", *(["governance"] if found else [])]
-    assert any(a.endswith(f"config.{mode}.properties") for argv in helm for a in argv)
-
-
-def test_up_installs_nothing_if_it_cannot_tell_whether_governance_is_installed(tmp_path, monkeypatch):
-    rc, installed, helm = stopped_cluster_up(tmp_path, monkeypatch, (1, "", "timeout"))
-    assert rc == 1
-    assert not installed and not helm
 
 
 def etcd(*values: bytes) -> str:

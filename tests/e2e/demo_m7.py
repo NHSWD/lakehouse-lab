@@ -237,7 +237,6 @@ def demo(orders: int, days: int, events: int, resume: bool, skip_eval: bool, kee
 
 
 def main(argv: list[str] | None = None) -> int:
-    os.environ.setdefault("TRINO_AUTH", "oauth2")
     os.environ.setdefault("BI_SSO", "true")
     p = argparse.ArgumentParser(description="Run and verify the M7 demo.")
     p.add_argument("--orders", type=int, default=gen.DEFAULT_ORDERS)

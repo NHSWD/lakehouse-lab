@@ -394,26 +394,14 @@ def memory_report(peak: dict[str, int], after: dict[str, int], rendered: budget.
         if svc in after:  # one-shot jobs have exited
             lines.append(f"| {svc} | {profile} | {mib(after[svc])} | {mib(peak.get(svc, 0))} | {mib(limit)} |")
     lines += ["", "| profile | peak GiB | mem_limit sum GiB | ADR-0002 budget GiB | verdict |", "|---|---|---|---|---|"]
-    used_total = 0.0
     for profile in rendered.profiles:
-        # governance containers are not in the demo budget
+        # containers outside the demo budget (governance) are not judged
         in_budget = {s: b for s, b in peak.items() if s in rendered.per_service}
         used = sum(b for s, b in in_budget.items() if rendered.per_service[s][0] == profile) / budget.GIB
         limits = sum(lim for p, lim, _ in rendered.per_service.values() if p == profile) / budget.GIB
         limit = rendered.table.profiles[profile]
-        used_total += used
         verdict = "OVER by more than 15%: amend ADR-0002" if used > limit * (1 + TOLERANCE) else "within"
         lines.append(f"| {profile} | {used:.2f} | {limits:.2f} | {limit:g} | {verdict} |")
-    table = rendered.table
-    governance = table.profiles["governance"]
-    budgets = sum(table.profiles[p] for p in rendered.profiles)
-    lines += [
-        "",
-        f"M3 headroom: `core+etl+governance` budgets add up to {budgets + governance:g} GiB of quota "
-        "(sum of the namespace quotas) "
-        f"(core+etl {budgets:g} + governance {governance:g}). Observed core+etl peak is {used_total:.2f} GiB, "
-        f"so shrinking limits to the measurements would free {budgets - used_total:.2f} GiB for governance.",
-    ]
     return lines
 
 

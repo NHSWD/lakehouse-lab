@@ -48,7 +48,7 @@ try:
     row = spark.sql(f"SELECT count(*), sum(x) FROM {table}").first()
     check("Spark Connect read s3a CSV and wrote Iceberg", (row[0], row[1]))
 
-    cur = trino_auth.connect("svc-dagster", "smoke").cursor()
+    cur = trino_auth.connect("svc-dagster").cursor()
     cur.execute(f"SELECT count(*), sum(x) FROM {table}")
     check("Trino reads the Spark table", tuple(cur.fetchone()))
 

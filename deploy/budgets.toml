@@ -38,11 +38,7 @@ name = "core only"
 profiles = ["core"]
 
 [[combination]]
-name = "M1/M2 demo"
-profiles = ["core", "etl"]
-
-[[combination]]
-name = "M3"
+name = "M1/M2 demo and M3" # etl always brings governance (#341)
 profiles = ["core", "etl", "governance"]
 
 [[combination]]

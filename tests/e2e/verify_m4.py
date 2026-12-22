@@ -121,7 +121,7 @@ def rest_values(env: dict, persona: str, cube: str) -> list:
 
 
 def backend() -> stack.K8s:
-    return stack.backend(("core", "etl", "governance", "bi", "obs"), {"TRINO_AUTH": "oauth2"})
+    return stack.backend(("core", "etl", "governance", "bi", "obs"))
 
 
 def sql_values(env: dict, persona: str, cube: str) -> list:

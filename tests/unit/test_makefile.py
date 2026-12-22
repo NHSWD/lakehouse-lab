@@ -183,8 +183,8 @@ def test_demo_m2_installs_etl_then_runs_the_demo():
     assert "demo-m2" in make("help").stdout
 
 
-def test_demo_m2_on_a_stopped_cluster_does_not_decide_the_profiles_itself(tmp_path, monkeypatch):
-    """#283: kubectl fails on a stopped cluster; demo-m2 must leave the governance check to `up`, not assume `etl`."""
+def test_demo_m2_leaves_the_profile_set_to_k8s_py(tmp_path, monkeypatch):
+    """#341: k8s.py adds governance to etl, so demo-m2 asks for etl only and never talks to kubectl itself."""
     kubectl = tmp_path / "kubectl"
     kubectl.write_text("#!/bin/sh\necho 'connection refused' >&2\nexit 1\n")
     kubectl.chmod(0o755)
@@ -194,7 +194,7 @@ def test_demo_m2_on_a_stopped_cluster_does_not_decide_the_profiles_itself(tmp_pa
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     r = make("demo-m2", f"K8S_PY={stub}", "UV=true", f"LAKEHOUSE_ENV_FILE={tmp_path / '.env'}")
     assert r.returncode == 0, r.stderr
-    assert calls.read_text() == "normalize --profiles etl\nup --profiles etl --keep-governance\n"
+    assert calls.read_text() == "normalize --profiles etl\nup --profiles etl\n"
 
 
 @pytest.mark.parametrize(

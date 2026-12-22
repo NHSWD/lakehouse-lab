@@ -152,6 +152,11 @@ The six K8s quotas now sum to **25.5 GiB**.
 and the 26 GiB VM requirement are retired once M7 removes Compose. `[profiles]` remain the namespace quota limits, the VM stays at
 22 GiB, and the guard is the requests rule of the 2026-12-18 amendment.
 
+**Amendment (2026-12-22, M8; tag: executive, decision #341):** `etl` always installs `governance`, so Trino never runs
+without a login. This is the one exception to the rule that a profile depends on no other optional profile.
+`scripts/k8s.py` adds it to any set that has `etl`; the smallest `etl` set is `core+etl+governance` (requests 12.25 GiB
+plus the 1 GiB control plane, of 19.4; quotas 19.25 GiB). The budgets are unchanged and all six profiles still fit.
+
 ## Alternatives considered
 - **Sum observed usage instead of limits**: reflects reality, but is not reproducible and cannot run before the stack is up.
 - **One flat profile set (everything or nothing)**: simpler, but exceeds the 20 GiB budget by 6.5 GiB.

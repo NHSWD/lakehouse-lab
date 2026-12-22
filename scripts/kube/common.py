@@ -59,6 +59,8 @@ def normalize_profiles(raw: str) -> list[str]:
             raise Refused(f"invalid profile name {p!r}")
         if p not in SUPPORTED:
             raise Refused(f"profile {p!r} is not available on Kubernetes yet (supported: {', '.join(SUPPORTED)})")
+    if "etl" in names:
+        names.append("governance")  # #341: Trino asks for a login, so etl never runs without Keycloak
     return ["core"] + [p for p in SUPPORTED if p != "core" and p in names]
 
 
