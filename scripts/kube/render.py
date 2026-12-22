@@ -141,13 +141,11 @@ def derived_env(values: dict[str, str], profiles: Sequence[str]) -> dict[str, st
         "TRINO_HTTPS_PORT": cp("TRINO_HTTPS"),
         "TRINO_TLS_PORT": cp("TRINO_HTTPS"),
         "TRINO_CA": "/etc/trino-tls/ca.pem",
-        "TRINO_AUTH": "none",
         "KEYCLOAK_TOKEN_URL": f"http://keycloak:{values.get('CPORT_KEYCLOAK', '8080')}/realms/{realm}"
         "/protocol/openid-connect/token",
     }
     out["BI_SSO"] = "false"
     if "governance" in profiles:
-        out["TRINO_AUTH"] = "oauth2"
         out["BI_SSO"] = "true"
     if values.get("OLLAMA_URL"):
         out["OLLAMA_URL"] = values["OLLAMA_URL"].replace("host.docker.internal", HOST_OLLAMA)

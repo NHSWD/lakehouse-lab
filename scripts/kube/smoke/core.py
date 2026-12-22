@@ -31,6 +31,10 @@ class CoreSmoke(SmokeBase):
         )
         self.ok("polaris-bootstrap and polaris-catalog-init completed")
         self.buckets()
+        if "governance" not in self.profiles:
+            self.trino_refuses()
+            print("skip: Trino queries (nobody can log in without Keycloak; smoke with PROFILES=etl runs them)")
+            return
         cat = self.env["POLARIS_CATALOG"]
         sch = f"smoke_{os.getpid()}"
         self.trino(f"CREATE SCHEMA {cat}.{sch}")

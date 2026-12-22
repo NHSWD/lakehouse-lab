@@ -2,8 +2,7 @@
 
 --live (make eval-ai): the agent runs on the Ollama model against the running Cube, and the reference rows come from
 a direct Trino query on gold. It needs `make up PROFILES=ai,bi` + `make forward`
-(with Trino reachable without a login on the host port, or EVAL_TRINO_AUTH=oauth2 under the governance
-profile: the reference is read as the svc-e2e service account).
+(the reference is read over HTTPS as the svc-e2e service account).
 --replay (CI): FakeProvider-style scripted model and recorded rows, no network, no tracing.
 LangSmith: with LANGSMITH_TRACING=true and a key (opt-in, ADR-0009 s4) each case becomes a redacted trace in the
 `lakehouse-evals` project, tagged with the case id and kind. It is off otherwise and never used in replay.
@@ -56,28 +55,20 @@ def service_token() -> str:
 
 
 def trino_connection():
-    """EVAL_TRINO_AUTH=oauth2 (the governance profile: TLS and a login) reads gold as svc-e2e; otherwise plain HTTP."""
+    """Reads gold over HTTPS as svc-e2e."""
     from trino.auth import JWTAuthentication
     from trino.dbapi import connect
 
     env = os.environ
-    common = {"catalog": env["POLARIS_CATALOG"], "schema": "gold"}
-    if env.get("EVAL_TRINO_AUTH") == "oauth2":
-        pem = ROOT / "deploy" / "config" / "trino" / "tls" / "ca.pem"
-        return connect(
-            host="127.0.0.1",
-            port=int(env["PORT_TRINO_HTTPS"]),
-            http_scheme="https",
-            auth=JWTAuthentication(service_token()),
-            verify=str(pem),
-            user="service-account-svc-e2e",  # Trino takes the user from the token
-            **common,
-        )
     return connect(
-        host=env.get("EVAL_TRINO_HOST", "127.0.0.1"),
-        port=int(env.get("EVAL_TRINO_PORT") or env["PORT_TRINO"]),
-        user="eval",
-        **common,
+        host="127.0.0.1",
+        port=int(env["PORT_TRINO_HTTPS"]),
+        http_scheme="https",
+        auth=JWTAuthentication(service_token()),
+        verify=str(ROOT / "deploy" / "config" / "trino" / "tls" / "ca.pem"),
+        user="service-account-svc-e2e",  # Trino takes the user from the token
+        catalog=env["POLARIS_CATALOG"],
+        schema="gold",
     )
 
 

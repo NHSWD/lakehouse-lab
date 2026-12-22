@@ -160,7 +160,6 @@ def demo(orders: int, days: int, events: int, skip_pipeline: bool, requested: st
 
 
 def main(argv: list[str] | None = None) -> int:
-    os.environ.setdefault("TRINO_AUTH", "oauth2")  # the verify scripts read it; Trino asks for a login under governance
     p = argparse.ArgumentParser(description="Run and verify the M4 demo.")
     p.add_argument("--orders", type=int, default=gen.DEFAULT_ORDERS)
     p.add_argument("--days", type=int, default=demo_m2.DEFAULT_DAYS, help="simulated days after the history")

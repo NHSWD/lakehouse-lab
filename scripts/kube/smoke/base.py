@@ -94,7 +94,7 @@ class SmokeBase:
             return ""
 
     def svc_token(self) -> str:
-        """Keycloak client-credentials token of svc-e2e, fetched from inside the cluster (Trino needs a login with governance)."""  # noqa: E501
+        """Keycloak client-credentials token of svc-e2e, fetched from inside the cluster (Trino needs a login)."""  # noqa: E501
         code = (
             "import json, urllib.parse as p, urllib.request as u\n"
             "b = p.urlencode({'grant_type': 'client_credentials', 'client_id': 'svc-e2e',"
@@ -105,10 +105,6 @@ class SmokeBase:
         return self.py("governance", "deploy/audit-writer", code).strip()
 
     def trino(self, sql: str) -> str:
-        if "governance" not in self.profiles:
-            return self.c.kubectl(
-                "-n", ns("core"), "exec", "deploy/trino-coordinator", "--", "trino", "--execute", sql
-            ).strip()
         script = (
             'trino --server "https://trino:${TRINO_HTTPS_PORT}" --truststore-path /etc/trino/tls/trino.pem'
             ' --access-token "$TRINO_TOKEN" --user service-account-svc-e2e --execute "$1"'
@@ -117,6 +113,16 @@ class SmokeBase:
             "-n", ns("core"), "exec", "deploy/trino-coordinator", "--",
             "env", f"TRINO_TOKEN={self.svc_token()}", "sh", "-c", script, "sh", sql,
         ).strip()  # fmt: skip
+
+    def trino_refuses(self) -> None:
+        """Without a token neither listener runs a query; needs no Keycloak."""
+        pem = str(self.c.root / "deploy/config/trino/tls/ca.pem")
+        tls = self.url("trino-https", scheme="https")
+        plain = self.http(self.url("trino", "/v1/statement"), data=b"SELECT 1", headers={"X-Trino-User": "anybody"})[0]
+        secure = self.http(f"{tls}/v1/statement", data=b"SELECT 1", cafile=pem)[0]
+        if (plain, secure) != (403, 401):
+            self.fail(f"Trino without a login: plain HTTP {plain} (want 403), HTTPS {secure} (want 401)")
+        self.ok("Trino HTTPS has a verified certificate and refuses queries without a login")
 
     def py(self, profile: str, target: str, code: str) -> str:
         return self.sh(profile, target, code, python=True)

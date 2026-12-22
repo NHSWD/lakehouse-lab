@@ -54,7 +54,7 @@ CUSTOMERS = {"dimensions": [f"dim_customer.{c}" for c in check_pii.COLUMNS], "li
 
 
 def backend() -> stack.K8s:
-    return stack.backend(("*",), {"TRINO_AUTH": "oauth2", "BI_SSO": "true"})
+    return stack.backend(("*",), {"BI_SSO": "true"})
 
 
 def probe(*args: str) -> dict:
@@ -104,7 +104,7 @@ def pii(env: dict, env_path: Path) -> None:
         text=True,
         timeout=600,
         check=False,
-        env=os.environ | {"PYTHONPATH": str(ROOT), "TRINO_AUTH": "oauth2"},
+        env=os.environ | {"PYTHONPATH": str(ROOT)},
     )
     print(p.stdout + p.stderr, flush=True)
     lines = [ln.split() for ln in p.stdout.splitlines() if ln.startswith(("ok  ", "FAIL"))]

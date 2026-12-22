@@ -58,7 +58,6 @@ class Objects:
         plain, secret = split_env(values, profiles)
         conf = self.root / "deploy" / "config"
         tls, ca = (conf / "trino" / "tls" / f for f in ("trino.pem", "ca.pem"))
-        mode = "oauth2" if "governance" in profiles else "none"
         objs: list[dict] = []
         for p in profiles:
             n = ns(p)
@@ -79,8 +78,8 @@ class Objects:
                 "trino-config",
                 n,
                 {
-                    "config.properties": txt(t / f"config.{mode}.properties"),
-                    "access-control.properties": txt(t / f"access-control.{mode}.properties"),
+                    "config.properties": txt(t / "config.properties"),
+                    "access-control.properties": txt(t / "access-control.properties"),
                     "jvm.config": txt(t / "jvm.config"),
                     "node.properties": txt(t / "node.properties"),
                     "http-event-listener.properties": txt(t / "http-event-listener.properties"),
