@@ -506,6 +506,6 @@ class Cluster(Images, Metadata, Objects):
                 need = self.budgets["k8s"]["min_free_disk_gb"]
                 if free_kb / 1e6 < need:
                     problems.append(f"Docker VM has {free_kb / 1e6:.0f} GB free, need {need} GB")
-            except (ValueError, IndexError):
+            except ValueError, IndexError:
                 pass
         return problems

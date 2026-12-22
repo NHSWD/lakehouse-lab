@@ -181,7 +181,7 @@ workloads:
     volumeMounts: [{name: sql, mountPath: /sql, readOnly: true}]
   audit-writer: # Trino completed-query events and Keycloak login events into <catalog>.audit.events (ADR-0006 s7)
     kind: Deployment
-    image: python:3.13-alpine@sha256:45931069a444ca8586114b55e61868fea391bef37b12e01c456863a313b55e84
+    image: python:3.14-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193
     securityContext: {readOnlyRootFilesystem: true}
     podSecurityContext: {runAsUser: 65534} # the python image runs as root by default; nobody is enough
     command: [python, -u, /app/audit_writer.py]

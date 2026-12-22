@@ -160,7 +160,7 @@ def check_kustomize(runner: Runner) -> Result:
     fix = "brew install kustomize"
     try:
         rc, out, _ = runner(["kustomize", "version"], TIMEOUT)
-    except (FileNotFoundError, subprocess.TimeoutExpired):
+    except FileNotFoundError, subprocess.TimeoutExpired:
         return Result("kustomize", WARN, "kustomize not found (needed by make up and the chart CI job)", fix)
     if rc != 0 or not out.strip():
         return Result("kustomize", WARN, "kustomize is installed but `kustomize version` failed", fix)
@@ -178,7 +178,7 @@ def gather_platform(runner: Runner) -> PlatformInfo:
         def sysctl(key: str) -> str | None:
             try:
                 rc, out, _ = runner(["sysctl", "-n", key], 5)
-            except (FileNotFoundError, subprocess.TimeoutExpired):
+            except FileNotFoundError, subprocess.TimeoutExpired:
                 return None
             return out.strip() if rc == 0 else None
 
@@ -307,7 +307,7 @@ def probe_port(port: int, factory: SocketFactory, has_ipv6: bool) -> str:
 def port_owner(port: int, runner: Runner) -> str:
     try:
         rc, out, _ = runner(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN"], 5)
-    except (FileNotFoundError, subprocess.TimeoutExpired):
+    except FileNotFoundError, subprocess.TimeoutExpired:
         return ""
     lines = out.strip().splitlines()
     if rc != 0 or len(lines) < 2:
@@ -534,7 +534,7 @@ def run_checks(
 def read_env_values(env_file: Path) -> dict[str, str]:
     try:
         return gen_env.read_values(env_file.read_text())
-    except (OSError, UnicodeDecodeError):
+    except OSError, UnicodeDecodeError:
         return {}
 
 

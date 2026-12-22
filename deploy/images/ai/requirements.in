@@ -1,5 +1,5 @@
 # Runtime of the `ai` image (ADR-0009 s6). Keep the pins equal to the `ai` group in pyproject.toml. Regenerate with
-#   uv pip compile deploy/images/ai/requirements.in --python-version 3.12 --universal --generate-hashes -o deploy/images/ai/requirements.txt
+#   uv pip compile deploy/images/ai/requirements.in --python-version 3.14 --universal --generate-hashes -o deploy/images/ai/requirements.txt
 streamlit[auth]==1.68.0
 httpx==0.29.0
 langchain-anthropic==1.9.1

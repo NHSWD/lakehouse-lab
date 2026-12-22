@@ -33,7 +33,7 @@ inconsistencies you found.
 - Never hand-edit generated files:
   - `uv.lock` (`uv lock`), `deploy/k8s/*/Chart.lock` (`make deps`)
   - `deploy/config/trino/rules.json` (`python3 -m governance.rules`)
-  - `deploy/images/*/requirements.txt` (edit `requirements.in`, then `uv pip compile deploy/images/<name>/requirements.in --python-version 3.12 --universal --generate-hashes -o deploy/images/<name>/requirements.txt`)
+  - `deploy/images/*/requirements.txt` (edit `requirements.in`, then `uv pip compile deploy/images/<name>/requirements.in --python-version 3.14 --universal --generate-hashes -o deploy/images/<name>/requirements.txt`; Superset uses 3.12)
 - `deploy/compose/` and any `scripts/smoke_*.sh` mentioned in docs are leftovers. Use `make smoke`.
 - Code is baked into images: rerun `make up` after changing it, or the cluster runs the old code.
 - On your own branch, merge `main` only with `python3 scripts/merge_main.py merge|abort`.

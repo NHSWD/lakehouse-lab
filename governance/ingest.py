@@ -62,7 +62,7 @@ def wait_for(url: str, seconds: int = 300) -> None:
         try:
             request("GET", url, timeout=5)
             return
-        except (RuntimeError, OSError):
+        except RuntimeError, OSError:
             if time.monotonic() > deadline:
                 raise RuntimeError(f"{url} did not answer within {seconds}s") from None
             time.sleep(3)
@@ -202,7 +202,7 @@ def superset_up(env) -> bool:
         return False
     try:
         request("GET", f"{url}/health", timeout=5)
-    except (RuntimeError, OSError):
+    except RuntimeError, OSError:
         return False
     return True
 
