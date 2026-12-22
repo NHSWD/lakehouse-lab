@@ -79,6 +79,19 @@ def test_the_seaweedfs_account_does_not_mount_its_token():
     assert account["automountServiceAccountToken"] is False
 
 
+@needs_charts
+def test_seaweedfs_requires_jwts_and_lists_the_admin_callers():
+    docs = render("core")
+    (secret,) = [d for d in docs if d["kind"] == "Secret" and d["metadata"]["name"] == "seaweedfs-security-config"]
+    toml = secret["stringData"]["security.toml"]
+    for section in ("jwt.signing", "jwt.signing.read", "jwt.filer_signing", "jwt.filer_signing.read"):
+        assert f"[{section}]" in toml
+    (pod,) = [d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "seaweedfs-all-in-one"]
+    (container,) = pod["spec"]["template"]["spec"]["containers"]
+    assert "-whiteList=127.0.0.1,${POD_IP}" in container["command"][-1]
+    assert "/etc/seaweedfs/security.toml" in [m["mountPath"] for m in container["volumeMounts"]]
+
+
 def test_the_default_account_does_not_mount_its_token():
     assert render_default_serviceaccount("core")["automountServiceAccountToken"] is False
 
