@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import ssl
 import sys
 import tomllib
@@ -105,14 +106,16 @@ class SmokeBase:
         return self.py("governance", "deploy/audit-writer", code).strip()
 
     def trino(self, sql: str) -> str:
+        # The token goes on stdin into a mode 0600 config file in memory: the CLI reads TRINO_CONFIG twice, so a
+        # pipe will not do, and `--access-token` or `env` would put the token in the process arguments.
         script = (
-            'trino --server "https://trino:${TRINO_HTTPS_PORT}" --truststore-path /etc/trino/tls/trino.pem'
-            ' --access-token "$TRINO_TOKEN" --user service-account-svc-e2e --execute "$1"'
+            'set -eu; f=$(mktemp /dev/shm/trino-XXXXXX); trap \'rm -f "$f"\' EXIT; cat >"$f"; '
+            'TRINO_CONFIG="$f" trino --server "https://trino:${TRINO_HTTPS_PORT}"'
+            " --truststore-path /etc/trino/tls/trino.pem --user service-account-svc-e2e"
+            f" --execute {shlex.quote(sql)}"
         )
-        return self.c.kubectl(
-            "-n", ns("core"), "exec", "deploy/trino-coordinator", "--",
-            "env", f"TRINO_TOKEN={self.svc_token()}", "sh", "-c", script, "sh", sql,
-        ).strip()  # fmt: skip
+        config = f"access-token={self.svc_token()}\n"
+        return self.sh("core", "deploy/trino-coordinator", script, stdin=config).strip()
 
     def py(self, profile: str, target: str, code: str) -> str:
         return self.sh(profile, target, code, python=True)
