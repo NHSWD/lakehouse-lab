@@ -70,11 +70,11 @@ def build_graph(model: BaseChatModel, session: Session):
         system = SystemMessage(SYSTEM + ("\n\nCubes available to this user:\n" + catalog if catalog else ""))
         history = list(state["messages"])
         reply = bound.invoke([system, *history])
-        if not reply.tool_calls and isinstance(reply.content, str) and not parse_json_tool_call(reply.content, names):
+        if not reply.tool_calls and not parse_json_tool_call(reply.text, names):
             if not session.queries and not any(isinstance(m, ToolMessage) for m in history):
                 reply = bound.invoke([system, *history, reply, HumanMessage(NUDGE)])  # once: no tool call yet
-        if not reply.tool_calls and isinstance(reply.content, str):
-            call = parse_json_tool_call(reply.content, names)
+        if not reply.tool_calls:
+            call = parse_json_tool_call(reply.text, names)
             if call:
                 reply = AIMessage(content="", tool_calls=[call])
         return {"messages": [reply]}
@@ -104,7 +104,7 @@ def ask(question: str, session: Session, model: BaseChatModel, turn_log: str | N
         },
     )
     messages = result["messages"]
-    answer = messages[-1].content if isinstance(messages[-1].content, str) else str(messages[-1].content)
+    answer = str(messages[-1].text)  # content is a list of blocks when Claude thinks
     missing = [s for s in session.sources if s not in answer]
     if missing:
         answer += "\n\nSources: " + ", ".join(missing)

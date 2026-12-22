@@ -53,7 +53,8 @@ def get_chat_model(env: Mapping[str, str] | None = None) -> BaseChatModel:
             )
         from langchain_anthropic import ChatAnthropic
 
-        return ChatAnthropic(model=env["ANTHROPIC_MODEL"], temperature=0)
+        # no temperature: current Claude models reject a non-default value
+        return ChatAnthropic(model=env["ANTHROPIC_MODEL"])
     if provider == "fake":
         return fake_chat_model(["fake model: no scripted reply"])
     raise ValueError(f"unknown AI_LLM_PROVIDER: {provider!r}")

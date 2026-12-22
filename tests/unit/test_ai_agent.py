@@ -8,6 +8,8 @@ from unittest import mock
 import httpx
 import jwt
 import pytest
+from anthropic.types import Message, TextBlock, Usage
+from langchain_anthropic import ChatAnthropic
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage
 
@@ -175,6 +177,20 @@ def test_rag_answer_cites_the_source_document():
     assert "docs/adr/0007-semantic-layer.md" in turn.answer and turn.sources == ["docs/adr/0007-semantic-layer.md"]
 
 
+def test_block_list_content_as_claude_returns_it_is_read_as_text(tmp_path):
+    def blocks(text):  # a thinking block first, as Claude replies when it thinks
+        thinking = {"type": "thinking", "thinking": "", "signature": "s"}
+        return AIMessage(content=[thinking, {"type": "text", "text": text}])
+
+    docs = [Document(page_content="Revenue excludes cancelled orders.", metadata={"source": "docs/adr/0001.md"})]
+    session = new_session("analyst", lambda q: docs, cube_client())
+    call = json.dumps({"name": "search_docs", "arguments": {"question": "revenue definition"}})
+    # no tool call, so the nudge fires; then the call written as JSON text; then the answer
+    replies = [blocks("Let me think."), blocks(call), blocks("It excludes cancelled orders.")]
+    turn = ask("What is revenue?", session, factory.fake_chat_model(replies), str(tmp_path / "turns.jsonl"))
+    assert turn.answer == "It excludes cancelled orders.\n\nSources: docs/adr/0001.md"
+
+
 def test_auditor_session_is_refused_before_any_token_exists():
     calls: list[httpx.Request] = []
     with pytest.raises(PermissionError):
@@ -300,12 +316,23 @@ def test_factory_defaults_to_ollama_and_anthropic_is_off_without_a_key():
     assert factory.get_embeddings(env).model == env["OLLAMA_EMBED_MODEL"]
 
 
-def test_anthropic_adapter_is_built_but_never_called():
-    with mock.patch("langchain_anthropic.ChatAnthropic") as chat:
-        env = {"AI_LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "k", "ANTHROPIC_MODEL": "m"}
-        model = factory.get_chat_model(env)
-    chat.assert_called_once()
-    assert model is chat.return_value and not chat.return_value.invoke.called
+def test_anthropic_model_from_env_example_builds_and_invokes_without_parameter_errors():
+    example = gen_env.read_values((ROOT / ".env.example").read_text())
+    env = {**example, "AI_LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "fake-key"}
+    reply = Message(
+        id="msg_1",
+        type="message",
+        role="assistant",
+        model=env["ANTHROPIC_MODEL"],
+        content=[TextBlock(type="text", text="ok")],
+        usage=Usage(input_tokens=1, output_tokens=1),
+    )
+    # only the HTTP call is replaced: the real class still validates the parameters and builds the request
+    with mock.patch.object(ChatAnthropic, "_create") as send:
+        send.return_value.parse.return_value = reply
+        assert factory.get_chat_model(env).invoke("hi").content == "ok"
+    payload = send.call_args.args[0]
+    assert payload["model"] == env["ANTHROPIC_MODEL"] and "temperature" not in payload
 
 
 def test_chunking_and_collect_are_deterministic_and_bounded(tmp_path):
