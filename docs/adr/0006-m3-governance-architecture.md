@@ -69,8 +69,8 @@ sessions are proved in P4.
   principal (for example `data_scientist`, catalog role limited to `gold`) is denied a table load outside its grants. External
   IdP is not used: it needs a non-default authorizer such as OPA for new principals [V, docs]. **Follow-up:** `mixed` mode with
   Keycloak tokens and same-name principals, spiked before anyone promises it [U].
-- **Known limit (M3 decision 3):** masks are enforced in Trino only. Spark and DuckDB read files with Polaris credentials and
-  bypass them; non-engineering personas get no Polaris credentials.
+- **Known limit (M3 decision 3):** masks are enforced in Trino only. Spark and DuckDB read files with a static S3 key and
+  bypass them; Polaris authorizes only their catalog calls. Non-engineering personas get no Polaris credentials.
 
 ### 4. Metadata platform: OpenMetadata 2.1.1 with OpenSearch 3.4.0
 - Server `openmetadata/server:2.1.1` (`-Xmx768m`, 1536 MiB limit), OpenSearch 3.4.0 (`-Xms512m -Xmx512m`, security plugin off,
