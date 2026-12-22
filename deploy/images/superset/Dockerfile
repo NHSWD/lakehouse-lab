@@ -1,6 +1,6 @@
 # Superset with the drivers and OAuth library the base image lacks (ADR-0007 s5), hash-locked in requirements.txt.
 # Build context: this directory.
-FROM apache/superset:6.1.0@sha256:16b50bbef6648912a79e3293d418fefa743ce555d36c5af6b85d859119ed7f88
+FROM apache/superset:6.1.0-py312@sha256:477b16cf3c28bf573e6686605564bf1c680b5febac50c036d49566f5e59c4ca9
 
 USER root
 COPY requirements.txt /tmp/requirements.txt

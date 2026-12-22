@@ -20,6 +20,9 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
       - name: Branch name (Conventional Branch)
         run: python3 scripts/conventions.py branch "$HEAD_REF"
         env:

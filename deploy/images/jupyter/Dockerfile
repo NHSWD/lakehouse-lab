@@ -1,6 +1,6 @@
 # JupyterLab with the DuckDB, Trino and Spark Connect clients (ADR-0005 s7). Python packages are hash-locked in
 # requirements.txt. Build context: this directory.
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \

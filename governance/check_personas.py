@@ -187,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             tok("business_user")
             direct = run("business_user", "SELECT 1")
-        except (urllib.error.HTTPError, QueryError):
+        except urllib.error.HTTPError, QueryError:
             direct = None
         expect("business_user is refused a direct Trino login", direct is None, direct)
         cube = token(

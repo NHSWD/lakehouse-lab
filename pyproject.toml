@@ -2,7 +2,7 @@
 name = "lakehouse-lab"
 version = "0.0.0"
 description = "Local data lakehouse built by a team of Claude Code agents"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = []
 
 [dependency-groups]
@@ -23,7 +23,7 @@ dev = [
     "pytest>=8",
     "pytest-cov>=6",
     "pyyaml>=6.0.5",
-    "ruff>=0.8",
+    "ruff>=0.14",
     "trino==0.341.0",
 ]
 e2e = [
@@ -43,7 +43,11 @@ omit = [".venv/*", "tests/*"]
 
 [tool.ruff]
 line-length = 120
-target-version = "py312"
+# The target version comes from requires-python, which follows .python-version.
+
+[tool.ruff.per-file-target-version]  # run inside the Superset image, which stays on 3.12 (deploy/images/superset)
+"deploy/images/superset/superset_config.py" = "py312"
+"deploy/config/superset/import_assets.py" = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
