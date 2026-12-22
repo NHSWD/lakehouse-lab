@@ -117,7 +117,7 @@ for label, path, headers, data in (
     status = ask(path, headers, data)[0]
     if status != 401:
         print(f"{label}: answered {status}")
-for path in ("/graphql/..%2f..%2fserver_info", "/logs/x%2f..%2f..%2fserver_info"):
+for path in ("/graphql/..%2fserver_info", "/logs/x%2f..%2f..%2fserver_info"):
     status, body = ask(path)
     if status != 401 and "dagster_version" not in body:
         print(f"{path} reached another route")
