@@ -83,6 +83,49 @@ echo done
 )
 
 
+# run in a pod the NetworkPolicy admits to the webserver; /server_info is open and shows that the network lets it
+# through. The last two paths only look like /server_info after nginx has decoded them. Prints `done` alone when every
+# request is refused.
+DAGSTER_NO_LOGIN = """python - <<'EOF'
+import base64, time, urllib.error, urllib.request
+
+def ask(path, headers={}, data=None):
+    req = urllib.request.Request("http://dagster-webserver:3000" + path, data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, r.read().decode(errors="replace")
+    except urllib.error.HTTPError as e:
+        return e.code, ""
+
+for attempt in range(30):
+    try:
+        ask("/server_info")
+        break
+    except OSError:
+        time.sleep(1)
+if ask("/server_info")[0] != 200:
+    raise SystemExit(print("cannot reach /server_info"))
+query = b'{"query": "{ version }"}'
+json_type = {"Content-Type": "application/json"}
+wrong = {"Authorization": "Basic " + base64.b64encode(b"dagster:wrong").decode()}
+for label, path, headers, data in (
+    ("the UI without a login", "/", {}, None),
+    ("GraphQL without a login", "/graphql", json_type, query),
+    ("a wrong token", "/graphql", {**json_type, "Dagster-Cloud-Api-Token": "wrong"}, query),
+    ("a wrong password", "/graphql", {**json_type, **wrong}, query),
+):
+    status = ask(path, headers, data)[0]
+    if status != 401:
+        print(f"{label}: answered {status}")
+for path in ("/graphql/..%2f..%2fserver_info", "/logs/x%2f..%2f..%2fserver_info"):
+    status, body = ask(path)
+    if status != 401 and "dagster_version" not in body:
+        print(f"{path} reached another route")
+print("done")
+EOF
+"""
+
+
 class SecuritySmoke(SmokeBase):
     def items(self, kind: str) -> list[dict]:
         return json.loads(self.c.kubectl("get", kind, "-A", "-o", "json"))["items"]
@@ -117,6 +160,17 @@ class SecuritySmoke(SmokeBase):
         if got != "done":
             self.fail(f"SeaweedFS master, from a pod like polaris-catalog-init: {got}")
         self.ok("SeaweedFS master refuses the admin routes to a listed caller")
+
+    def dagster_login(self) -> None:
+        """The webserver's login proxy refuses a listed caller without the password (ADR-0013). `make forward` and the
+        other smoke checks cover the clients that pass."""
+        if "etl" not in self.profiles:
+            return
+        args = ("governance", "openmetadata-ingestion", "deploy/audit-writer", DAGSTER_NO_LOGIN)
+        got = self.run_as(*args).strip()
+        if got != "done":
+            self.fail(f"Dagster webserver, from a pod like openmetadata-ingestion: {got}")
+        self.ok("Dagster webserver refuses a listed caller without the password or with a wrong one")
 
     def run_as(self, profile: str, workload: str, image_of: str, script: str) -> str:
         """Run a script in a short-lived pod that NetworkPolicy takes for `workload`, whose own pods are Jobs that

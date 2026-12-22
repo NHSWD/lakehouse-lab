@@ -83,7 +83,8 @@ workloads:
   dagster-webserver:
     kind: Deployment
     image: lakehouse/dagster:1.13.33
-    command: [dagster-webserver, --host, 0.0.0.0, --port, "3000", --workspace, /opt/dagster/home/workspace.yaml]
+    # no login of its own: only the login proxy in this pod reaches it (ADR-0013)
+    command: [dagster-webserver, --host, 127.0.0.1, --port, "3001", --workspace, /opt/dagster/home/workspace.yaml]
     ports: {http: 3000}
     envFrom: [*config, {secretRef: {name: lakehouse-dagster-webserver}}]
     resources: {requests: {memory: 176Mi}, limits: {memory: 512Mi}}
@@ -95,6 +96,20 @@ workloads:
     volumes:
       - {name: dagster-config, configMap: {name: dagster-config}}
       - {name: storage, emptyDir: {}}
+      - {name: proxy-config, configMap: {name: dagster-proxy}}
+      - {name: proxy-tmp, emptyDir: {}}
+    sidecars:
+      - name: login-proxy # listens on the Service port
+        image: nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+        command: [nginx, -c, /etc/nginx/proxy.conf, -g, "daemon off;"]
+        env:
+          - {name: DAGSTER_PROXY_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-dagster-webserver, key: DAGSTER_PROXY_PASSWORD}}}
+        resources: {requests: {memory: 32Mi}, limits: {memory: 64Mi}}
+        securityContext: {runAsUser: 101, runAsGroup: 101, readOnlyRootFilesystem: true}
+        volumeMounts:
+          - {name: proxy-config, mountPath: /etc/nginx/proxy.conf, subPath: proxy.nginx.conf, readOnly: true}
+          - {name: proxy-config, mountPath: /etc/nginx/proxy.js, subPath: proxy.js, readOnly: true}
+          - {name: proxy-tmp, mountPath: /tmp}
     readinessProbe:
       httpGet: {path: /server_info, port: http}
       periodSeconds: 10

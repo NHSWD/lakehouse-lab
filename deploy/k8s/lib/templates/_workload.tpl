@@ -2,6 +2,7 @@
 lib.workloads renders every entry of .Values.workloads. An entry (key = the service name):
   kind: Deployment | StatefulSet | Job           (default Deployment)
   image, command, args, env (list), envFrom (list), workingDir
+  sidecars: [raw containers beside the main one, with the same default securityContext as initContainers]
   ports: {name: containerPort}                    published as a Service of the same name unless service: false
   resources: {requests: {memory}, limits: {memory}}   required
   readinessProbe, livenessProbe, startupProbe     raw Kubernetes probes
@@ -151,6 +152,11 @@ containers:
         {{- end }}
       {{- end }}
     {{- end }}
+  {{- range $w.sidecars }}
+  {{- $c := deepCopy . }}
+  {{- $_ := set $c "securityContext" (include "lib.merged" (dict "base" (include "lib.containerSecurity" $) "over" .securityContext) | fromYaml) }}
+  - {{- toYaml $c | nindent 4 }}
+  {{- end }}
 {{- end -}}
 
 {{- define "lib.deployment" -}}

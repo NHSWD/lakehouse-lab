@@ -142,6 +142,7 @@ class SmokeBase:
         self.network_policies_enforced()
         self.spark_connect_token()
         self.seaweedfs_auth()
+        self.dagster_login()
         self.not_published()
         self.no_secret_access()
         self.pod_security()

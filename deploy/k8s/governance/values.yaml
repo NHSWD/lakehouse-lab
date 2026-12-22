@@ -55,6 +55,9 @@ oauth2-proxy-dagster: &o2
   image: {registry: quay.io, repository: oauth2-proxy/oauth2-proxy, tag: "v7.15.6-alpine@sha256:398b6e2ee5b8c9d61ae8f099236568b9eae9cdc28f5645542bb1e03d57d477ed"}
   config: {existingSecret: oauth2-proxy-dagster}
   envFrom: [{configMapRef: {name: oauth2-proxy-dagster-env}}]
+  # sent as basic auth to the webserver's login proxy (ADR-0013)
+  extraEnv:
+    - {name: OAUTH2_PROXY_BASIC_AUTH_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-oauth2-proxy-dagster, key: DAGSTER_PROXY_PASSWORD}}}
   service: {portNumber: 4180}
   serviceAccount: {enabled: false, automountServiceAccountToken: false}
   podDisruptionBudget: {enabled: false}
@@ -66,6 +69,7 @@ oauth2-proxy-jupyter:
   fullnameOverride: oauth2-proxy-jupyter
   config: {existingSecret: oauth2-proxy-jupyter}
   envFrom: [{configMapRef: {name: oauth2-proxy-jupyter-env}}]
+  extraEnv: []
 
 opensearch:
   fullnameOverride: opensearch
@@ -224,6 +228,7 @@ workloads:
       - {name: OPENMETADATA_API, value: "http://openmetadata-server:8585/api"}
       - {name: DBT_MANIFEST, value: /data/manifest.json}
       - {name: DAGSTER_URL, value: "http://dagster-webserver:3000"}
+      - {name: DAGSTER_PROXY_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-openmetadata-ingestion, key: DAGSTER_PROXY_PASSWORD}}}
       - {name: SUPERSET_URL, value: "http://superset:8088"} # skipped when the bi profile is not installed
       - {name: KEYCLOAK_SVC_E2E_SECRET, valueFrom: {secretKeyRef: {name: lakehouse-openmetadata-ingestion, key: KEYCLOAK_SVC_E2E_SECRET}}}
       - {name: KEYCLOAK_SVC_OM_INGEST_SECRET, valueFrom: {secretKeyRef: {name: lakehouse-openmetadata-ingestion, key: KEYCLOAK_SVC_OM_INGEST_SECRET}}}

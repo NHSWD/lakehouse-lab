@@ -152,6 +152,19 @@ def test_container_ports_match_ports_toml(rendered, workload):
 
 
 @needs_charts
+def test_only_the_login_proxy_exposes_the_dagster_webserver(rendered):
+    """The webserver has no login (ADR-0013): it listens on loopback, and the proxy takes the Service port."""
+    web = pod_container(rendered["etl"], "Deployment", "dagster-webserver", "dagster-webserver")
+    command = dict(zip(web["command"][1::2], web["command"][2::2], strict=True))
+    assert command["--host"] == "127.0.0.1"
+    conf = (ROOT / "deploy/config/dagster/proxy.nginx.conf").read_text()
+    assert f"listen {CPORTS['dagster']};" in conf
+    assert set(re.findall(r"proxy_pass http://127\.0\.0\.1:(\d+)", conf)) == {command["--port"]}
+    proxy = pod_container(rendered["etl"], "Deployment", "dagster-webserver", "login-proxy")
+    assert [e["name"] for e in proxy["env"]] == ["DAGSTER_PROXY_PASSWORD"]
+
+
+@needs_charts
 def test_requests_never_exceed_limits_and_fit_the_quota(rendered):
     """The quota counts every pod that has not finished: the long-running ones plus, at worst, the largest Job.
     core is the exception: a fresh install creates both Polaris Jobs together."""

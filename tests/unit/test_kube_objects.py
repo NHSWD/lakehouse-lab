@@ -116,7 +116,7 @@ EXPECTED_KEYS = {
         "spark": f"{PIPELINE} {S3} SPARK_CONNECT_TOKEN",
         "dagster-daemon": f"DAGSTER_DB_PASSWORD KEYCLOAK_SVC_DAGSTER_SECRET KEYCLOAK_SVC_DBT_SECRET {PIPELINE} {S3} "
         "SPARK_CONNECT_TOKEN",
-        "dagster-webserver": "DAGSTER_DB_PASSWORD",
+        "dagster-webserver": "DAGSTER_DB_PASSWORD DAGSTER_PROXY_PASSWORD",
         "jupyterlab": f"JUPYTER_TOKEN KEYCLOAK_SVC_NOTEBOOKS_SECRET {PIPELINE} {S3} SPARK_CONNECT_TOKEN",
     },
     "governance": {
@@ -125,7 +125,9 @@ EXPECTED_KEYS = {
         "keycloak": "KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_DB_PASSWORD",
         "openmetadata": "OPENMETADATA_DB_PASSWORD OPENMETADATA_FERNET_KEY",
         "audit-writer": "AUDIT_INGEST_TOKEN KEYCLOAK_SVC_AUDIT_WRITER_SECRET",
-        "openmetadata-ingestion": "KEYCLOAK_SVC_E2E_SECRET KEYCLOAK_SVC_OM_INGEST_SECRET SUPERSET_OM_PASSWORD",
+        "oauth2-proxy-dagster": "DAGSTER_PROXY_PASSWORD",
+        "openmetadata-ingestion": "KEYCLOAK_SVC_E2E_SECRET KEYCLOAK_SVC_OM_INGEST_SECRET SUPERSET_OM_PASSWORD "
+        "DAGSTER_PROXY_PASSWORD",
     },
     "bi": {
         "bi-db": BI_OBS_DB,
@@ -142,7 +144,7 @@ EXPECTED_KEYS = {
         "obs-db": BI_OBS_DB,
         "grafana": "KEYCLOAK_CLIENT_GRAFANA_SECRET",
         "postgres-exporter": "EXPORTER_DB_PASSWORD",
-        "dagster-exporter": "KEYCLOAK_SVC_EXPORTER_SECRET",
+        "dagster-exporter": "KEYCLOAK_SVC_EXPORTER_SECRET DAGSTER_PROXY_PASSWORD",
     },
 }
 
@@ -176,7 +178,7 @@ def test_every_listed_key_exists_in_env(env_file):
 def test_charts_read_only_the_secrets_of_the_workload(profile):
     values = yaml.safe_load((ROOT / "deploy/k8s" / profile / "values.yaml").read_text())
     namespaces = {k8s.ns(p) for p in k8s.SUPPORTED}
-    names = lambda node: set(re.findall(r"lakehouse-(?!env\b)[a-z-]+", yaml.safe_dump(node))) - namespaces  # noqa: E731
+    names = lambda node: set(re.findall(r"lakehouse-(?!env\b)[a-z0-9-]+", yaml.safe_dump(node))) - namespaces  # noqa: E731
     assert names(values) == {secret_name(w) for w in WORKLOAD_SECRETS[profile]}
     for name, workload in values.get("workloads", {}).items():
         assert names(workload) == ({secret_name(name)} if name in WORKLOAD_SECRETS[profile] else set()), name
