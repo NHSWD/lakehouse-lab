@@ -33,6 +33,22 @@ rc=$?
 [ $rc = 124 ] && echo ok || echo "forbidden $3:$4 was not dropped (exit $rc)"
 """
 
+# exits non-zero unless the server answers UNAUTHENTICATED both times; the token is cut from the URL, never printed
+SPARK_REJECTS = """
+import os
+from pyspark.sql import SparkSession
+
+base = os.environ["SPARK_REMOTE"].split("/;")[0]
+for label, url in (("no", base), ("a wrong", base + "/;authorization=Bearer%20wrong")):
+    try:
+        SparkSession.builder.remote(url).create().sql("SELECT 1").first()
+    except Exception as e:
+        if "UNAUTHENTICATED" not in str(e):
+            raise
+    else:
+        raise SystemExit(f"Spark Connect answered a request with {label} token")
+"""
+
 
 class SecuritySmoke(SmokeBase):
     def items(self, kind: str) -> list[dict]:
@@ -43,11 +59,20 @@ class SecuritySmoke(SmokeBase):
         probes = [("core", "deploy/trino-coordinator", ("seaweedfs-s3", "8333", "postgres", "5432"))]
         if "etl" in self.profiles:  # across namespaces: a notebook must not reach the database server
             probes.append(("etl", "deploy/jupyterlab", ("trino", "8080", "postgres", "5432")))
+            # the Spark UI has no login: a Spark Connect client must not reach it (ADR-0013)
+            probes.append(("etl", "deploy/jupyterlab", ("spark", "15002", "spark", "4040")))
         for profile, target, args in probes:
             got = self.c.kubectl("-n", ns(profile), "exec", target, "--", "bash", "-c", PROBE, "bash", *args).strip()
             if got != "ok":
                 self.fail(f"NetworkPolicy, from {target}: {got}")
             self.ok(f"{target} reaches {args[0]}:{args[1]} and is blocked from {args[2]}:{args[3]}")
+
+    def spark_connect_token(self) -> None:
+        """From a listed caller (any other pod would only time out in the network): no token, no answer."""
+        if "etl" not in self.profiles:
+            return
+        self.sh("etl", "deploy/jupyterlab", SPARK_REJECTS, python=True)
+        self.ok("Spark Connect refuses a listed caller without the token or with a wrong one")
 
     def not_published(self) -> None:
         """Nothing leaves the cluster except through a port-forward."""

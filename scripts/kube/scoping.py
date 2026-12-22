@@ -5,6 +5,7 @@ from __future__ import annotations
 
 S3 = ("S3_ACCESS_KEY", "S3_SECRET_KEY")
 PIPELINE = ("POLARIS_PIPELINE_CLIENT_SECRET",)
+SPARK_CONNECT = ("SPARK_CONNECT_TOKEN",)  # the server and its two clients
 # scripts/bi_obs_db.sh creates both roles, in the bi and in the obs Job
 BI_OBS_DB = ("POSTGRES_PASSWORD", "SUPERSET_DB_PASSWORD", "EXPORTER_DB_PASSWORD")
 SUPERSET = ("SUPERSET_SECRET_KEY", "SUPERSET_DB_PASSWORD", "KEYCLOAK_CLIENT_SUPERSET_SECRET")
@@ -22,16 +23,17 @@ WORKLOAD_SECRETS: dict[str, dict[str, tuple[str, ...]]] = {
         "trino": (*PIPELINE, *S3, "KEYCLOAK_CLIENT_TRINO_SECRET", "TRINO_SHARED_SECRET", "AUDIT_INGEST_TOKEN"),
     },
     "etl": {
-        "spark": (*PIPELINE, *S3),
+        "spark": (*PIPELINE, *S3, *SPARK_CONNECT),
         "dagster-daemon": (
             "DAGSTER_DB_PASSWORD",
             "KEYCLOAK_SVC_DAGSTER_SECRET",
             "KEYCLOAK_SVC_DBT_SECRET",
             *PIPELINE,
             *S3,
+            *SPARK_CONNECT,
         ),
         "dagster-webserver": ("DAGSTER_DB_PASSWORD",),
-        "jupyterlab": ("JUPYTER_TOKEN", "KEYCLOAK_SVC_NOTEBOOKS_SECRET", *PIPELINE, *S3),
+        "jupyterlab": ("JUPYTER_TOKEN", "KEYCLOAK_SVC_NOTEBOOKS_SECRET", *PIPELINE, *S3, *SPARK_CONNECT),
     },
     "governance": {
         "governance-db": ("POSTGRES_PASSWORD", "KEYCLOAK_DB_PASSWORD", "OPENMETADATA_DB_PASSWORD"),

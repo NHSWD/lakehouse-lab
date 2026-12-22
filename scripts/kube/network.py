@@ -58,7 +58,8 @@ ALLOW: dict[str, list[tuple[tuple[int, ...], str]]] = {
             "dagster-daemon jupyterlab audit-writer openmetadata-ingestion cube prometheus dagster-exporter",
         ),
     ],
-    "spark": [((15002, 4040), "dagster-daemon jupyterlab")],
+    # the UI (4040) has no login, so no pod may reach it; `make forward` still does (ADR-0013)
+    "spark": [((15002,), "dagster-daemon jupyterlab")],
     "dagster-daemon": [((4000,), "dagster-webserver")],
     "dagster-webserver": [((3000,), "oauth2-proxy-dagster openmetadata-ingestion dagster-exporter")],
     "shop-api": [((8000,), "dagster-daemon")],
