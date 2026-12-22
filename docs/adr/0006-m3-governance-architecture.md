@@ -4,6 +4,7 @@
 - Tag: **team** (tool choices inside the approved M3 plan, #140; flagged in the next brief). The RAM numbers amend ADR-0002.
 - Date: 2026-12-15
 - Deciders: Staff Engineer
+- Note: Compose details here (paths, aliases, `mem_limit`) are historical: ADR-0011 made minikube the only deployment.
 - Inputs: `docs/milestones/M3.md`, `docs/research/0004-m3-governance.md` (measurements, pins, unknowns), ADR-0002, ADR-0005
 
 ## Context
