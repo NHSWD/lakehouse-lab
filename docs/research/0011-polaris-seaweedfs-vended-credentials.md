@@ -1,16 +1,76 @@
 # 0011 Can Polaris vend SeaweedFS STS credentials to Trino, Spark and DuckDB?
 
-Issue #361. Desk research only, 2026-12-22: nothing was run against the cluster, Docker or any server.
-Versions read: Polaris 1.9.1, SeaweedFS 4.57, Trino 484, Iceberg 1.12.0, duckdb-iceberg `f979b5b` (the commit DuckDB 2.0.1 pins).
-**[V]** = read in the source or page cited. **[R]** = a result someone else reported, not reproduced here. **[I]** = inference.
+Issue #361. Desk research and then a cluster spike, both 2026-12-22.
+Versions: Polaris 1.9.1, SeaweedFS 4.57, Trino 484, Spark 4.1.4 with Iceberg 1.12.0, DuckDB 2.0.1.
+In the desk sections: **[V]** = read in the source or page cited. **[R]** = a result someone else reported, not reproduced here. **[I]** = inference.
 
 ## Answer
-Nothing found rules it out. The pieces fit in source, and others report Polaris vending working against SeaweedFS 4.57
-[R]. No report covers Polaris 1.9.1 with Trino, Spark and DuckDB together, so the spike is still needed.
-Go on to the spike. One part of the repo conflicts with acceptance criterion 3 whatever the spike shows (the streaming checkpoint,
-below).
+**Yes.** Polaris vends SeaweedFS STS credentials, scoped to one table, and Trino, Spark and DuckDB each read and write
+with them and with no static S3 key. The deny tests passed. One limit: a CTAS in Trino or Spark that runs longer than the
+credential lifetime (default 1 hour) fails.
 
-## Findings
+## Spike results (cluster)
+Setup: a throwaway catalog and bucket (`spike_vend`, `spike-vend`); the `lakehouse` catalog was not touched. Trino and the
+900 s Polaris were temporary pods, with the Trino coordinator scaled to 0 to fit the core namespace quota. Afterwards the
+pods, catalog and bucket were removed and the coordinator scaled back to 1. S3 and STS calls used a stdlib SigV4 client.
+
+### STS and Polaris
+- SeaweedFS starts STS with no IAM config file (filer signing key), also after a pod restart; a session issued before the
+  restart still worked, still limited.
+- Polaris's `AssumeRole` is accepted with no `roleArn`. The session policy is 511 to 685 characters (cap 2048; the longest
+  case used a 65 character table name). Lifetime 3600 s. The response has key, secret, token, expiry, a storage credential
+  prefixed with the table location and `client.refresh-credentials-endpoint`.
+- An existing catalog can be updated in place: `PUT /catalogs/{name}` with `currentEntityVersion`, dropping
+  `stsUnavailable` and setting `kmsUnavailable: true`. Before the update, a load that asks for delegation returns 400.
+
+### Deny tests (passed)
+- Credentials for `gold.a_table`, pipeline and `data_scientist`: GET, PUT, DELETE, LIST and copy-from on a sibling
+  `gold.a_table_x`, another gold table and a silver table return 403. So do listing the bucket, the table path without its
+  trailing slash, and the warehouse and landing buckets.
+- `data_scientist`: GET and LIST own table allowed, PUT and DELETE 403; loading the silver table or its `/credentials` 403.
+- With a hand-written policy also: HEAD, tagging, multipart start, version and upload listing, bucket create, delete and
+  policy are denied; bulk delete is checked per key. `..` paths are rejected (400).
+- No escalation found: `AssumeRole` from a session, `CreateUser` and `CreateAccessKey` are 403. A malformed or empty policy
+  is rejected (400), not widened. `ListBuckets` returns an empty list; `ListAccessKeys` without a user returns 200 and an
+  empty list.
+
+### Engines (vended credentials only; Trino and Spark multipart writes included, files up to 30 MB)
+| Client | Passed |
+|---|---|
+| Trino 484 | CTAS (multipart), insert, merge, update, delete, join and insert across two tables, create or replace, rename, `optimize`, `expire_snapshots`, `remove_orphan_files`, `ANALYZE`, drop |
+| Spark | CTAS (multipart), append, merge, delete, join with a Trino table, create or replace, `rewrite_data_files`, `rewrite_manifests`, `expire_snapshots`, `remove_orphan_files` (`prefix_listing`, dry run), `DROP ... PURGE` |
+| DuckDB 2.0.1 | read Spark and Trino tables, create, insert, large insert, update, delete, CTAS, drop |
+
+DuckDB's `DROP TABLE` left the files in the bucket (it does not ask Polaris to purge [I]).
+
+Settings used: Trino `iceberg.rest-catalog.vended-credentials-enabled=true` and no `s3.aws-*`; Spark
+`header.X-Iceberg-Access-Delegation=vended-credentials` and no `s3.access-key-id`/`secret`; DuckDB `ATTACH` without
+`ACCESS_DELEGATION_MODE` and no S3 secret.
+
+### Refresh (lifetime set to 900 s)
+| Case | Result |
+|---|---|
+| Vended key used after 960 s, no refresh | 403 `InvalidAccessKeyId` |
+| Spark: 960 s insert into an existing table | pass |
+| Trino: 979 s insert into an existing table | pass |
+| DuckDB: same connection, and an open transaction, idle 960 s, then read and write | pass |
+| Trino: 991 s CTAS | **fail** at refresh |
+| Spark: 960 s CTAS | **fail** at refresh, table not created |
+
+The cause of both failures: the client refreshes through `.../tables/{table}/credentials`, and Polaris answers 404
+`NoSuchTableException` because a CTAS table is not committed yet. A new-table `CREATE OR REPLACE` is staged the same way
+[I]. A search found no upstream report of it. Spark also logs `Failed to refresh storage credentials ... Invalid
+credentials endpoint: null` during long writes; the insert still succeeded.
+
+So the lifetime bounds how long a CTAS (dbt table models included) may run. The default 1 hour is far above this lab's
+runs. `STORAGE_CREDENTIAL_DURATION_SECONDS` raises it (SeaweedFS accepts up to 12 hours [V], not tested).
+
+### Not tested
+The Dagster jobs, notebooks, dbt and streaming themselves; the real Trino coordinator with its OAuth and access control; a
+single DuckDB statement longer than the lifetime; orphan removal that actually deletes in Spark; a table with
+`write.data.path` or `write.metadata.path` set.
+
+## Desk research (before the spike)
 
 ### Polaris 1.9.1
 - With `stsUnavailable` unset, Polaris calls `AssumeRole` with an inline session policy built from the table's locations and the
@@ -67,23 +127,13 @@ DuckDB **writes** the client path I trust least.
 ADR-0003 cites an unresolved 403 report. Research 0002 records it as a CREATE TABLE failure **with** `stsUnavailable`; the lab's
 static setup has since worked, and I found nothing linking it to vending [I].
 
-## Only the spike can settle
-1. SeaweedFS in our all-in-one pod starts STS (no "Failed to load IAM configuration" in the log), also after a restart.
-2. Polaris 1.9.1's real `AssumeRole` call is accepted (signing, form encoding, session name), and the policy fits the cap.
-3. **Deny test:** credentials vended for one gold table cannot GET, PUT, DELETE or list another table's files, and cannot list the
-   bucket; `data_scientist` gets read only.
-4. Write paths per engine: Trino CTAS, merge, drop, `optimize` (as dbt and maintenance use them); Spark append, rewrite, expire,
-   orphan removal with multipart and bulk delete; DuckDB read, then create and insert.
-5. Listing with the policy's `s3:prefix` condition (`<table path>/*`): a client listing without the trailing slash is denied.
-6. Refresh in a run longer than the lifetime (set it to 900 s): Trino, Spark, DuckDB.
-7. An existing catalog: `catalog-init.sh` treats 409 as done, so `stsUnavailable` needs a catalog update or a reset.
-
-Cheapest order: 1 to 3 with `curl` and an S3 client before touching any engine. If 3 fails, stop and go to the executive.
-
 ## Recommendation
-Run the spike with no `roleArn`, no SeaweedFS IAM config file, `stsUnavailable` removed and `kmsUnavailable: true` (no KMS here;
-[I] not required without an account ID). If STS does not load, try an IAM config holding only `sts.signingKey`, and recheck
-authentication behaviour, since a config file changes it [V]. Plan the checkpoint move and the identity split in the ADR.
+Go on to the ADR amending ADR-0003:
+- Catalog: remove `stsUnavailable`, set `kmsUnavailable: true`; `catalog-init.sh` must update an existing catalog (it treats
+  409 as done). No `roleArn` and no SeaweedFS IAM config file.
+- Keep the 1 hour lifetime and record the CTAS limit.
+- Split the `lab` identity (Polaris keeps admin; clients get no warehouse access) and move the streaming checkpoint out of
+  the warehouse bucket (executive decision on #361). The split changes who Polaris signs as, so repeat the deny test on it.
 
 ## Sources (read 2026-12-22)
 - Polaris tag `apache-polaris-1.9.1`: `AwsCredentialsStorageIntegration.java`, `AwsStorageConfigurationInfo.java`,
