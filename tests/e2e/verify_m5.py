@@ -54,7 +54,7 @@ CUSTOMERS = {"dimensions": [f"dim_customer.{c}" for c in check_pii.COLUMNS], "li
 
 
 def backend() -> stack.K8s:
-    return stack.backend(("*",), {"BI_SSO": "true"})
+    return stack.backend(("*",))
 
 
 def probe(*args: str) -> dict:

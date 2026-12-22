@@ -171,7 +171,6 @@ def cluster(tmp_path, status: str):
 
     c = k8s.Cluster(runner=fake, root=tmp_path)
     c.guard = lambda: None
-    c.governance_installed = lambda: True
     return c, calls
 
 
@@ -192,11 +191,3 @@ def test_metadata_ingest_fails_with_the_log_when_the_job_fails(tmp_path, capsys)
     with pytest.raises(k8s.Refused, match="failed"):
         c.metadata_ingest(pause=0)
     assert "log line" in capsys.readouterr().out
-
-
-def test_metadata_ingest_needs_the_governance_release(tmp_path):
-    c, calls = cluster(tmp_path, "Complete")
-    c.governance_installed = lambda: False
-    with pytest.raises(k8s.Refused, match="make up"):
-        c.metadata_ingest()
-    assert not calls

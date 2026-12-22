@@ -66,8 +66,8 @@ re-encrypted: an older install is recreated by hand ("Upgrading an install made 
   `svc-superset` is not created (ADR-0007 s2: Superset reaches Trino only through Cube).
 - **Role mapping:** data_engineer -> Superset Admin, Grafana admin; analyst, regional_analyst, data_scientist -> Superset Alpha, Grafana Viewer;
   business_user -> Superset Gamma only; auditor -> Grafana Viewer, no Superset account. Superset (`superset_config.py`, `AUTH_ROLES_MAPPING`) and
-  Grafana (`GF_AUTH_GENERIC_OAUTH_*`, strict role path) refuse a user with no mapped role. SSO is on when `make up` installs `governance`
-  (`BI_SSO=true`); without it only the local Superset admin and the Grafana admin log in.
+  Grafana (`GF_AUTH_GENERIC_OAUTH_*`, strict role path) refuse a user with no mapped role. `make up` always installs `governance`, so
+  SSO is always on; the local Superset admin and the Grafana admin can log in too.
 - **Cube -> Trino:** `deploy/config/cube/cube.js` `driverFactory` opens the connection as `svc-cube` (Bearer, refreshed a minute before
   expiry) with the Trino user set to the persona. `rules.json` lets `service-account-svc-cube` impersonate only `BI_PERSONAS` (not the auditor,
   not `ai-agent`) and gives it no grants. `business_user` has gold SELECT with PII masked like `analyst`.

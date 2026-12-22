@@ -14,9 +14,7 @@ class ObsSmoke(SmokeBase):
     def obs(self) -> None:
         self.ready("obs")
         self.c.kubectl("-n", ns("obs"), "wait", "--for=condition=complete", "job/obs-db", "--timeout=60s")
-        want = ["prometheus", "kubelet-cadvisor", "postgres", "dagster-exporter", "polaris", "seaweedfs"]
-        if "governance" in self.profiles:
-            want.append("trino")
+        want = ["prometheus", "kubelet-cadvisor", "postgres", "dagster-exporter", "polaris", "seaweedfs", "trino"]
         self.prometheus(want)
         self.ok(f"Prometheus targets up ({', '.join(want)}), per-pod series from the kubelet, pg_up=1")
         self.exporter_sources()
@@ -46,9 +44,7 @@ class ObsSmoke(SmokeBase):
 
     def exporter_sources(self) -> None:
         """/metrics answers even when a source cannot be read, so check each source the profiles provide."""
-        for profile, source in (("etl", "dagster"), ("governance", "trino")):
-            if profile not in self.profiles:
-                continue
+        for source in (["dagster"] if "etl" in self.profiles else []) + ["trino"]:
             query = urllib.parse.quote(f'lakehouse_exporter_up{{source="{source}"}} == 1')
             collect = f"from orchestration import exporter as e; e.collect_{source}()"
             argv = ["-n", ns("obs"), "exec", "deploy/dagster-exporter", "--", "python", "-c", collect]

@@ -32,7 +32,8 @@ spike), **[I]** (inference) and **[U]** (untested) below carry over from it. Any
 serve Dagster and JupyterLab at the root path): `oauth2-proxy-dagster` on host port 8150 to `dagster-webserver:3000`,
 `oauth2-proxy-jupyter` on 8151 to `jupyterlab:8888` (websocket proxying on). Dagster and JupyterLab keep their direct ports so
 the `etl` profile works without `governance` (ADR-0002 s2); with `governance` up the demo uses 8150 and 8151. The direct ports stay
-an unauthenticated engineering path on 127.0.0.1: documented, not closed. Cookie secrets come from `.env`. [U] websocket and long
+an unauthenticated engineering path on 127.0.0.1: documented, not closed.
+(Amended by #345: `governance` is now part of every profile set, so there is no `etl` without it.) Cookie secrets come from `.env`. [U] websocket and long
 sessions are proved in P4.
 
 ### 3. Authorization in Trino, native principals in Polaris
@@ -68,8 +69,8 @@ sessions are proved in P4.
   principal (for example `data_scientist`, catalog role limited to `gold`) is denied a table load outside its grants. External
   IdP is not used: it needs a non-default authorizer such as OPA for new principals [V, docs]. **Follow-up:** `mixed` mode with
   Keycloak tokens and same-name principals, spiked before anyone promises it [U].
-- **Known limit (M3 decision 3):** masks are enforced in Trino only. Spark and DuckDB read files with Polaris credentials and
-  bypass them; non-engineering personas get no Polaris credentials.
+- **Known limit (M3 decision 3):** masks are enforced in Trino only. Spark and DuckDB read files with a static S3 key and
+  bypass them; Polaris authorizes only their catalog calls. Non-engineering personas get no Polaris credentials.
 
 ### 4. Metadata platform: OpenMetadata 2.1.1 with OpenSearch 3.4.0
 - Server `openmetadata/server:2.1.1` (`-Xmx768m`, 1536 MiB limit), OpenSearch 3.4.0 (`-Xms512m -Xmx512m`, security plugin off,

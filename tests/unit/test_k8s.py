@@ -86,13 +86,10 @@ def test_profiles_normalise_with_core_first(raw):
     assert k8s.normalize_profiles(raw)[0] == "core"
 
 
-@pytest.mark.parametrize("raw", ["etl", "etl,bi", "core obs etl", "governance,etl"])
-def test_etl_always_brings_governance_once(raw):
-    assert k8s.normalize_profiles(raw).count("governance") == 1
-
-
-def test_only_etl_brings_governance():
-    assert "governance" not in k8s.normalize_profiles("core,bi,ai,obs")
+@pytest.mark.parametrize("raw", ["", "core", "etl", "bi,ai,obs", "core obs etl", "governance,etl"])
+def test_every_profile_set_has_core_and_governance_once(raw):
+    names = k8s.normalize_profiles(raw)
+    assert names.count("core") == 1 and names.count("governance") == 1
 
 
 def test_every_allowed_profile_set_fits_the_budget():
@@ -142,8 +139,7 @@ def test_secrets_split_from_plain_values():
             "CPORT_SPARK_UI": "4040",
             "CPORT_SPARK_CONNECT": "15002",
             "POLARIS_CATALOG": "lakehouse",
-        },
-        ["core"],
+        }
     )
     assert {"S3_SECRET_KEY", "JUPYTER_TOKEN", "S3_ACCESS_KEY", "POLARIS_DB_PASSWORD"} == set(secret)
     assert plain["POLARIS_CATALOG"] == "lakehouse" and plain["PORT_TRINO"] == "8090"
@@ -397,7 +393,7 @@ def test_up_replaces_no_pod_of_a_new_release(tmp_path, monkeypatch):
 
 
 def up_with_env(tmp_path, monkeypatch, mode: str, releases: str = "lh-core\n") -> list:
-    """`up core` with BI_SSO=`mode`; returns the pods it deleted."""
+    """`up core` with SOME_KEY=`mode`; returns the pods it deleted."""
     deleted = []
 
     def pod(name, **container):
@@ -434,7 +430,7 @@ def up_with_env(tmp_path, monkeypatch, mode: str, releases: str = "lh-core\n") -
     monkeypatch.setattr(c, "sync_images", lambda profiles: [])
     n = "lakehouse-core"
     objs = [
-        {"kind": "ConfigMap", "metadata": {"name": "lakehouse-env", "namespace": n}, "data": {"BI_SSO": mode}},
+        {"kind": "ConfigMap", "metadata": {"name": "lakehouse-env", "namespace": n}, "data": {"SOME_KEY": mode}},
         {"kind": "Secret", "metadata": {"name": "lakehouse-secrets", "namespace": n}, "data": {"P": "eA=="}},
     ]
     monkeypatch.setattr(c, "config_objects", lambda profiles: objs)

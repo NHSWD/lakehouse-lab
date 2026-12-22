@@ -4,8 +4,8 @@
 > runs the whole dbt project, which needs every bronze table. This page describes the M1 slice (orders to gold) it still contains.
 
 The path: orders generator -> landing bucket -> Spark `bronze.orders` -> dbt `silver`/`gold` -> Dagster runs it all;
-Trino and DuckDB read the gold tables through Polaris. Profiles `core` + `etl` + `governance` (`etl` always brings
-`governance`: Trino asks for a Keycloak login), 19.25 GiB of memory quota (`deploy/budgets.toml`).
+Trino and DuckDB read the gold tables through Polaris. Profiles `core` + `etl` + `governance` (`governance` is in
+every set: Trino asks for a Keycloak login), 19.25 GiB of memory quota (`deploy/budgets.toml`).
 
 ## Prerequisites
 Docker Desktop, minikube, `kubectl`, Helm and `uv`; `make deps` once for the chart dependencies. Check the tools and the Docker VM
