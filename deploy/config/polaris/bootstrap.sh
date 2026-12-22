@@ -16,9 +16,16 @@ mask() {
     printf '%s\n' "$out$line"
   done
 }
+# The credentials reach the tool in a private file (YAML, written by shell builtins), never as an argument.
+quoted() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
+umask 077
 rc_file=$(mktemp)
+credentials=$(mktemp)
+trap 'rm -f "$rc_file" "$credentials"' EXIT
+printf '"%s": {"client-id": "%s", "client-secret": "%s"}\n' "$(quoted "${POLARIS_REALM:?}")" \
+  "$(quoted "${POLARIS_ROOT_CLIENT_ID:?}")" "$(quoted "$secret")" > "$credentials"
 # shellcheck disable=SC2086  # JAVA_OPTS_APPEND is a list of flags
-{ java ${JAVA_OPTS_APPEND:-} -jar /deployments/polaris-admin-tool.jar bootstrap -r "${POLARIS_REALM:?}" \
-    -c "${POLARIS_REALM},${POLARIS_ROOT_CLIENT_ID},${POLARIS_ROOT_CLIENT_SECRET}" 2>&1; echo $? > "$rc_file"; } \
+{ java ${JAVA_OPTS_APPEND:-} -jar /deployments/polaris-admin-tool.jar bootstrap -f "$credentials" 2>&1
+  echo $? > "$rc_file"; } \
   | mask
 exit "$(cat "$rc_file")"
