@@ -103,6 +103,11 @@ def secret_volumes(spec: dict) -> Iterator[str]:
     return (f"Secret/{v['secret']['secretName']}" for v in spec.get("volumes", []) if "secret" in v)
 
 
+def prometheus_checksum(objs: Sequence[dict]) -> str:
+    data = next(o["data"] for o in objs if o["metadata"]["name"] == "lh-obs-prometheus-config")
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
 SURGING = {"core": ("polaris", "trino-coordinator"), "governance": ("openmetadata",)}
 
 
@@ -371,6 +376,10 @@ class Cluster(Images, Metadata, Objects):
                     ("http-event-listener\\.properties", t / "http-event-listener.properties"),
                 ):
                     args += ["--set-file", f"trino.coordinator.additionalConfigFiles.{key}={src}"]
+            if p == "obs":
+                # Prometheus reads its config and the kubelet certificate at start: a change must replace the pod
+                checksum = prometheus_checksum(objs)
+                args += ["--set-string", f"prometheus.server.podAnnotations.checksum/config={checksum}"]
             with step(f"release lh-{p}"):
                 self.pin_recreate(p)  # before: an upgrade would otherwise surge a pod past the namespace quota
                 now = digests.get(ns(p), {})

@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import gen_env  # noqa: E402
 import k8s  # noqa: E402
+from kube.common import NODE, Refused  # noqa: E402
 from kube.objects import jwt_key_pair  # noqa: E402
 from kube.scoping import WORKLOAD_SECRETS, secret_name  # noqa: E402
 
@@ -24,9 +25,19 @@ def env_file(tmp_path_factory):
     return tmp / ".env"
 
 
+CERT = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
+
+
+def node(argv, stdin, timeout):
+    """Only `minikube ssh` for the kubelet certificate answers; it ends lines as an ssh terminal does."""
+    if argv[0] == "minikube" and "ssh" in argv:
+        return 0, CERT.replace("\n", "\r\n") + "\r\n", ""
+    return 1, "", ""
+
+
 def render(env_file, monkeypatch, profiles) -> dict:
     monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env_file))
-    objs = k8s.Cluster(runner=lambda *a: (1, "", "")).config_objects(profiles)
+    objs = k8s.Cluster(runner=node).config_objects(profiles)
     out = {(o["kind"], o["metadata"]["namespace"], o["metadata"]["name"]): o for o in objs}
     assert len(out) == len(objs), "an object is rendered twice"
     return out
@@ -61,6 +72,32 @@ def test_trino_login_prometheus_trino_job_and_grafana_sso_are_always_on(env_file
     assert trino == (ROOT / "deploy/config/trino/config.properties").read_text()
     assert "/etc/prom-secrets/svc-prom.secret" in prometheus and "/tmp/svc-prom" not in prometheus
     assert o["ConfigMap", "lakehouse-obs", "grafana-env"]["data"]["GF_AUTH_GENERIC_OAUTH_ENABLED"] == "true"
+
+
+def test_prometheus_verifies_the_kubelet_with_the_nodes_certificate(env_file, monkeypatch):
+    data = render(env_file, monkeypatch, k8s.normalize_profiles("obs"))[
+        "ConfigMap", "lakehouse-obs", "lh-obs-prometheus-config"
+    ]["data"]
+    jobs = {j["job_name"]: j for j in yaml.safe_load(data["prometheus.yml"])["scrape_configs"]}
+    assert jobs["kubelet-cadvisor"]["tls_config"] == {"ca_file": "/etc/config/kubelet.crt", "server_name": NODE}
+    assert data["kubelet.crt"] == CERT + "\n"
+
+
+@pytest.mark.parametrize("answer", ["", "cat: kubelet.crt: No such file", CERT + "\n-----BEGIN PRIVATE KEY-----"])
+def test_up_refuses_a_node_answer_that_is_not_only_a_certificate(answer):
+    with pytest.raises(Refused):
+        k8s.Cluster(runner=lambda *a: (0, answer, "")).kubelet_certificate()
+
+
+def test_prometheus_cluster_role_reads_no_config_maps_or_secrets():
+    chart = ROOT / "deploy/k8s/obs"
+    assert yaml.safe_load((chart / "values.yaml").read_text())["prometheus"]["rbac"] == {"create": False}
+    text = (chart / "templates/prometheus-rbac.yaml").read_text().replace("{{ .Release.Namespace }}", "lakehouse-obs")
+    role, binding = yaml.safe_load_all(text)
+    resources = {r for rule in role["rules"] for r in rule.get("resources", [])}
+    assert "nodes/metrics" in resources and not resources & {"configmaps", "secrets", "nodes/proxy", "*"}
+    assert {v for rule in role["rules"] for v in rule["verbs"]} == {"get", "list", "watch"}
+    assert binding["roleRef"]["name"] == role["metadata"]["name"]
 
 
 # every workload's secret keys, written out apart from scripts/kube/scoping.py so that widening one there fails here
