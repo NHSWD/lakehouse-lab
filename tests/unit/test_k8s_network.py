@@ -358,6 +358,7 @@ def test_smoke_probes_the_master_from_a_pod_taken_for_a_listed_caller():
     SecuritySmoke(cluster, ["core"]).seaweedfs_auth()
     (manifest,) = [json.loads(stdin) for args, stdin in cluster.calls if args[2] == "apply"]
     assert manifest["metadata"]["labels"]["app.kubernetes.io/name"] in ALLOW["seaweedfs"][1][1].split()
+    assert manifest["spec"]["securityContext"]["seccompProfile"] == {"type": "RuntimeDefault"}
     assert cluster.calls[-1][0][2:4] == ("delete", "pod")
 
 
