@@ -54,7 +54,7 @@ More diagrams are in [the architecture overview](docs/architecture.md).
 ## Quick start
 
 You need an Apple Silicon Mac with a 22 GiB Docker Desktop VM, 20 GB free on its disk, `minikube`, `kubectl`, `helm`,
-`kustomize` and `uv`.
+`kustomize`, `uv` and Python 3.12 or newer as `python3` (the one that ships with macOS is too old).
 
 ```sh
 make doctor                  # check the machine
