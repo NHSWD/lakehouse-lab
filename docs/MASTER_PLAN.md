@@ -53,7 +53,7 @@ Agent definitions live in `.claude/agents/`. Each file has frontmatter (name, de
 3. **Execution**: the Staff Engineer launches sub-agents (in parallel where independent), each in its own git worktree and Conventional Branch (see below). Agents consult the architect by returning a structured "question/blocker" result rather than guessing on cross-cutting matters.
    Commits follow Conventional Commits 1.0.0 and branches follow Conventional Branch (`feature/make-doctor`); the role is carried by the `agent:<role>` label and an `Agent: <role>` commit trailer. Recorded in ADR-0001, enforced in CI and `make pr-ready`.
 4. **Self-verification**: a dev agent must run lint, unit tests and the relevant smoke test before opening a PR, and fill in the PR template (what changed, how it was tested, docs touched, RAM impact).
-5. **Review**: qa-reviewer reviews and runs integration tests. If the stack is needed, it takes the stack lock (`make stack-lock`). Up to 3 fix loops, then it escalates.
+5. **Review**: qa-reviewer reviews and runs integration tests. If the stack is needed, it takes the stack lock (`make stack-lock`). Up to 2 fix loops, then it escalates.
 6. **Ready-for-merge gate**: the Staff Engineer runs `make pr-ready PR=<n>`, a script over `gh`. A PR counts as ready only if **every** check passes:
    - all required CI checks are green on the latest commit, and the branch is up to date with `main`;
    - the QA verdict is `APPROVED` on the **latest commit SHA**, recorded as a structured QA comment plus the `qa:approved` label (an authored push invalidates the verdict; merges of `main` into the PR do not when the changed-file fingerprint `QA-Diff` is unchanged and CI is green on the new head, ADR-0004);

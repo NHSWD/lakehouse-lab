@@ -29,7 +29,7 @@ effective persona, `agent_account` is set when they differ (`ai-agent` running a
 `analyst`, agent_account `ai-agent`); `masked` and `filtered` say whether a mask or row filter applied; `tables` is JSON with the
 columns read and the expressions; `state` is `FINISHED`/`FAILED` for a query and the Keycloak event type for a login
 (`LOGIN`, `LOGIN_ERROR`, `LOGOUT`, `CLIENT_LOGIN`, `CLIENT_LOGIN_ERROR`; `principal` is the username).
-`python3 governance/check_audit.py` proves it end to end (also run by `sh scripts/smoke_governance.sh`).
+`python3 governance/check_audit.py` proves it end to end (also run by `make smoke PROFILES=etl,governance`).
 Decisions the ADR left to G3:
 - **Keycloak route:** the admin events API, polled every 5 s with the writer's own client (no extra container or SPI). Keycloak 26.8 needs
   the `kc-admin-api` client scope on a service account that calls the admin API; without it the call is a 401.

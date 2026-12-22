@@ -43,6 +43,6 @@ inconsistencies you found.
 - Agents never merge, approve or push to `main`. The user merges.
 - Hold `make stack-lock` while using Docker or the cluster; `make stack-unlock` after, even on failure.
 - Never run `make reset` or `minikube delete` unless the user asked for it in this task.
-- Stay within the RAM budget in ADR-0002 (`make up` refuses above 24 GiB).
+- Stay within the RAM budget in `deploy/budgets.toml` (`make up` refuses when pod requests do not fit the VM).
 - Scope, security, secrets or cost doubts: do not guess. Subagents return `RESULT: BLOCKED` with options.
 - Subagents reply in 15 lines or fewer and quote only failing lines.
