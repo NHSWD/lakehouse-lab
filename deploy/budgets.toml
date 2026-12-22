@@ -4,7 +4,7 @@
 # with MemTotal taken from [k8s] mem_total_gib. [profiles] are the namespace quotas (limits.memory), [k8s.requests]
 # the request quotas; neither is a measurement. The comment on each line records later changes.
 
-[profiles] # per-profile limits.memory quota, ADR-0002 s2; `core` is always selected
+[profiles] # per-profile limits.memory quota, ADR-0002 s2; `core` and `governance` are always selected
 core = 6.25 # ADR-0002 amendments: 5.5 in M3 (2026-12-15), 6 after M4, 6.25 at M6 close (2026-12-20: Trino 3328 MiB); Trino 3520 MiB since #313, same quota
 etl = 7 # ADR-0002 amendments: 8 in M2 (2026-12-14), 7 in M3 (2026-12-15, trimmed from M2 measurements); Spark 3456 MiB since #313, same quota
 governance = 6 # ADR-0006: Keycloak, OpenMetadata + OpenSearch, one-shots, proxies, audit writer (no slack inside)
@@ -34,11 +34,11 @@ obs = 0.75
 
 # Documented combinations (ADR-0002 s2), each checked by `scripts/k8s.py budget` in CI.
 [[combination]]
-name = "core only"
-profiles = ["core"]
+name = "base (core and governance)"
+profiles = ["core", "governance"]
 
 [[combination]]
-name = "M1/M2 demo and M3" # etl always brings governance (#341)
+name = "M1/M2 demo and M3"
 profiles = ["core", "etl", "governance"]
 
 [[combination]]

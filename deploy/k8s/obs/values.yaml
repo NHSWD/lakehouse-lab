@@ -2,7 +2,7 @@
 # limits and ports against scripts/k8s.py, the Dockerfiles, deploy/ports.toml and deploy/budgets.toml. Requests are the measured peak
 # (docs/runbooks/m5.md) x 1.25 rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
 # Upstream charts: prometheus (server only, config from the ConfigMap lh-obs-prometheus-config that scripts/k8s.py renders from
-# deploy/k8s/obs/prometheus.yml.tmpl and, with governance, deploy/config/prometheus/trino.yml.tmpl), grafana (dashboards from the
+# deploy/k8s/obs/prometheus.yml.tmpl and deploy/config/prometheus/trino.yml.tmpl), grafana (dashboards from the
 # ConfigMap grafana-dashboards, containers.json is deploy/k8s/obs/dashboards/containers-k8s.json, ADR-0010 s9) and prometheus-postgres-exporter.
 # Own template: dagster-exporter. cAdvisor is dropped: the kubelet already serves the same series (ADR-0010 s9).
 
@@ -58,7 +58,7 @@ grafana:
     GF_USERS_ALLOW_SIGN_UP: "false"
     GF_ANALYTICS_REPORTING_ENABLED: "false"
     GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
-  envFromConfigMaps: [{name: grafana-env}] # BI_SSO and the Keycloak URLs, rendered by scripts/k8s.py
+  envFromConfigMaps: [{name: grafana-env}] # Grafana's OAuth settings and the Keycloak URLs, rendered by scripts/k8s.py
   envValueFrom:
     GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: {secretKeyRef: {name: lakehouse-grafana, key: KEYCLOAK_CLIENT_GRAFANA_SECRET}}
 

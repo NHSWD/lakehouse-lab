@@ -193,7 +193,6 @@ def demo(orders: int, days: int, events: int, skip_pipeline: bool, skip_eval: bo
 
 
 def main(argv: list[str] | None = None) -> int:
-    os.environ.setdefault("BI_SSO", "true")
     p = argparse.ArgumentParser(description="Run and verify the M5 demo.")
     p.add_argument("--orders", type=int, default=gen.DEFAULT_ORDERS)
     p.add_argument("--days", type=int, default=demo_m2.DEFAULT_DAYS, help="simulated days after the history")

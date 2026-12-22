@@ -32,7 +32,8 @@ spike), **[I]** (inference) and **[U]** (untested) below carry over from it. Any
 serve Dagster and JupyterLab at the root path): `oauth2-proxy-dagster` on host port 8150 to `dagster-webserver:3000`,
 `oauth2-proxy-jupyter` on 8151 to `jupyterlab:8888` (websocket proxying on). Dagster and JupyterLab keep their direct ports so
 the `etl` profile works without `governance` (ADR-0002 s2); with `governance` up the demo uses 8150 and 8151. The direct ports stay
-an unauthenticated engineering path on 127.0.0.1: documented, not closed. Cookie secrets come from `.env`. [U] websocket and long
+an unauthenticated engineering path on 127.0.0.1: documented, not closed.
+(Amended by #345: `governance` is now part of every profile set, so there is no `etl` without it.) Cookie secrets come from `.env`. [U] websocket and long
 sessions are proved in P4.
 
 ### 3. Authorization in Trino, native principals in Polaris

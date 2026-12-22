@@ -1,5 +1,5 @@
 # Prometheus scrape config for Kubernetes (ADR-0010 s9). scripts/k8s.py fills the ${CPORT_*} placeholders from .env and puts the
-# result in the ConfigMap lh-obs-prometheus-config; with governance it appends deploy/config/prometheus/trino.yml.tmpl (the Trino job
+# result in the ConfigMap lh-obs-prometheus-config; it also appends deploy/config/prometheus/trino.yml.tmpl (the Trino job
 # stays the last section). The kubelet serves the cAdvisor series per pod, and targets use short
 # service names (ExternalName Services in this namespace).
 global:
