@@ -4,7 +4,8 @@
 > runs the whole dbt project, which needs every bronze table. This page describes the M1 slice (orders to gold) it still contains.
 
 The path: orders generator -> landing bucket -> Spark `bronze.orders` -> dbt `silver`/`gold` -> Dagster runs it all;
-Trino and DuckDB read the gold tables through Polaris. Profiles `core` + `etl`, a 14 GiB `mem_limit` budget (ADR-0002).
+Trino and DuckDB read the gold tables through Polaris. Profiles `core` + `etl` + `governance` (`etl` always brings
+`governance`: Trino asks for a Keycloak login), 19.25 GiB of memory quota (`deploy/budgets.toml`).
 
 ## Prerequisites
 Docker Desktop, minikube, `kubectl`, Helm and `uv`; `make deps` once for the chart dependencies. Check the tools and the Docker VM
@@ -14,7 +15,7 @@ with `make doctor`. Stop `make forward` first: the demo opens its own port forwa
 ```sh
 make sync            # once
 make stack-lock      # only if agents or other worktrees share this machine
-make demo-m1         # `make up` for core+etl on minikube, then runs the slice, verifies it
+make demo-m1         # `make up` for core+etl+governance on minikube, then runs the slice, verifies it
 make down                # removes the releases, keeps the data
 make stack-unlock
 ```
@@ -39,7 +40,7 @@ Memory is sampled with `kubectl top` during and after the run and compared with 
 reported, not a failure: more than 15% over budget calls for an ADR-0002 amendment.
 
 ## Clean state
-This **deletes all lakehouse data** (volumes `lakehouse_*`) and keeps `.env`:
+This **deletes all lakehouse data** and `.env`. The next `make up` generates a new one, so first copy out any values you added yourself:
 ```sh
 make reset CONFIRM=yes   # deletes the minikube cluster, the data volumes and .env
 make demo-m1
