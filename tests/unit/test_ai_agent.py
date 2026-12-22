@@ -8,6 +8,8 @@ from unittest import mock
 import httpx
 import jwt
 import pytest
+from anthropic.types import Message, TextBlock, Usage
+from langchain_anthropic import ChatAnthropic
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage
 
@@ -300,12 +302,23 @@ def test_factory_defaults_to_ollama_and_anthropic_is_off_without_a_key():
     assert factory.get_embeddings(env).model == env["OLLAMA_EMBED_MODEL"]
 
 
-def test_anthropic_adapter_is_built_but_never_called():
-    with mock.patch("langchain_anthropic.ChatAnthropic") as chat:
-        env = {"AI_LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "k", "ANTHROPIC_MODEL": "m"}
-        model = factory.get_chat_model(env)
-    chat.assert_called_once()
-    assert model is chat.return_value and not chat.return_value.invoke.called
+def test_anthropic_model_from_env_example_builds_and_invokes_without_parameter_errors():
+    example = gen_env.read_values((ROOT / ".env.example").read_text())
+    env = {**example, "AI_LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "fake-key"}
+    reply = Message(
+        id="msg_1",
+        type="message",
+        role="assistant",
+        model=env["ANTHROPIC_MODEL"],
+        content=[TextBlock(type="text", text="ok")],
+        usage=Usage(input_tokens=1, output_tokens=1),
+    )
+    # only the HTTP call is replaced: the real class still validates the parameters and builds the request
+    with mock.patch.object(ChatAnthropic, "_create") as send:
+        send.return_value.parse.return_value = reply
+        assert factory.get_chat_model(env).invoke("hi").content == "ok"
+    payload = send.call_args.args[0]
+    assert payload["model"] == env["ANTHROPIC_MODEL"] and "temperature" not in payload
 
 
 def test_chunking_and_collect_are_deterministic_and_bounded(tmp_path):
