@@ -17,25 +17,32 @@ class ObsSmoke(SmokeBase):
         want = ["prometheus", "kubelet-cadvisor", "postgres", "dagster-exporter", "polaris", "seaweedfs"]
         if "governance" in self.profiles:
             want.append("trino")
-        code = (
-            "import json, time, urllib.parse as p, urllib.request as u\n"
-            f"want = {want!r}\n"
-            "def up():\n    d = json.load(u.urlopen('http://prometheus:9090/api/v1/targets', timeout=20))['data']['activeTargets']\n"  # noqa: E501
-            "    return {t['labels']['job']: t['health'] for t in d}\n"
-            "end = time.time() + 180\n"
-            "while True:\n    got = up()\n    bad = [j for j in want if got.get(j) != 'up']\n"
-            "    if not bad or time.time() > end:\n        break\n    time.sleep(10)\n"
-            "assert not bad and set(got.values()) == {'up'}, (bad, got)\n"
-            'for q in (\'sum(container_memory_working_set_bytes{namespace="lakehouse-obs",container!=""})\',\n'
-            '          \'container_memory_working_set_bytes{namespace="lakehouse-core",pod=~"postgres-.*"}\',\n'
-            "          'pg_up == 1'):\n"
-            "    res = json.load(u.urlopen('http://prometheus:9090/api/v1/query?query=' + p.quote(q), timeout=20))['data']['result']\n"  # noqa: E501
-            "    assert res and float(res[0]['value'][1]) > 0, (q, res)\n"
-        )
-        self.py("obs", "deploy/dagster-exporter", code)
+        self.prometheus(want)
         self.ok(f"Prometheus targets up ({', '.join(want)}), per-pod series from the kubelet, pg_up=1")
         self.exporter_sources()
         self.grafana()
+
+    def prometheus(self, want: list[str]) -> None:
+        """Targets and series, asked from the host: no pod but Grafana may call Prometheus (scripts/kube/network.py)."""
+        end = time.time() + 180
+        while True:
+            targets = self.get_json(self.url("prometheus", "/api/v1/targets"))["data"]["activeTargets"]
+            got = {t["labels"]["job"]: t["health"] for t in targets}
+            bad = [j for j in want if got.get(j) != "up"]
+            if not bad or time.time() > end:
+                break
+            time.sleep(10)
+        if bad or set(got.values()) != {"up"}:
+            self.fail(f"Prometheus targets not up: {bad}, {got}")
+        for q in (
+            'sum(container_memory_working_set_bytes{namespace="lakehouse-obs",container!=""})',
+            'container_memory_working_set_bytes{namespace="lakehouse-core",pod=~"postgres-.*"}',
+            "pg_up == 1",
+        ):
+            path = f"/api/v1/query?query={urllib.parse.quote(q)}"
+            res = self.get_json(self.url("prometheus", path))["data"]["result"]
+            if not (res and float(res[0]["value"][1]) > 0):
+                self.fail(f"Prometheus query {q}: {res}")
 
     def exporter_sources(self) -> None:
         """/metrics answers even when a source cannot be read, so check each source the profiles provide."""

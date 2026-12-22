@@ -29,6 +29,7 @@ from .common import (
 )
 from .images import Images
 from .metadata import Metadata
+from .network import OWNER, network_policies
 from .objects import Objects
 from .render import (
     alias_map,
@@ -52,6 +53,8 @@ def step(name: str) -> Iterator[None]:
         print(f"step {name}: {time.monotonic() - began:.0f}s", flush=True)
 
 
+# the CNI that enforces our NetworkPolicies (ADR-0010 s4); minikube's default for this driver and runtime, pinned
+CNI = "--cni=kindnet"
 MANIFESTS = "/etc/kubernetes/manifests"
 CONTROL_PLANE = ("etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler")
 
@@ -230,7 +233,7 @@ class Cluster(Images, Metadata, Objects):
         cpus = self.node_cpus()
         if older:
             self.prepare_upgrade(version, cpus, record)
-        self.boot(KUBERNETES_VERSION, cpus, [encryption.EXTRA_CONFIG, kubelet.EXTRA_CONFIG] if create else [])
+        self.boot(KUBERNETES_VERSION, cpus, [CNI, encryption.EXTRA_CONFIG, kubelet.EXTRA_CONFIG] if create else [])
         if record.exists():
             self.check_upgrade(record)
 
@@ -336,6 +339,10 @@ class Cluster(Images, Metadata, Objects):
                 for o in (render_namespace(p), render_quota(p, self.budgets), render_limitrange(p, self.budgets))
             ]
         )
+        # also for namespaces of an earlier `up` with more profiles, so their rules do not go stale
+        existing = self.kubectl("get", "namespaces", "-o", "name").split()
+        policies = network_policies([p for p in SUPPORTED if p in profiles or f"namespace/{ns(p)}" in existing])
+        self.apply(*policies)  # before the releases, so no pod ever starts unprotected
         if "governance" in profiles:
             self.ensure_om_jwt_keys()
         with step("images"):
@@ -392,7 +399,33 @@ class Cluster(Images, Metadata, Objects):
                 "--timeout=10m",
             )
         self.remove_shared_secrets(profiles)
+        # only now: until the releases are upgraded, pods of a renamed workload still need their old policy
+        # not where a release was left as it is: its pods may run under a name the current policies no longer have
+        prunable = [ns(p) for p in SUPPORTED if p in profiles or self.has_no_release(p)]
+        self.prune_network_policies(prunable, keep=policies)
         return profiles
+
+    def has_no_release(self, profile: str) -> bool:
+        """True only if helm says so: a failed or timed-out question counts as "there may be one"."""
+        argv = ["helm", "--kube-context", CONTEXT, "status", f"lh-{profile}", "-n", ns(profile)]
+        rc, _, err = self.run(argv, None, 60)
+        return rc != 0 and "release: not found" in err
+
+    def prune_network_policies(self, namespaces: Sequence[str], keep: Sequence[dict] = ()) -> None:
+        """Delete the policies this project owns (label `OWNER`) in `namespaces`, except those in `keep`."""
+        kept = {(o["metadata"]["namespace"], o["metadata"]["name"]) for o in keep}
+        out = self.kubectl(
+            "get",
+            "networkpolicy",
+            "-A",
+            "-l",
+            f"{OWNER}=true",
+            "-o",
+            'jsonpath={range .items[*]}{.metadata.namespace} {.metadata.name}{"\\n"}{end}',
+        )
+        for namespace, name in (line.split() for line in out.splitlines() if line.strip()):
+            if namespace in namespaces and (namespace, name) not in kept:
+                self.kubectl("-n", namespace, "delete", "networkpolicy", name, "--ignore-not-found")
 
     def remove_shared_secrets(self, profiles: Sequence[str]) -> None:
         """Delete what clusters from before per-workload Secrets still hold: the all-keys `lakehouse-secrets`, and the
@@ -449,7 +482,8 @@ class Cluster(Images, Metadata, Objects):
             if rc == 0:
                 # wait for the pods too, so a following `up` finds the quota free
                 self.helm("uninstall", f"lh-{p}", "-n", ns(p), "--cascade", "foreground", "--wait")
-        print("down: releases removed (volumes, namespaces and secrets are kept)")
+        self.prune_network_policies([ns(p) for p in profiles])  # after the pods are gone
+        print("down: releases and network policies removed (volumes, namespaces and secrets are kept)")
 
     def reset(self) -> None:
         if os.environ.get("CONFIRM") != "yes":
