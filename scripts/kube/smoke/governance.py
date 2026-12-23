@@ -17,10 +17,11 @@ OTHER_PERSONAS = ("analyst", "regional_analyst", "data_scientist", "auditor", "b
 # Runs in the OpenMetadata pod, the one listed caller of OpenSearch. The requests go to nc on stdin, so no password is
 # in a process's arguments. Prints a status line per refused request, then the health answer with OpenMetadata's login.
 OPENSEARCH_LOGINS = r"""
+user=$(printf %s "$ELASTICSEARCH_USER" | tr -d '"') # the chart puts quotes around it, for OpenMetadata's YAML
 ask() { # METHOD PATH [PASSWORD]
   { printf '%s /%s HTTP/1.0\r\nHost: opensearch\r\nContent-Length: 0\r\n' "$1" "$2"
     [ -z "$3" ] ||
-      printf 'Authorization: Basic %s\r\n' "$(printf '%s:%s' "$ELASTICSEARCH_USER" "$3" | base64 | tr -d '\n')"
+      printf 'Authorization: Basic %s\r\n' "$(printf '%s:%s' "$user" "$3" | base64 | tr -d '\n')"
     printf '\r\n'; } | nc opensearch 9200
 }
 ask GET _cluster/health | head -n 1
