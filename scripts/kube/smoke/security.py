@@ -8,7 +8,7 @@ import json
 from .. import encryption
 from ..common import NODE, NS_PREFIX, ns
 from ..render import POD_SECURITY_LABELS
-from .base import SmokeBase
+from .base import SmokeBase, script
 
 
 def secret_readers(can_i_list: str) -> list[str]:
@@ -23,147 +23,6 @@ def secret_readers(can_i_list: str) -> list[str]:
     return out
 
 
-# `ok` when the allowed port opens, the forbidden name resolves and connecting to it times out (a dropped packet; a
-# refused connection or a DNS failure would not show that a policy did it)
-PROBE = """
-timeout 5 bash -c "</dev/tcp/$1/$2" || { echo "allowed $1:$2 did not open"; exit 0; }
-getent hosts "$3" >/dev/null || { echo "forbidden $3 does not resolve"; exit 0; }
-timeout 5 bash -c "</dev/tcp/$3/$4"
-rc=$?
-[ $rc = 124 ] && echo ok || echo "forbidden $3:$4 was not dropped (exit $rc)"
-"""
-
-# exits non-zero unless the server answers UNAUTHENTICATED both times; the token is cut from the URL, never printed
-SPARK_REJECTS = """
-import os
-from pyspark.sql import SparkSession
-
-base = os.environ["SPARK_REMOTE"].split("/;")[0]
-for label, url in (("no", base), ("a wrong", base + "/;authorization=Bearer%20wrong")):
-    try:
-        SparkSession.builder.remote(url).create().sql("SELECT 1").first()
-    except Exception as e:
-        if "UNAUTHENTICATED" not in str(e):
-            raise
-    else:
-        raise SystemExit(f"Spark Connect answered a request with {label} token")
-"""
-
-# prints `done` alone when every request is refused with 401
-DENY = """
-deny() {
-  code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$@") || true
-  [ "$code" = 401 ] || echo "$* answered $code"
-}
-"""
-
-# run in the SeaweedFS pod, whose loopback the IP white list trusts: what is refused here needs a JWT
-SEAWEEDFS_NO_JWT = (
-    DENY
-    + """
-deny http://127.0.0.1:8888/
-deny -X DELETE http://127.0.0.1:8888/lakehouse-smoke-probe
-deny http://127.0.0.1:8080/999999,0100000000
-deny -d x http://127.0.0.1:8080/999999,0100000000
-echo done
-"""
-)
-
-# run in a pod the NetworkPolicy admits to the master; the status route shows that the network lets it through
-SEAWEEDFS_NOT_LISTED = (
-    DENY
-    + """
-status=http://seaweedfs:9333/cluster/status
-for i in $(seq 30); do curl -sf -o /dev/null -m 2 $status && break; sleep 1; done
-curl -sf -o /dev/null -m 5 $status || { echo "cannot reach $status"; exit 0; }
-deny http://seaweedfs:9333/dir/assign
-deny "http://seaweedfs:9333/col/delete?collection=lakehouse-smoke-probe"
-echo done
-"""
-)
-
-
-# run in a pod the NetworkPolicy admits to the webserver; /server_info is open and shows that the network lets it
-# through. The last two paths only look like /server_info after nginx has decoded them. Prints `done` alone when every
-# request is refused.
-DAGSTER_NO_LOGIN = """python - <<'EOF'
-import base64, time, urllib.error, urllib.request
-
-def ask(path, headers={}, data=None):
-    req = urllib.request.Request("http://dagster-webserver:3000" + path, data=data, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            return r.status, r.read().decode(errors="replace")
-    except urllib.error.HTTPError as e:
-        return e.code, ""
-
-for attempt in range(30):
-    try:
-        ask("/server_info")
-        break
-    except OSError:
-        time.sleep(1)
-if ask("/server_info")[0] != 200:
-    raise SystemExit(print("cannot reach /server_info"))
-query = b'{"query": "{ version }"}'
-json_type = {"Content-Type": "application/json"}
-wrong = {"Authorization": "Basic " + base64.b64encode(b"dagster:wrong").decode()}
-for label, path, headers, data in (
-    ("the UI without a login", "/", {}, None),
-    ("GraphQL without a login", "/graphql", json_type, query),
-    ("a wrong token", "/graphql", {**json_type, "Dagster-Cloud-Api-Token": "wrong"}, query),
-    ("a wrong password", "/graphql", {**json_type, **wrong}, query),
-):
-    status = ask(path, headers, data)[0]
-    if status != 401:
-        print(f"{label}: answered {status}")
-for path in ("/graphql/..%2fserver_info", "/logs/x%2f..%2f..%2fserver_info"):
-    status, body = ask(path)
-    if status != 401 and "dagster_version" not in body:
-        print(f"{path} reached another route")
-print("done")
-EOF
-"""
-
-
-# run in dagster-daemon, which both ports admit. Each refusal is paired with the same request logged in, so a network
-# failure cannot pass for a refusal; prints `done` alone
-REDPANDA_NO_LOGIN = """
-import base64, os, urllib.error, urllib.request
-from confluent_kafka import KafkaException
-from confluent_kafka.admin import AdminClient
-from ingestion.clickstream import KAFKA_USER, kafka_auth
-
-password = os.environ["REDPANDA_PASSWORD"]
-
-def topics(auth):
-    AdminClient({"bootstrap.servers": os.environ["KAFKA_BROKERS"], **auth}).list_topics(timeout=10)
-
-topics(kafka_auth(password))
-for label, auth in (("no", {}), ("a wrong", kafka_auth("wrong"))):
-    try:
-        topics(auth)
-    except KafkaException:
-        pass
-    else:
-        raise SystemExit(f"Kafka API answered a request with {label} login")
-
-def status(secret):
-    basic = base64.b64encode(f"{KAFKA_USER}:{secret}".encode()).decode()
-    headers = {"Authorization": f"Basic {basic}"} if secret else {}
-    req = urllib.request.Request("http://redpanda:9644/v1/security/users", headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            return r.status
-    except urllib.error.HTTPError as e:
-        return e.code
-
-got = (status(password), status(None), status("wrong"))
-assert got[0] == 200 and set(got[1:]) <= {401, 403}, f"admin API, (logged in, no login, wrong password): {got}"
-print("done")
-"""
-
-
 class SecuritySmoke(SmokeBase):
     def items(self, kind: str) -> list[dict]:
         return json.loads(self.c.kubectl("get", kind, "-A", "-o", "json"))["items"]
@@ -176,7 +35,9 @@ class SecuritySmoke(SmokeBase):
             # the Spark UI has no login: a Spark Connect client must not reach it (ADR-0013)
             probes.append(("etl", "deploy/jupyterlab", ("spark", "15002", "spark", "4040")))
         for profile, target, args in probes:
-            got = self.c.kubectl("-n", ns(profile), "exec", target, "--", "bash", "-c", PROBE, "bash", *args).strip()
+            got = self.c.kubectl(
+                "-n", ns(profile), "exec", target, "--", "bash", "-c", script("probe.sh"), "bash", *args
+            ).strip()
             if got != "ok":
                 self.fail(f"NetworkPolicy, from {target}: {got}")
             self.ok(f"{target} reaches {args[0]}:{args[1]} and is blocked from {args[2]}:{args[3]}")
@@ -185,16 +46,17 @@ class SecuritySmoke(SmokeBase):
         """From a listed caller (any other pod would only time out in the network): no token, no answer."""
         if "etl" not in self.profiles:
             return
-        self.sh("etl", "deploy/jupyterlab", SPARK_REJECTS, python=True)
+        self.py("etl", "deploy/jupyterlab", script("spark_rejects.py"))
         self.ok("Spark Connect refuses a listed caller without the token or with a wrong one")
 
     def seaweedfs_auth(self) -> None:
         """Filer and volume HTTP need a JWT; the master's admin routes refuse every other pod (ADR-0013)."""
-        got = self.sh("core", "deploy/seaweedfs-all-in-one", SEAWEEDFS_NO_JWT).strip()
+        got = self.sh("core", "deploy/seaweedfs-all-in-one", script("deny.sh") + script("seaweedfs_no_jwt.sh")).strip()
         if got != "done":
             self.fail(f"SeaweedFS without a JWT: {got}")
         self.ok("SeaweedFS filer and volume server refuse reads and writes without a JWT")
-        got = self.run_as("core", "polaris-catalog-init", "deploy/seaweedfs-all-in-one", SEAWEEDFS_NOT_LISTED).strip()
+        probe = ["sh", "-c", script("deny.sh") + script("seaweedfs_not_listed.sh")]
+        got = self.run_as("core", "polaris-catalog-init", "deploy/seaweedfs-all-in-one", probe).strip()
         if got != "done":
             self.fail(f"SeaweedFS master, from a pod like polaris-catalog-init: {got}")
         self.ok("SeaweedFS master refuses the admin routes to a listed caller")
@@ -204,8 +66,8 @@ class SecuritySmoke(SmokeBase):
         other smoke checks cover the clients that pass."""
         if "etl" not in self.profiles:
             return
-        args = ("governance", "openmetadata-ingestion", "deploy/audit-writer", DAGSTER_NO_LOGIN)
-        got = self.run_as(*args).strip()
+        command = ["python", "-c", script("dagster_no_login.py")]
+        got = self.run_as("governance", "openmetadata-ingestion", "deploy/audit-writer", command).strip()
         if got != "done":
             self.fail(f"Dagster webserver, from a pod like openmetadata-ingestion: {got}")
         self.ok("Dagster webserver refuses a listed caller without the password or with a wrong one")
@@ -215,12 +77,12 @@ class SecuritySmoke(SmokeBase):
         checks produce and consume with it."""
         if "etl" not in self.profiles:
             return
-        got = self.sh("etl", "deploy/dagster-daemon", REDPANDA_NO_LOGIN, python=True).strip()
+        got = self.py("etl", "deploy/dagster-daemon", script("redpanda_no_login.py")).strip()
         if got != "done":
             self.fail(f"Redpanda, from dagster-daemon: {got}")
         self.ok("Redpanda refuses a listed caller without a login or with a wrong one (Kafka and admin API)")
 
-    def run_as(self, profile: str, workload: str, image_of: str, script: str) -> str:
+    def run_as(self, profile: str, workload: str, image_of: str, command: list[str]) -> str:
         """Run a script in a short-lived pod that NetworkPolicy takes for `workload`, whose own pods are Jobs that
         have finished. The image is the one `image_of` runs, so nothing is pulled."""
         kubectl = lambda *args, **kw: self.c.kubectl("-n", ns(profile), *args, **kw)  # noqa: E731
@@ -242,7 +104,7 @@ class SecuritySmoke(SmokeBase):
                     {
                         "name": name,
                         "image": image,
-                        "command": ["sh", "-c", script],
+                        "command": command,
                         "resources": {"requests": {"memory": "32Mi"}, "limits": {"memory": "64Mi"}},
                         "securityContext": {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}},
                     }

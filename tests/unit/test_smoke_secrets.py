@@ -23,12 +23,13 @@ class Cluster:
     """Runs the pod shell locally, with tmp_path as the pod's /dev/shm; answers the token request itself."""
 
     def __init__(self, tmp_path: Path):
-        self.tmp, self.argv = tmp_path, []
+        self.tmp, self.argv, self.python = tmp_path, [], []
 
     def kubectl(self, *args: str, stdin: str | None = None, timeout: int = 900) -> str:
         self.argv.extend(args)
         cmd = list(args[args.index("--") + 1 :])
         if cmd[0] == "python":
+            self.python.append(stdin)
             return TOKEN + "\n"
         cmd[2] = cmd[2].replace("/dev/shm", str(self.tmp / "shm"))
         env = {
@@ -53,6 +54,7 @@ def test_trino_token_and_client_secret_stay_out_of_process_arguments(tmp_path):
     assert "SELECT 'a b'" in in_pod
     for argv in (" ".join(smoke.c.argv), in_pod):
         assert TOKEN not in argv and SECRET not in argv
+    assert SECRET in smoke.c.python[0], "the client secret reaches the pod on stdin"
     assert (tmp_path / "config").read_text() == f"access-token={TOKEN}\n"
     assert (tmp_path / "mode").read_text().startswith("-rw-------")
     assert not list((tmp_path / "shm").iterdir()), "the token file is removed"

@@ -7,7 +7,7 @@ import time
 import urllib.parse
 
 from ..common import Refused, ns
-from .base import SmokeBase
+from .base import SmokeBase, script
 
 
 class ObsSmoke(SmokeBase):
@@ -46,13 +46,12 @@ class ObsSmoke(SmokeBase):
         """/metrics answers even when a source cannot be read, so check each source the profiles provide."""
         for source in (["dagster"] if "etl" in self.profiles else []) + ["trino"]:
             query = urllib.parse.quote(f'lakehouse_exporter_up{{source="{source}"}} == 1')
-            collect = f"from orchestration import exporter as e; e.collect_{source}()"
-            argv = ["-n", ns("obs"), "exec", "deploy/dagster-exporter", "--", "python", "-c", collect]
+            argv = ["-n", ns("obs"), "exec", "-i", "deploy/dagster-exporter", "--", "python", "-", source]
             error = "lakehouse_exporter_up is 0; see its logs"
             for _ in range(24):
                 if self.get_json(self.url("prometheus", f"/api/v1/query?query={query}"))["data"]["result"]:
                     try:
-                        self.c.kubectl(*argv)
+                        self.c.kubectl(*argv, stdin=script("exporter_source.py"))
                         break
                     except Refused as e:
                         error = str(e)
