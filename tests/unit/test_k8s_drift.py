@@ -168,6 +168,23 @@ def test_only_the_login_proxy_exposes_the_dagster_webserver(rendered):
 
 
 @needs_charts
+def test_only_the_auth_proxy_exposes_opensearch(rendered):
+    """OpenSearch has no login (ADR-0013): it listens on loopback, and the proxy takes the Service port."""
+    server = pod_container(rendered["governance"], "StatefulSet", "opensearch", None)
+    env = {e["name"]: e.get("value") for e in server["env"]}
+    assert env["network.host"] == "127.0.0.1"
+    conf = (ROOT / "deploy/config/opensearch/proxy.nginx.conf").read_text()
+    port = tomllib.loads((ROOT / "deploy/ports.toml").read_text())["container_internal"]["opensearch"]
+    assert f"listen {port};" in conf
+    assert re.findall(r"proxy_pass http://127\.0\.0\.1:(\d+)", conf) == [env["http.port"]]
+    assert "auth_basic_user_file" in conf
+    proxy = pod_container(rendered["governance"], "StatefulSet", "opensearch", "auth-proxy")
+    assert [e["name"] for e in proxy["env"]] == ["OPENSEARCH_PASSWORD"]
+    # the kubelet cannot reach loopback: the pod is ready only when the sidecar reaches OpenSearch
+    assert proxy["readinessProbe"]["exec"]["command"][-1] == env["http.port"]
+
+
+@needs_charts
 def test_requests_never_exceed_limits_and_fit_the_quota(rendered):
     """The quota counts every pod that has not finished: the long-running ones plus, at worst, the largest Job.
     core is the exception: a fresh install creates both Polaris Jobs together."""

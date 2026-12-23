@@ -6,6 +6,7 @@ from __future__ import annotations
 S3 = ("S3_ACCESS_KEY", "S3_SECRET_KEY")
 PIPELINE = ("POLARIS_PIPELINE_CLIENT_SECRET",)
 DAGSTER_PROXY = ("DAGSTER_PROXY_PASSWORD",)  # the webserver's login proxy and its three clients
+OPENSEARCH = ("OPENSEARCH_PASSWORD",)  # the auth proxy and its one client, OpenMetadata
 SPARK_CONNECT = ("SPARK_CONNECT_TOKEN",)  # the server and its two clients
 # scripts/bi_obs_db.sh creates both roles, in the bi and in the obs Job
 BI_OBS_DB = ("POSTGRES_PASSWORD", "SUPERSET_DB_PASSWORD", "EXPORTER_DB_PASSWORD")
@@ -66,7 +67,8 @@ WORKLOAD_SECRETS: dict[str, dict[str, tuple[str, ...]]] = {
             "KEYCLOAK_SVC_OM_INGEST_SECRET",
             "KEYCLOAK_SVC_PROM_SECRET",
         ),
-        "openmetadata": ("OPENMETADATA_DB_PASSWORD", "OPENMETADATA_FERNET_KEY"),
+        "openmetadata": ("OPENMETADATA_DB_PASSWORD", "OPENMETADATA_FERNET_KEY", *OPENSEARCH),
+        "opensearch": OPENSEARCH,
         "oauth2-proxy-dagster": DAGSTER_PROXY,
         "audit-writer": ("AUDIT_INGEST_TOKEN", "KEYCLOAK_SVC_AUDIT_WRITER_SECRET"),
         "openmetadata-ingestion": (

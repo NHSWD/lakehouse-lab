@@ -32,6 +32,7 @@ LATE_SECRETS = (
     "JUPYTER_TOKEN",
     "SPARK_CONNECT_TOKEN",  # Spark Connect pre-shared token (ADR-0013)
     "DAGSTER_PROXY_PASSWORD",  # the login proxy in front of the Dagster webserver (ADR-0013)
+    "OPENSEARCH_PASSWORD",  # the auth proxy in front of OpenSearch (ADR-0013)
     # governance profile (ADR-0006); the databases are created by scripts/governance_db.sh with these passwords
     "KEYCLOAK_DB_PASSWORD",
     "OPENMETADATA_DB_PASSWORD",

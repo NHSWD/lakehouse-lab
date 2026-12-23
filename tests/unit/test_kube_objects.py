@@ -123,7 +123,8 @@ EXPECTED_KEYS = {
         "governance-db": "POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD OPENMETADATA_DB_PASSWORD",
         # plus every secret of the realm, added by the test
         "keycloak": "KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_DB_PASSWORD",
-        "openmetadata": "OPENMETADATA_DB_PASSWORD OPENMETADATA_FERNET_KEY",
+        "openmetadata": "OPENMETADATA_DB_PASSWORD OPENMETADATA_FERNET_KEY OPENSEARCH_PASSWORD",
+        "opensearch": "OPENSEARCH_PASSWORD",
         "audit-writer": "AUDIT_INGEST_TOKEN KEYCLOAK_SVC_AUDIT_WRITER_SECRET",
         "oauth2-proxy-dagster": "DAGSTER_PROXY_PASSWORD",
         "openmetadata-ingestion": "KEYCLOAK_SVC_E2E_SECRET KEYCLOAK_SVC_OM_INGEST_SECRET SUPERSET_OM_PASSWORD "
