@@ -61,7 +61,7 @@ Apple Silicon. Other platforms are untested, and `make doctor` warns on anything
 
 ```sh
 make doctor                  # check the machine
-make deps                    # once: fetch the pinned upstream charts
+make deps                    # once, and after a pinned chart version changes: fetch the upstream charts
 make up PROFILES=etl,bi      # install on minikube; writes .env with generated passwords
 make smoke PROFILES=etl,bi   # check that it works
 make forward PROFILES=etl,bi # open the ports; runs until Ctrl-C

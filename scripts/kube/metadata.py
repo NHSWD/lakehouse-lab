@@ -19,6 +19,7 @@ class Metadata:
         chart = self.root / "deploy" / "k8s" / "governance"
         if not (chart / "charts").is_dir():
             raise Refused("chart dependencies are missing: run make deps")
+        self.refresh_lib(chart)
         rendered = self.helm(
             "template",
             "lh-governance",

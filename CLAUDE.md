@@ -16,7 +16,7 @@ inconsistencies you found.
 - One JS file: `node --test tests/unit/<name>.test.js`
 - Pre-PR gate: `make check` (lint and tests) · branch and commit rules: `make conventions`
 - Typecheck: none; do not add or invent one.
-- Run: `make deps` once, `make up PROFILES=etl,bi`, `make smoke PROFILES=etl,bi`, then `make forward PROFILES=etl,bi`;
+- Run: `make deps` once (and again when a pinned chart version in `deploy/k8s/*/Chart.yaml` changes), `make up PROFILES=etl,bi`, `make smoke PROFILES=etl,bi`, then `make forward PROFILES=etl,bi`;
   stop with `make down`. The stack is minikube only.
 
 ## Conventions

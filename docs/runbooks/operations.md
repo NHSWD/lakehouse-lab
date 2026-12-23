@@ -22,13 +22,15 @@ in the Docker VM). With `--json` their lines go to stderr, so stdout stays valid
 The platform runs on minikube (ADR-0011); details and troubleshooting are in [k8s.md](k8s.md).
 
 ```sh
-make deps                    # once: the pinned upstream chart archives
+make deps                    # once, see below: the pinned upstream chart archives
 make up PROFILES=etl,bi      # starts minikube and installs the profiles (governance always); writes .env if absent
 make smoke PROFILES=etl,bi   # opens its own port-forwards, so run it before make forward
 make forward PROFILES=etl,bi # foreground: the host ports of deploy/ports.toml
 make down                    # uninstalls the releases, keeps the data volumes and the cluster
 make reset CONFIRM=yes       # deletes the cluster, the data volumes and .env
 ```
+
+Run `make deps` again when a pinned chart version changes ([k8s.md](k8s.md)).
 
 `core` and `governance` are always included, and an unknown profile is a usage error (exit 2). `make up` refuses a set of profiles above the
 RAM budget of `deploy/budgets.toml` (ADR-0002). `PROFILES` accepts only `a-z 0-9 , space -`.
