@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 
 from .common import CONTEXT, Refused
@@ -28,10 +27,10 @@ IMAGES = {  # tag -> (build context, dockerfile), relative to the repo root; the
 
 
 class Images:
-    def sync_images(self, profiles: Sequence[str]) -> list[str]:
-        """Build with the host Docker (BuildKit reads Dockerfile.dockerignore), load into the node; returns changed."""
-        state = json.loads(self.state.read_text()) if self.state.exists() else {}
-        changed = []
+    def sync_images(self, profiles: Sequence[str], record: dict) -> dict[str, str]:
+        """Build with the host Docker (BuildKit reads Dockerfile.dockerignore), load into the node what `record` (see
+        Rollout) does not have there; returns tag -> ID."""
+        built = {}
         for tag, (ctx, dockerfile, prof) in IMAGES.items():
             if prof not in profiles:
                 continue
@@ -41,15 +40,16 @@ class Images:
             if rc:
                 raise Refused(f"docker build {tag}: {err.strip()[-400:]}")
             _, image_id, _ = self.run(["docker", "image", "inspect", "--format", "{{.Id}}", tag], None, 30)
-            image_id = image_id.strip()
-            if state.get(tag) != image_id or not self.in_node(tag):
+            built[tag] = image_id = image_id.strip()
+            if record["loaded"].get(tag) != image_id or not self.in_node(tag):
+                # forgotten before the load: every pod on this tag is now to be replaced, also if the load fails
+                for started in (record["loaded"], *record["images"].values()):
+                    started.pop(tag, None)
+                self.save_rollout(record)
                 self.minikube("image", "load", tag)
-                if tag in state:
-                    changed.append(tag)
-                state[tag] = image_id
-        self.state.parent.mkdir(parents=True, exist_ok=True)
-        self.state.write_text(json.dumps(state, indent=1))
-        return changed
+                record["loaded"][tag] = image_id
+                self.save_rollout(record)
+        return built
 
     def in_node(self, tag: str) -> bool:
         rc, out, _ = self.run(["minikube", "-p", CONTEXT, "image", "ls"], None, 60)

@@ -42,6 +42,7 @@ from .render import (
     repo_config,
     strip_chart_tests,
 )
+from .rollout import Rollout
 
 
 @contextmanager
@@ -114,11 +115,10 @@ SURGING = {"core": ("polaris", "trino-coordinator"), "governance": ("openmetadat
 SETUP_JOBS = {"core": ("polaris-bootstrap", "polaris-catalog-init")}
 
 
-class Cluster(Images, Metadata, Objects):
+class Cluster(Images, Metadata, Objects, Rollout):
     def __init__(self, runner: Runner = run, root: Path = ROOT):
         self.run, self.root = runner, root
         self.budgets = tomllib.loads((root / "deploy" / "budgets.toml").read_text())
-        self.state = root / ".k8s" / "images.json"
 
     # every external command goes through one of these three, each pinned to the minikube context
     def kubectl(self, *args: str, stdin: str | None = None, timeout: int = 900) -> str:
@@ -369,12 +369,17 @@ class Cluster(Images, Metadata, Objects):
         self.apply(*policies)  # before the releases, so no pod ever starts unprotected
         self.ensure_om_jwt_keys()
         with step("images"):
-            changed = self.sync_images(profiles)
+            record = self.read_rollout()
+            built = self.sync_images(profiles, record)
         objs = self.config_objects(profiles)
-        self.apply(*objs)
         digests = env_digests(objs)
-        env_state = self.state.with_name("env.json")  # what the running pods were last started with
-        rolled_out = json.loads(env_state.read_text()) if env_state.exists() else {}
+        # forget what is about to change before it changes: if this `up` fails, the next one still replaces the pods,
+        # also when it comes from a checkout that holds the old values
+        for namespace, started in record["env"].items():
+            new = digests.get(namespace, {})
+            record["env"][namespace] = {name: d for name, d in started.items() if new.get(name, d) == d}
+        self.save_rollout(record)
+        self.apply(*objs)
         self.apply(*[render_alias(n, o, p) for p, names in alias_map(profiles).items() for n, o in names.items()])
         catalog = self.root / "deploy/config/trino/catalog/catalog.properties.tmpl"
         values = read_env(Path(self.env_file()))
@@ -405,7 +410,8 @@ class Cluster(Images, Metadata, Objects):
             with step(f"release lh-{p}"):
                 self.pin_recreate(p)  # before: an upgrade would otherwise surge a pod past the namespace quota
                 now = digests.get(ns(p), {})
-                stale = {name for name, digest in now.items() if rolled_out.get(ns(p), {}).get(name) != digest}
+                stale = {name for name, digest in now.items() if record["env"].get(ns(p), {}).get(name) != digest}
+                changed = [tag for tag, i in built.items() if record["images"].get(ns(p), {}).get(tag) != i]
                 installed = bool(self.helm("list", "-n", ns(p), "-q").strip())
                 if installed and p == "core":
                     self.upgrade_setup_jobs(args, changed, stale)
@@ -414,10 +420,10 @@ class Cluster(Images, Metadata, Objects):
                     self.pin_recreate(p)
                     if installed and (changed or stale):  # a new release starts its pods on these images and env
                         self.restart_pods(ns(p), changed, stale)
-                if now:  # only now: after a failed `up`, the next one still replaces the pods
-                    rolled_out[ns(p)] = now
-                    env_state.parent.mkdir(parents=True, exist_ok=True)
-                    env_state.write_text(json.dumps(rolled_out, indent=1))
+                # only now: after a failed `up`, the next one still replaces the pods
+                record["env"].setdefault(ns(p), {}).update(now)
+                record["images"].setdefault(ns(p), {}).update(built)
+                self.save_rollout(record)
         with step("final wait"):
             self.kubectl(
                 "-n",
@@ -528,8 +534,6 @@ class Cluster(Images, Metadata, Objects):
         self.minikube("delete")
         encryption.key_path().unlink(missing_ok=True)  # `minikube delete` leaves ~/.minikube/files alone
         kubelet.config_path().unlink(missing_ok=True)
-        self.state.unlink(missing_ok=True)
-        self.state.with_name("env.json").unlink(missing_ok=True)
         print("reset: minikube cluster and its etcd encryption key deleted")
 
     def doctor(self) -> list[str]:

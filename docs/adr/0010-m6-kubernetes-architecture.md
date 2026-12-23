@@ -142,8 +142,8 @@ the guard is within 10% of the VM.
 - **etl is own templates.** Dagster and Redpanda use the library chart (rows above); the drift test therefore compares them with Compose one to one.
   Spark, JupyterLab, shop API and the clickstream Job were already own templates. No Kustomize overlay exists yet.
 - **Image tags.** The charts reference the Compose tags (`lakehouse/dagster:1.13.33`, ...) so the drift test can compare images; `scripts/k8s.py`
-  builds them with the host Docker, loads them into the node and records the image ID in the git-ignored `.k8s/images.json`; a changed ID
-  restarts the workloads. Content-hash tags (above) move to P8, when Superset needs a registry-style pull.
+  builds them with the host Docker, loads them into the node and records the image ID in the cluster (ConfigMap `lakehouse-rollout` in
+  `lakehouse-core`, shared by all checkouts, #370); a changed ID restarts the workloads. Content-hash tags (above) move to P8, when Superset needs a registry-style pull.
 - **Cross-namespace names.** ExternalName Services for every long-running Compose service of another profile (plus `seaweedfs-s3`) are rendered by
   `scripts/k8s.py` from `docker compose config` and applied outside Helm; a unit test checks the map against `depends_on`.
 

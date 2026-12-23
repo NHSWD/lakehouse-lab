@@ -45,29 +45,49 @@ def loads(calls) -> list:
     return [c[-1] for c in calls if c[-3:-1] == ["image", "load"]]
 
 
-def test_a_new_image_is_loaded_but_not_reported_as_changed(tmp_path):
+def record(loaded: str = "") -> dict:
+    """A cluster's record with CORE_TAG loaded as `loaded` and pods started with it, or an empty one."""
+    if not loaded:
+        return {"env": {}, "images": {}, "loaded": {}}
+    return {"env": {}, "images": {"lakehouse-core": {CORE_TAG: loaded}}, "loaded": {CORE_TAG: loaded}}
+
+
+def test_a_new_image_is_loaded_and_recorded(tmp_path):
     c, calls = cluster(tmp_path, docker("sha256:a", in_node=False))
-    assert c.sync_images(["core"]) == []
-    assert loads(calls) == [CORE_TAG] and json.loads(c.state.read_text()) == {CORE_TAG: "sha256:a"}
+    seen = record()
+    assert c.sync_images(["core"], seen) == {CORE_TAG: "sha256:a"}
+    assert loads(calls) == [CORE_TAG] and seen["loaded"] == {CORE_TAG: "sha256:a"}
 
 
 @pytest.mark.parametrize(
-    "image_id,in_node,loaded,changed",
-    [("sha256:a", True, False, False), ("sha256:a", False, True, True), ("sha256:b", True, True, True)],
+    "image_id,in_node,loaded", [("sha256:a", True, False), ("sha256:a", False, True), ("sha256:b", True, True)]
 )
-def test_an_image_is_loaded_again_when_rebuilt_or_missing(tmp_path, image_id, in_node, loaded, changed):
+def test_an_image_is_loaded_again_when_rebuilt_or_missing(tmp_path, image_id, in_node, loaded):
+    """A load also forgets what pods were started with that tag, so `up` replaces them."""
     c, calls = cluster(tmp_path, docker(image_id, in_node))
-    c.state.parent.mkdir()
-    c.state.write_text(json.dumps({CORE_TAG: "sha256:a"}))
-    assert c.sync_images(["core"]) == ([CORE_TAG] if changed else [])
+    seen = record("sha256:a")
+    c.sync_images(["core"], seen)
     assert bool(loads(calls)) == loaded
+    assert seen["images"]["lakehouse-core"] == ({} if loaded else {CORE_TAG: "sha256:a"})
+
+
+def test_a_failed_load_leaves_no_record_of_the_image(tmp_path):
+    def answer(argv):
+        return (1, "", "no space left") if "load" in argv else docker("sha256:b", in_node=True)(argv)
+
+    c, calls = cluster(tmp_path, answer)
+    seen = record("sha256:a")
+    with pytest.raises(k8s.Refused, match="no space left"):
+        c.sync_images(["core"], seen)
+    assert seen == {"env": {}, "images": {"lakehouse-core": {}}, "loaded": {}}
+    assert any("apply" in call for call in calls), "the cluster's record must be updated before the load"
 
 
 def test_a_failed_build_is_refused_and_nothing_is_recorded(tmp_path):
     c, calls = cluster(tmp_path, lambda argv: (1, "", "no space left"))
     with pytest.raises(k8s.Refused, match="no space left"):
-        c.sync_images(["core"])
-    assert not c.state.exists() and not loads(calls)
+        c.sync_images(["core"], record())
+    assert not loads(calls) and not any("apply" in call for call in calls)
 
 
 def test_the_runner_reports_a_missing_tool_and_a_timeout():
