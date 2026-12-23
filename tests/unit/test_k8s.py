@@ -397,7 +397,7 @@ def test_refresh_lib_replaces_an_older_packaged_copy(tmp_path):
 def test_up_replaces_only_the_pods_of_a_rebuilt_image_without_a_surge(tmp_path, monkeypatch):
     calls = up_calls(tmp_path, monkeypatch, "lh-core\n")
     assert not [a for a in calls if "restart" in a], "rollout restart surges past the namespace quota"
-    deletes = [a[a.index("delete") :] for a in calls if "delete" in a and "secret" not in a]
+    deletes = [a[a.index("delete") :] for a in calls if "delete" in a and "pod" in a]
     assert deletes == [["delete", "pod", "superset-1", "--wait=true"]]
     status = [a[a.index("rollout") :] for a in calls if "rollout" in a]
     assert status == [["rollout", "status", "deployment.apps/superset", "--timeout=10m"]]
@@ -416,6 +416,18 @@ def test_up_removes_the_shared_secrets_except_where_an_old_release_still_runs(tm
 def test_up_replaces_no_pod_of_a_new_release(tmp_path, monkeypatch):
     calls = up_calls(tmp_path, monkeypatch, "")
     assert not [a for a in calls if ("delete" in a and "secret" not in a) or "rollout" in a]
+
+
+def test_up_runs_catalog_init_again_on_an_installed_core_release(tmp_path, monkeypatch):
+    def steps(calls):
+        return [
+            "upgrade" if "upgrade" in a else "delete" if "delete" in a else "wait"
+            for a in calls
+            if "upgrade" in a or "job/polaris-catalog-init" in a
+        ]
+
+    assert steps(up_calls(tmp_path, monkeypatch, "lh-core\n")) == ["upgrade", "delete", "upgrade", "wait", "wait"]
+    assert steps(up_calls(tmp_path, monkeypatch, "")) == ["upgrade", "wait"]
 
 
 def up_with_env(tmp_path, monkeypatch, mode: str, releases: str = "lh-core\n") -> list:

@@ -28,7 +28,11 @@ for a in "$@"; do
 done
 case "$*" in
   *oauth/tokens*) printf '{"access_token":"TOKEN-SENTINEL"}' ;;
-  *) printf 200 ;;
+  *) printf 200
+     case "$*" in *management/v1/catalogs/*)
+       out=; for a in "$@"; do [ "$out" = next ] && printf '{"entityVersion":1}' > "$a"
+       out=; if [ "$a" = -o ]; then out=next; fi; done ;;
+     esac ;;
 esac
 """
 
@@ -49,26 +53,26 @@ def test_catalog_init_keeps_keys_and_tokens_out_of_curl_arguments(tmp_path, shel
     secrets = {
         name: f"{name}-SENTINEL"
         for name in (
-            "S3_SECRET_KEY",
+            "S3_ADMIN_SECRET_KEY",
             "POLARIS_ROOT_CLIENT_SECRET",
             "POLARIS_PIPELINE_CLIENT_SECRET",
             "POLARIS_DATA_SCIENTIST_CLIENT_SECRET",
         )
     }
     plain = (
-        "POLARIS_URL S3_ENDPOINT S3_REGION POLARIS_CATALOG S3_BUCKET_LANDING S3_BUCKET_WAREHOUSE "
+        "POLARIS_URL S3_ENDPOINT S3_REGION POLARIS_CATALOG S3_BUCKET_LANDING S3_BUCKET_WAREHOUSE S3_BUCKET_CHECKPOINTS "
         "POLARIS_PIPELINE_PRINCIPAL POLARIS_ROOT_CLIENT_ID POLARIS_PIPELINE_CLIENT_ID "
         "POLARIS_DATA_SCIENTIST_CLIENT_ID"
     ).split()
-    env = {**{n: n.lower() for n in plain}, **secrets, "S3_ACCESS_KEY": 'key"\\id'}
+    env = {**{n: n.lower() for n in plain}, **secrets, "S3_ADMIN_ACCESS_KEY": 'key"\\id'}
 
     r = run(tmp_path, shell, CONFIG / "polaris" / "catalog-init.sh", env)
 
     assert r.returncode == 0, r.stderr
     argv, fed = (tmp_path / "argv.log").read_text(), (tmp_path / "fed.log").read_text()
-    for value in [*secrets.values(), "TOKEN-SENTINEL", env["S3_ACCESS_KEY"]]:
+    for value in [*secrets.values(), "TOKEN-SENTINEL", env["S3_ADMIN_ACCESS_KEY"]]:
         assert value not in argv
-    assert 'user = "key\\"\\\\id:S3_SECRET_KEY-SENTINEL"' in fed
+    assert 'user = "key\\"\\\\id:S3_ADMIN_SECRET_KEY-SENTINEL"' in fed
     assert "Authorization: Bearer TOKEN-SENTINEL" in fed
     for value in secrets.values():
         assert value in fed

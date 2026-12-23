@@ -3,7 +3,9 @@ in the namespace of its profile. A workload that is not listed gets none; `TRINO
 
 from __future__ import annotations
 
+# the client key: landing and checkpoints only. The admin key is Polaris's and catalog-init's (ADR-0014)
 S3 = ("S3_ACCESS_KEY", "S3_SECRET_KEY")
+S3_ADMIN = ("S3_ADMIN_ACCESS_KEY", "S3_ADMIN_SECRET_KEY")
 PIPELINE = ("POLARIS_PIPELINE_CLIENT_SECRET",)
 DAGSTER_PROXY = ("DAGSTER_PROXY_PASSWORD",)  # the webserver's login proxy and its three clients
 OPENSEARCH = ("OPENSEARCH_PASSWORD",)  # the auth proxy and its one client, OpenMetadata
@@ -22,9 +24,9 @@ WORKLOAD_SECRETS: dict[str, dict[str, tuple[str, ...]]] = {
             "POLARIS_ROOT_CLIENT_SECRET",
             "POLARIS_DATA_SCIENTIST_CLIENT_SECRET",
             *PIPELINE,
-            *S3,
+            *S3_ADMIN,
         ),
-        "trino": (*PIPELINE, *S3, "KEYCLOAK_CLIENT_TRINO_SECRET", "TRINO_SHARED_SECRET", "AUDIT_INGEST_TOKEN"),
+        "trino": (*PIPELINE, "KEYCLOAK_CLIENT_TRINO_SECRET", "TRINO_SHARED_SECRET", "AUDIT_INGEST_TOKEN"),
     },
     "etl": {
         "spark": (*PIPELINE, *S3, *SPARK_CONNECT),
@@ -40,7 +42,7 @@ WORKLOAD_SECRETS: dict[str, dict[str, tuple[str, ...]]] = {
         "redpanda": REDPANDA,
         "clickstream-producer": REDPANDA,
         "dagster-webserver": ("DAGSTER_DB_PASSWORD", *DAGSTER_PROXY),
-        "jupyterlab": ("JUPYTER_TOKEN", "KEYCLOAK_SVC_NOTEBOOKS_SECRET", *PIPELINE, *S3, *SPARK_CONNECT),
+        "jupyterlab": ("JUPYTER_TOKEN", "KEYCLOAK_SVC_NOTEBOOKS_SECRET", *PIPELINE, *SPARK_CONNECT),
     },
     "governance": {
         "governance-db": ("POSTGRES_PASSWORD", "KEYCLOAK_DB_PASSWORD", "OPENMETADATA_DB_PASSWORD"),

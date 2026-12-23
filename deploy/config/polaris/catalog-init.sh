@@ -10,14 +10,15 @@ REGION="${S3_REGION:?}"
 CAT="${POLARIS_CATALOG:?}"
 LANDING="${S3_BUCKET_LANDING:?}"
 WAREHOUSE="${S3_BUCKET_WAREHOUSE:?}"
+CHECKPOINTS="${S3_BUCKET_CHECKPOINTS:?}"
 PRINCIPAL="${POLARIS_PIPELINE_PRINCIPAL:?}"
 fail() { echo "catalog-init: $*" >&2; exit 1; }
 # quoted VALUE: VALUE escaped for a double-quoted string of a curl config file
 quoted() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
 
 # --- buckets (S3 PUT bucket is idempotent: 200 or 409 BucketAlreadyOwnedByYou)
-for b in "$LANDING" "$WAREHOUSE"; do
-  code=$(printf 'user = "%s:%s"\n' "$(quoted "$S3_ACCESS_KEY")" "$(quoted "$S3_SECRET_KEY")" \
+for b in "$LANDING" "$WAREHOUSE" "$CHECKPOINTS"; do
+  code=$(printf 'user = "%s:%s"\n' "$(quoted "$S3_ADMIN_ACCESS_KEY")" "$(quoted "$S3_ADMIN_SECRET_KEY")" \
     | curl -s -o /dev/null -w '%{http_code}' -X PUT -K - --aws-sigv4 "aws:amz:$REGION:s3" "$S3/$b")
   case "$code" in 200|409) echo "bucket $b: ok ($code)";; *) fail "bucket $b: HTTP $code";; esac
 done
@@ -45,10 +46,17 @@ HEADER
 # ok_or_exists LABEL CODE: 2xx and 409 (already exists) are fine
 ok_or_exists() { case "$2" in 2??|409) echo "$1: ok ($2)";; *) echo "$1: HTTP $2" >&2; cat /tmp/resp >&2; exit 1;; esac; }
 
-# --- catalog (drop-with-purge: Trino and dbt-trino drop tables with purge=true, which Polaris refuses by default;
-# the property applies at creation, an existing catalog keeps its properties: `make reset CONFIRM=yes` to reset)
-body=$(printf '{"catalog":{"name":"%s","type":"INTERNAL","properties":{"default-base-location":"s3://%s/","polaris.config.drop-with-purge.enabled":"true"},"storageConfigInfo":{"storageType":"S3","allowedLocations":["s3://%s/"],"endpoint":"%s","endpointInternal":"%s","pathStyleAccess":true,"stsUnavailable":true,"region":"%s"}}}' "$CAT" "$WAREHOUSE" "$WAREHOUSE" "$S3" "$S3" "$REGION")
-ok_or_exists "catalog $CAT" "$(api POST /catalogs "$body")"
+# --- catalog (drop-with-purge: Trino and dbt-trino drop tables with purge=true, which Polaris refuses by default).
+# Polaris vends table-scoped credentials from SeaweedFS STS (ADR-0014; SeaweedFS has no KMS, hence kmsUnavailable).
+# The create answers 409 for an existing catalog, so the same settings are then written with an update.
+props=$(printf '{"default-base-location":"s3://%s/","polaris.config.drop-with-purge.enabled":"true"}' "$WAREHOUSE")
+storage=$(printf '{"storageType":"S3","allowedLocations":["s3://%s/"],"endpoint":"%s","endpointInternal":"%s","pathStyleAccess":true,"kmsUnavailable":true,"region":"%s"}' "$WAREHOUSE" "$S3" "$S3" "$REGION")
+ok_or_exists "catalog $CAT" "$(api POST /catalogs "$(printf '{"catalog":{"name":"%s","type":"INTERNAL","properties":%s,"storageConfigInfo":%s}}' "$CAT" "$props" "$storage")")"
+code=$(api GET /catalogs/$CAT)
+version=$(sed -n 's/.*"entityVersion" *: *\([0-9][0-9]*\).*/\1/p' /tmp/resp)
+[ "$code" = 200 ] && [ -n "$version" ] || fail "catalog $CAT: cannot read it (HTTP $code)"
+code=$(api PUT /catalogs/$CAT "$(printf '{"currentEntityVersion":%s,"properties":%s,"storageConfigInfo":%s}' "$version" "$props" "$storage")")
+case "$code" in 200) echo "catalog $CAT: storage settings applied";; *) echo "update catalog $CAT: HTTP $code" >&2; cat /tmp/resp >&2; exit 1;; esac
 
 # --- pipeline principal (created with the supplied credentials; see ADR-0003 s4 / s9 proof 1)
 code=$(api POST /principals "$(printf '{"principal":{"name":"%s"},"credentialRotationRequired":false}' "$PRINCIPAL")")

@@ -1,6 +1,6 @@
 # ADR-0003: M1 slice architecture
 
-- Status: accepted
+- Status: accepted; the static S3 credentials of sections 3 and 4 are replaced by ADR-0014
 - Tag: **team** (tool/stack choices inside the approved M1 scope; the departures from ADR-0002 are listed in section 8 and need no executive decision)
 - Date: 2026-12-11
 - Deciders: Staff Engineer

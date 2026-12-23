@@ -20,7 +20,6 @@ import subprocess
 import sys
 from collections.abc import Iterable
 from decimal import Decimal
-from urllib.parse import urlsplit
 
 # the gold queries: the same text runs in Trino and in DuckDB, only the catalog prefix differs
 STAR_QUERY = """
@@ -151,7 +150,6 @@ def trino_cursor(env):
 def duckdb_connection(env):
     import duckdb
 
-    endpoint = urlsplit(env["S3_ENDPOINT"])
     db = duckdb.connect()
     db.execute("LOAD httpfs; LOAD iceberg")
     db.execute(
@@ -160,13 +158,8 @@ def duckdb_connection(env):
         f"OAUTH2_SERVER_URI {literal(env['POLARIS_URL'] + '/api/catalog/v1/oauth/tokens')})"
     )
     db.execute(
-        f"CREATE SECRET s3 (TYPE s3, KEY_ID {literal(env['S3_ACCESS_KEY'])}, SECRET {literal(env['S3_SECRET_KEY'])}, "
-        f"ENDPOINT {literal(endpoint.netloc)}, REGION {literal(env['S3_REGION'])}, URL_STYLE 'path', "
-        f"USE_SSL {str(endpoint.scheme == 'https').lower()})"
-    )
-    db.execute(
         f"ATTACH {literal(env['POLARIS_CATALOG'])} AS lh (TYPE iceberg, SECRET polaris, "
-        f"ENDPOINT {literal(env['POLARIS_URL'] + '/api/catalog')}, ACCESS_DELEGATION_MODE 'none')"
+        f"ENDPOINT {literal(env['POLARIS_URL'] + '/api/catalog')})"  # S3 credentials come from Polaris
     )
     return db
 

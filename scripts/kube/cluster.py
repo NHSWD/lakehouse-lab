@@ -161,6 +161,15 @@ class Cluster(Images, Metadata, Objects):
             except Refused:
                 pass  # not installed yet
 
+    def rerun_catalog_init(self, upgrade: Sequence[str]) -> None:
+        """Run catalog-init again on an installed core release, so that a changed catalog setting or bucket reaches it:
+        `helm upgrade` leaves a finished Job as it is and creates it again only when it is gone."""
+        job = "job/polaris-catalog-init"
+        self.kubectl("-n", ns("core"), "delete", job, "--ignore-not-found", "--wait=true")
+        self.helm(*upgrade)
+        # here, not only at the end of `up`: the later releases' pods need the catalog as this run leaves it
+        self.kubectl("-n", ns("core"), "wait", "--for=condition=complete", job, "--timeout=10m")
+
     def helm(self, *args: str, timeout: int = 1200) -> str:
         rc, out, err = self.run(["helm", "--kube-context", CONTEXT, *args], None, timeout)
         if rc:
@@ -385,11 +394,13 @@ class Cluster(Images, Metadata, Objects):
                 self.pin_recreate(p)  # before: an upgrade would otherwise surge a pod past the namespace quota
                 now = digests.get(ns(p), {})
                 stale = {name for name, digest in now.items() if rolled_out.get(ns(p), {}).get(name) != digest}
-                existed = bool(changed or stale) and bool(self.helm("list", "-n", ns(p), "-q").strip())
+                installed = bool(self.helm("list", "-n", ns(p), "-q").strip())
                 self.helm(*args)
                 self.pin_recreate(p)
-                if existed:  # a new release starts its pods on the images and env applied above
+                if installed and (changed or stale):  # a new release starts its pods on these images and env
                     self.restart_pods(ns(p), changed, stale)
+                if installed and p == "core":
+                    self.rerun_catalog_init(args)
                 if now:  # only now: after a failed `up`, the next one still replaces the pods
                     rolled_out[ns(p)] = now
                     env_state.parent.mkdir(parents=True, exist_ok=True)

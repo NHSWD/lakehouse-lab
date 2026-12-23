@@ -1,6 +1,7 @@
 #!/bin/sh
 # Renders spark-defaults.conf from the container environment (the chart, from .env) into a tmpfs, then runs the Spark
-# Connect server in the foreground. Secrets never appear on a command line or in an image (ADR-0003 s4).
+# Connect server in the foreground. Secrets never appear on a command line or in an image (ADR-0003 s4). Tables use the
+# credentials Polaris vends; the static key is for s3a (landing files and checkpoints) only (ADR-0014).
 set -eu
 umask 077
 CAT="${POLARIS_CATALOG:?}"
@@ -21,15 +22,14 @@ $C.scope PRINCIPAL_ROLE:ALL
 $C.io-impl org.apache.iceberg.aws.s3.S3FileIO
 $C.s3.endpoint $S3
 $C.s3.path-style-access true
-$C.s3.access-key-id ${S3_ACCESS_KEY:?}
-$C.s3.secret-access-key ${S3_SECRET_KEY:?}
+$C.header.X-Iceberg-Access-Delegation vended-credentials
 $C.client.region $REGION
 spark.hadoop.fs.s3a.endpoint $S3
 spark.hadoop.fs.s3a.endpoint.region $REGION
 spark.hadoop.fs.s3a.path.style.access true
 spark.hadoop.fs.s3a.aws.credentials.provider org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider
-spark.hadoop.fs.s3a.access.key ${S3_ACCESS_KEY}
-spark.hadoop.fs.s3a.secret.key ${S3_SECRET_KEY}
+spark.hadoop.fs.s3a.access.key ${S3_ACCESS_KEY:?}
+spark.hadoop.fs.s3a.secret.key ${S3_SECRET_KEY:?}
 spark.redaction.regex (?i)secret|password|token|credential|access[._-]?key
 spark.ui.port ${SPARK_UI_PORT:?}
 spark.connect.grpc.binding.port ${SPARK_CONNECT_PORT:?}

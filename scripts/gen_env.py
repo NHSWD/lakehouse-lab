@@ -29,6 +29,9 @@ ASSIGN = re.compile(r"^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=(.*)$")
 # Secrets no data volume was initialised with, so generating them into an existing .env cannot break a stack.
 # OPENMETADATA_FERNET_KEY is the exception: an OpenMetadata database written under another key has to be recreated.
 LATE_SECRETS = (
+    # SeaweedFS reads its identities at start, so no volume holds this pair (ADR-0014)
+    "S3_ADMIN_ACCESS_KEY",
+    "S3_ADMIN_SECRET_KEY",
     "JUPYTER_TOKEN",
     "SPARK_CONNECT_TOKEN",  # Spark Connect pre-shared token (ADR-0013)
     "DAGSTER_PROXY_PASSWORD",  # the login proxy in front of the Dagster webserver (ADR-0013)

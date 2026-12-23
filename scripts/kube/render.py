@@ -193,16 +193,27 @@ def render_secret(name: str, namespace: str, data: dict[str, str | bytes]) -> di
 
 
 def s3_identities(values: dict[str, str]) -> str:
-    ident = {
-        "identities": [
-            {
-                "name": "lab",
-                "credentials": [{"accessKey": values["S3_ACCESS_KEY"], "secretKey": values["S3_SECRET_KEY"]}],
-                "actions": ["Admin", "Read", "Write", "List", "Tagging"],
-            }
-        ]
-    }
-    return json.dumps(ident)
+    """SeaweedFS identities (ADR-0014): `polaris` is the admin Polaris signs as; `lab` is the key of the clients,
+    limited to the buckets that hold no table. Tables are reached with the credentials Polaris vends."""
+    buckets = (values["S3_BUCKET_LANDING"], values["S3_BUCKET_CHECKPOINTS"])
+    idents = (
+        ("polaris", "S3_ADMIN_", ["Admin", "Read", "Write", "List", "Tagging"]),
+        ("lab", "S3_", [f"{a}:{b}" for b in buckets for a in ("Read", "Write", "List", "Tagging")]),
+    )
+    return json.dumps(
+        {
+            "identities": [
+                {
+                    "name": name,
+                    "credentials": [
+                        {"accessKey": values[f"{prefix}ACCESS_KEY"], "secretKey": values[f"{prefix}SECRET_KEY"]}
+                    ],
+                    "actions": actions,
+                }
+                for name, prefix, actions in idents
+            ]
+        }
+    )
 
 
 def repo_config(chart_files: Sequence[Path]) -> str:

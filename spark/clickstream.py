@@ -13,7 +13,7 @@ Columns of `bronze.clickstream`: `value` (the raw JSON string), `kafka_partition
 `_ingested_at`. No column is ever named `_partition`: it is an Iceberg metadata column and maintenance would fail.
 
 Environment (required): SPARK_REMOTE, KAFKA_BROKERS (resolved by the Spark server), POLARIS_CATALOG,
-S3_BUCKET_WAREHOUSE, REDPANDA_PASSWORD (the SASL login, sent to the server with the stream's options; ADR-0013).
+S3_BUCKET_CHECKPOINTS, REDPANDA_PASSWORD (the SASL login, sent to the server with the stream's options; ADR-0013).
 Optional: CLICKSTREAM_MAX_OFFSETS (default 20000).
 This file imports only the standard library at module level, plus `pyspark-client` when it runs.
 """
@@ -27,7 +27,7 @@ from collections.abc import Mapping
 TOPIC = "clickstream"
 KAFKA_USER = "kafka"  # the broker's one account (ADR-0013)
 DEFAULT_MAX_OFFSETS = 20_000
-REQUIRED_ENV = ("SPARK_REMOTE", "KAFKA_BROKERS", "REDPANDA_PASSWORD", "POLARIS_CATALOG", "S3_BUCKET_WAREHOUSE")
+REQUIRED_ENV = ("SPARK_REMOTE", "KAFKA_BROKERS", "REDPANDA_PASSWORD", "POLARIS_CATALOG", "S3_BUCKET_CHECKPOINTS")
 COLUMNS = "value STRING, kafka_partition INT, kafka_offset BIGINT, kafka_timestamp TIMESTAMP, _ingested_at TIMESTAMP"
 
 
@@ -45,7 +45,7 @@ def settings(env: Mapping[str, str]) -> dict[str, str]:
 
 
 def checkpoint_location(cfg: Mapping[str, str]) -> str:
-    return f"s3a://{cfg['S3_BUCKET_WAREHOUSE']}/_checkpoints/bronze.clickstream"
+    return f"s3a://{cfg['S3_BUCKET_CHECKPOINTS']}/bronze.clickstream"
 
 
 def kafka_auth(password: str) -> dict[str, str]:

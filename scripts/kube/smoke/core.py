@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import urllib.parse
 
 from ..common import ns
 from .base import SmokeBase
@@ -46,17 +48,88 @@ class CoreSmoke(SmokeBase):
             if f'"{s}"' not in shown.splitlines():
                 self.fail(f"namespace {s} missing")
         self.ok("namespaces bronze, silver, gold; table dropped with purge")
+        self.vending()
+
+    def s3(self, path: str, key: str, secret: str, *, token: str = "", service: str = "s3", args=()) -> str:
+        """HTTP status of a signed request to SeaweedFS from the host (curl signs; the keys go over stdin)."""
+        config = f'user = "{key}:{secret}"\naws-sigv4 = "aws:amz:{self.env["S3_REGION"]}:{service}"\n'
+        if token:
+            config += f'header = "x-amz-security-token: {token}"\n'
+        argv = ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", *args, "-K", "-"]
+        _, code, _ = self.c.run([*argv, self.url("seaweedfs-s3", path)], config, 60)
+        return code.strip() or "no answer"
+
+    def expect(self, label: str, got: str, want: str = "200") -> None:
+        if got != want:
+            self.fail(f"{label}: HTTP {got}, expected {want}")
+        self.ok(f"{label}: {got}")
 
     def buckets(self) -> None:
-        """The buckets of catalog-init, asked from the host with the generated key (curl signs; keys go via stdin)."""
-        config = (
-            f'user = "{self.env["S3_ACCESS_KEY"]}:{self.env["S3_SECRET_KEY"]}"\n'
-            f'aws-sigv4 = "aws:amz:{self.env["S3_REGION"]}:s3"\n'
-        )
-        for bucket in (self.env["S3_BUCKET_LANDING"], self.env["S3_BUCKET_WAREHOUSE"]):
-            url = self.url("seaweedfs-s3", f"/{bucket}")
-            argv = ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-I", "-K", "-", url]
-            _, code, _ = self.c.run(argv, config, 60)
-            if code.strip() != "200":
-                self.fail(f"bucket {bucket}: HTTP {code.strip() or 'no answer'}")
-            self.ok(f"bucket {bucket} exists")
+        """The buckets of catalog-init: the client key reaches the raw-file and checkpoint buckets and not the table
+        bucket, and it cannot turn itself into another session (ADR-0014)."""
+        client = (self.env["S3_ACCESS_KEY"], self.env["S3_SECRET_KEY"])
+        admin = (self.env["S3_ADMIN_ACCESS_KEY"], self.env["S3_ADMIN_SECRET_KEY"])
+        for name in ("S3_BUCKET_LANDING", "S3_BUCKET_CHECKPOINTS"):
+            bucket = self.env[name]
+            self.expect(f"client key, bucket {bucket}", self.s3(f"/{bucket}", *client, args=["-I"]))
+        tables = self.env["S3_BUCKET_WAREHOUSE"]
+        self.expect(f"admin key, bucket {tables}", self.s3(f"/{tables}", *admin, args=["-I"]))
+        self.expect(f"client key, list bucket {tables}", self.s3(f"/{tables}?list-type=2", *client), "403")
+        sts = ["--data", "Action=AssumeRole&Version=2011-06-15&RoleSessionName=smoke"]
+        self.expect("client key, STS AssumeRole", self.s3("/", *client, service="sts", args=sts), "403")
+
+    def polaris(self, path: str, token: str) -> tuple[int, dict]:
+        """A catalog request from the host that asks for vended credentials."""
+        url = self.url("polaris-api", f"/api/catalog/v1/{self.env['POLARIS_CATALOG']}{path}")
+        headers = {"Authorization": f"Bearer {token}", "X-Iceberg-Access-Delegation": "vended-credentials"}
+        status, _, body = self.http(url, headers=headers)
+        return status, json.loads(body) if status == 200 else {}
+
+    def polaris_token(self, who: str) -> str:
+        form = {
+            "grant_type": "client_credentials",
+            "client_id": self.env[f"POLARIS_{who}_CLIENT_ID"],
+            "client_secret": self.env[f"POLARIS_{who}_CLIENT_SECRET"],
+            "scope": "PRINCIPAL_ROLE:ALL",
+        }
+        url = self.url("polaris-api", "/api/catalog/v1/oauth/tokens")
+        return json.loads(self.get(url, data=urllib.parse.urlencode(form).encode()))["access_token"]
+
+    def vending(self) -> None:
+        """`data_scientist` (read on gold only) gets credentials for a gold table that read that table and nothing of a
+        silver table: neither through the catalog nor on the files (ADR-0014)."""
+        cat, name = self.env["POLARIS_CATALOG"], f"smoke_vend_{os.getpid()}"
+        client = (self.env["S3_ACCESS_KEY"], self.env["S3_SECRET_KEY"])
+        try:
+            for schema in ("gold", "silver"):
+                self.trino(f"CREATE TABLE {cat}.{schema}.{name} AS SELECT 1 AS id")
+            engineer, scientist = self.polaris_token("PIPELINE"), self.polaris_token("DATA_SCIENTIST")
+            silver_path = f"/namespaces/silver/tables/{name}"
+            status, silver = self.polaris(silver_path, engineer)
+            if status != 200:
+                self.fail(f"engineering load of silver.{name}: HTTP {status}")
+            status, gold = self.polaris(f"/namespaces/gold/tables/{name}", scientist)
+            if status != 200 or "s3.session-token" not in gold.get("config", {}):
+                self.fail(f"data_scientist load of gold.{name}: HTTP {status}, no vended credentials")
+            config = gold["config"]
+            keys = (config["s3.access-key-id"], config["s3.secret-access-key"])
+            token = config["s3.session-token"]
+            own = "/" + gold["metadata-location"].removeprefix("s3://")
+            other = "/" + silver["metadata-location"].removeprefix("s3://")
+            tables = self.env["S3_BUCKET_WAREHOUSE"]
+            self.expect("data_scientist reads a file of its gold table", self.s3(own, *keys, token=token))
+            cases = {
+                "reads a file of a silver table": (other, []),
+                "lists the table bucket": (f"/{tables}?list-type=2", []),
+                "writes into its gold table": (f"{own}.smoke", ["-X", "PUT", "--data", "x"]),
+            }
+            for label, (path, args) in cases.items():
+                got = self.s3(path, *keys, token=token, args=args)
+                self.expect(f"data_scientist {label} with the gold credentials", got, "403")
+            for path in (silver_path, f"{silver_path}/credentials"):
+                status, _ = self.polaris(path, scientist)
+                self.expect(f"data_scientist GET {path}", str(status), "403")
+            self.expect("client key reads a file of a table", self.s3(other, *client), "403")
+        finally:
+            for schema in ("gold", "silver"):
+                self.trino(f"DROP TABLE IF EXISTS {cat}.{schema}.{name}")

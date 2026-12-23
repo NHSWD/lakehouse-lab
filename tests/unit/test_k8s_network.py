@@ -262,6 +262,7 @@ def in_pod_calls(monkeypatch) -> list[tuple[str, str]]:
         "proxy_admits_only": lambda self, proxy, admitted: None,
         "check_script": lambda self, name: None,
         "buckets": lambda self: None,
+        "vending": lambda self: None,  # asks from the host
         "prometheus": lambda self, want: None,  # asks from the host, and would wait for targets
         "ok": lambda self, msg: None,
         "fail": lambda self, msg: None,  # the answers are fake: only what is called matters

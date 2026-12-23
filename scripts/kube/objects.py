@@ -113,7 +113,7 @@ class Objects:
             render_secret(
                 "polaris-storage",
                 n,
-                {"awsAccessKeyId": values["S3_ACCESS_KEY"], "awsSecretAccessKey": values["S3_SECRET_KEY"]},
+                {"awsAccessKeyId": values["S3_ADMIN_ACCESS_KEY"], "awsSecretAccessKey": values["S3_ADMIN_SECRET_KEY"]},
             ),
             render_secret("seaweedfs-s3-config", n, {"seaweedfs_s3_config": s3_identities(values)}),
         ]
