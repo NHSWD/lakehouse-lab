@@ -676,7 +676,11 @@ def start_all(
             return 1, etcd, ""
         return (1, "", "") if argv[0] == "docker" else (0, "", "")
 
-    k8s.Cluster(runner=fake).start_minikube()
+    env = minikube_home.parent / "lab.env"  # an upgrade needs the env file of the install
+    env.parent.mkdir(parents=True, exist_ok=True)
+    env.touch()
+    with mock.patch.dict("os.environ", LAKEHOUSE_ENV_FILE=str(env)):
+        k8s.Cluster(runner=fake).start_minikube()
     return [c for c in calls if c[0] == "minikube" and c[3] in ("start", "stop", "ssh")]
 
 
@@ -909,3 +913,75 @@ def test_the_upstream_deployments_that_surge_past_the_quota_are_pinned_to_recrea
     k8s.Cluster(runner=lambda argv, stdin, timeout: patched.append(argv) or (0, "", "")).pin_recreate(profile)
     assert [a[a.index("deployment") + 1] for a in patched] == names
     assert all('"type":"Recreate"' in a[-1] for a in patched)
+
+
+def up_runner(calls: list, namespaces: str):
+    def fake(argv, stdin, timeout):
+        calls.append(list(argv))
+        if "namespaces" in argv:
+            return 0, namespaces, ""
+        return 0, "Running" if "status" in argv else "", ""
+
+    return fake
+
+
+def is_gen_env(argv: list[str]) -> bool:
+    return any(a.endswith("gen_env.py") for a in argv)
+
+
+def cluster_with_charts(tmp_path, monkeypatch, namespaces: str, env: Path) -> tuple[k8s.Cluster, list]:
+    calls: list = []
+    monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
+    c = k8s.Cluster(runner=up_runner(calls, namespaces))
+    c.root = tmp_path
+    monkeypatch.setattr(c, "guard", lambda: None)
+    return c, calls
+
+
+def test_up_refuses_a_missing_env_file_on_an_install_and_changes_nothing(tmp_path, monkeypatch):
+    (tmp_path / "deploy/k8s/core/charts").mkdir(parents=True)
+    env = tmp_path / "elsewhere.env"
+    c, calls = cluster_with_charts(tmp_path, monkeypatch, "namespace/kube-system\nnamespace/lakehouse-core\n", env)
+    with pytest.raises(k8s.Refused) as e:
+        c.up(["core"])
+    assert str(env) in str(e.value) and "LAKEHOUSE_ENV_FILE" in str(e.value)
+    assert not env.exists()
+    changing = {"apply", "create", "delete", "patch", "upgrade", "enable", "build"}
+    assert not [a for a in calls if changing & set(a) or is_gen_env(a)]
+
+
+def test_up_on_an_empty_cluster_creates_the_env_file_before_any_apply(tmp_path, monkeypatch):
+    env = tmp_path / ".env"
+    c, calls = cluster_with_charts(tmp_path, monkeypatch, "namespace/default\nnamespace/kube-system\n", env)
+    c.ensure_env_file()
+    gen = next(a for a in calls if is_gen_env(a))
+    assert gen[-2:] == ["--env", str(env)]
+
+
+def test_up_runs_gen_env_on_an_existing_env_file_of_an_install(tmp_path, monkeypatch):
+    env = tmp_path / ".env"
+    env.write_text("")
+    c, calls = cluster_with_charts(tmp_path, monkeypatch, "namespace/lakehouse-core\n", env)
+    c.ensure_env_file()
+    assert [a for a in calls if is_gen_env(a)]
+
+
+def test_up_checks_the_chart_dependencies_before_it_touches_the_cluster(tmp_path, monkeypatch):
+    env = tmp_path / ".env"
+    env.write_text("")
+    c, calls = cluster_with_charts(tmp_path, monkeypatch, "", env)
+    with pytest.raises(k8s.Refused, match="make deps"):
+        c.up(["core"])
+    assert calls == []
+
+
+def test_a_cluster_is_not_upgraded_without_the_env_file(tmp_path, monkeypatch):
+    profile = encryption.minikube_home() / "profiles" / "minikube"
+    profile.mkdir(parents=True, exist_ok=True)
+    (profile / "config.json").write_text(json.dumps({"KubernetesConfig": {"KubernetesVersion": "v1.30.0"}}))
+    calls: list = []
+    monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(tmp_path / "gone.env"))
+    c = k8s.Cluster(runner=lambda argv, stdin, timeout: calls.append(list(argv)) or (0, "Stopped", ""))
+    with pytest.raises(k8s.Refused, match="gone.env"):
+        c.start_minikube()
+    assert not [a for a in calls if "start" in a or "stop" in a]

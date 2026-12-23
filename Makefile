@@ -73,7 +73,6 @@ deps: ## fetch the pinned upstream chart archives (git-ignored; Chart.lock is co
 up: ## start minikube and install the profiles: make up PROFILES=etl (core and governance always; budget-guarded, ADR-0010)
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
 		python3 -I "$(K8S_PY)" normalize --profiles "$$PROFILES" >/dev/null || exit $$?; \
-		python3 -I "$(MAKEFILE_DIR)scripts/gen_env.py" --env "$$LAKEHOUSE_ENV_FILE" || exit $$?; \
 		python3 -I "$(K8S_PY)" up --profiles "$$PROFILES"
 
 forward: ## port-forward the host ports of deploy/ports.toml to the cluster (foreground; Ctrl-C stops): make forward PROFILES=etl
