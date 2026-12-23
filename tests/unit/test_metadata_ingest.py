@@ -180,12 +180,14 @@ def cluster(tmp_path, status: str):
 def test_metadata_ingest_replaces_the_job_and_hands_it_the_code_and_manifest(tmp_path, capsys):
     c, calls = cluster(tmp_path, "Complete")
     c.metadata_ingest(pause=0)
-    verbs = [next(v for v in ("template", "exec", "delete", "apply", "get", "logs") if v in a) for a, _ in calls]
-    assert verbs == ["template", "exec", "apply", "delete", "apply", "get", "logs"]
-    items = {o["metadata"]["name"]: o for o in json.loads(calls[2][1])["items"]}
+    verbs = [
+        next(v for v in ("package", "template", "exec", "delete", "apply", "get", "logs") if v in a) for a, _ in calls
+    ]
+    assert verbs == "package template exec apply delete apply get logs".split()
+    items = {o["metadata"]["name"]: o for o in json.loads(calls[3][1])["items"]}
     assert items["ingest-code"]["data"] == {"ingest.py": "print()\n"}
     assert items["dbt-manifest"]["binaryData"] == {"manifest.json.gz": "H4sIAAAA"}
-    assert "name: openmetadata-ingestion" in calls[4][1] and "governance-db" not in calls[4][1]
+    assert "name: openmetadata-ingestion" in calls[5][1] and "governance-db" not in calls[5][1]
     assert "log line" in capsys.readouterr().out
 
 

@@ -2,9 +2,11 @@ import base64
 import itertools
 import json
 import re
+import shutil
 import socket
 import subprocess
 import sys
+import tarfile
 import tomllib
 from pathlib import Path
 from unittest import mock
@@ -366,6 +368,30 @@ def up_calls(tmp_path, monkeypatch, releases: str) -> list:
     monkeypatch.setattr(Path, "is_dir", lambda self: True)
     c.up(["core"])
     return calls
+
+
+def test_up_packages_the_current_chart_library_before_the_release(tmp_path, monkeypatch):
+    calls = up_calls(tmp_path, monkeypatch, "")
+    chart = k8s.ROOT / "deploy/k8s/core"
+    package = next(i for i, a in enumerate(calls) if "package" in a)
+    assert calls[package][-3:] == [str(chart.parent / "lib"), "--destination", str(chart / "charts")]
+    assert package < next(i for i, a in enumerate(calls) if "upgrade" in a)
+
+
+@pytest.mark.skipif(not shutil.which("helm"), reason="needs helm")
+def test_refresh_lib_replaces_an_older_packaged_copy(tmp_path):
+    lib = tmp_path / "deploy/k8s/lib"
+    shutil.copytree(k8s.ROOT / "deploy/k8s/lib", lib)
+    chart = tmp_path / "deploy/k8s/core"
+    c = k8s.Cluster()
+    c.root = tmp_path
+    c.refresh_lib(chart)
+    (lib / "templates/_new.tpl").write_text('{{- define "lib.new" -}}{{- end -}}')
+    c.refresh_lib(chart)
+    archives = list((chart / "charts").glob("*.tgz"))
+    assert len(archives) == 1
+    with tarfile.open(archives[0]) as tar:
+        assert "lib/templates/_new.tpl" in tar.getnames()
 
 
 def test_up_replaces_only_the_pods_of_a_rebuilt_image_without_a_surge(tmp_path, monkeypatch):

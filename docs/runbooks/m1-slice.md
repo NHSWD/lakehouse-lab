@@ -8,7 +8,7 @@ Trino and DuckDB read the gold tables through Polaris. Profiles `core` + `etl` +
 every set: Trino asks for a Keycloak login), 19.25 GiB of memory quota (`deploy/budgets.toml`).
 
 ## Prerequisites
-Docker Desktop, minikube, `kubectl`, Helm and `uv`; `make deps` once for the chart dependencies. Check the tools and the Docker VM
+Docker Desktop, minikube, `kubectl`, Helm and `uv`; `make deps` for the chart dependencies ([when](k8s.md)). Check the tools and the Docker VM
 with `make doctor`. Stop `make forward` first: the demo opens its own port forwards on the same host ports.
 
 ## Run

@@ -361,6 +361,7 @@ class Cluster(Images, Metadata, Objects):
             chart = self.root / "deploy" / "k8s" / p
             if not (chart / "charts").is_dir():
                 raise Refused("chart dependencies are missing: run make deps")
+            self.refresh_lib(chart)
             args = ["upgrade", "--install", f"lh-{p}", str(chart), "-n", ns(p), "--wait", "--timeout", "20m"]
             if p == "core":
                 args += ["--set-file", f"trino.catalogs.{values['POLARIS_CATALOG']}={catalog}"]
@@ -440,6 +441,11 @@ class Cluster(Images, Metadata, Objects):
                 continue
             names = ["lakehouse-secrets"] + (["trino-tls"] if p != "core" else [])
             self.kubectl("-n", ns(p), "delete", "secret", *names, "--ignore-not-found")
+
+    def refresh_lib(self, chart: Path) -> None:
+        """Package deploy/k8s/lib into `chart` again: helm renders that copy, not the source, and the version of the
+        library never changes, so a copy from an earlier `make deps` would stay in use."""
+        self.helm("package", str(self.root / "deploy/k8s/lib"), "--destination", str(chart / "charts"))
 
     def deps(self) -> None:
         charts = [self.root / "deploy/k8s" / p / "Chart.yaml" for p in SUPPORTED]
