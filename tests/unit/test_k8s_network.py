@@ -109,12 +109,11 @@ def up_core(runner, tmp_path, monkeypatch):
     env.write_text("POLARIS_CATALOG=lakehouse\n")
     monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
     c = KubeCluster(runner=runner)
-    c.state = tmp_path / "images.json"
     for name in ("start_minikube", "enable_metrics", "guard", "pin_recreate"):
         monkeypatch.setattr(c, name, lambda *a: None)
     monkeypatch.setattr(c, "secrets_encrypted", lambda: True)
     monkeypatch.setattr(c, "mem_total", lambda: 64 * 2**30)
-    monkeypatch.setattr(c, "sync_images", lambda profiles: [])
+    monkeypatch.setattr(c, "sync_images", lambda *a: {})
     monkeypatch.setattr(c, "config_objects", lambda profiles: [])
     monkeypatch.setattr(c, "trino_config", lambda src, values: src)
     monkeypatch.setattr(Path, "is_dir", lambda self: True)

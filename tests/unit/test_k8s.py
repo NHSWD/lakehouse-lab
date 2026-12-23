@@ -363,7 +363,7 @@ def up_calls(tmp_path, monkeypatch, releases: str) -> list:
     for name in ("guard", "apply", "pin_recreate"):
         monkeypatch.setattr(c, name, lambda *a: None)
     monkeypatch.setattr(c, "mem_total", lambda: 64 * GIB)
-    monkeypatch.setattr(c, "sync_images", lambda profiles: ["lakehouse/superset:6.1.0"])
+    monkeypatch.setattr(c, "sync_images", lambda *a: {"lakehouse/superset:6.1.0": "sha256:b"})
     monkeypatch.setattr(c, "config_objects", lambda profiles: [])
     monkeypatch.setattr(c, "trino_config", lambda src, values: src)
     monkeypatch.setattr(Path, "is_dir", lambda self: True)
@@ -460,9 +460,16 @@ def test_every_job_that_is_no_helm_hook_is_run_again_by_up():
     assert {p: sorted(n) for p, n in unhooked.items()} == {p: sorted(n) for p, n in SETUP_JOBS.items()}
 
 
-def up_with_env(tmp_path, monkeypatch, mode: str, releases: str = "lh-core\n") -> list:
-    """`up core` with SOME_KEY=`mode`; returns the pods it deleted."""
+CORE_IMAGE = "lakehouse/postgres:17.12-pgvector0.8.7"
+
+
+def up_with_env(
+    tmp_path, monkeypatch, mode: str, releases: str = "lh-core\n", image: str = "sha256:a", fail: str = ""
+) -> list:
+    """`up core` with SOME_KEY=`mode` and a postgres image built as `image`; returns the pods it deleted. The cluster,
+    here a file, keeps what it is given from one call to the next; `fail` names a command that fails."""
     deleted = []
+    cluster = tmp_path / "cluster.json"
 
     def pod(name, **container):
         meta = {"name": name, "ownerReferences": [{"kind": "ReplicaSet"}]}
@@ -477,8 +484,21 @@ def up_with_env(tmp_path, monkeypatch, mode: str, releases: str = "lh-core\n") -
     mounted = pod("volume-1")
     mounted["spec"]["volumes"] = [{"name": "s", "secret": {"secretName": "lakehouse-secrets"}}]
     pods.append(mounted)
+    pods.append(pod("image-1", image=CORE_IMAGE))
 
     def fake(argv, stdin, timeout):
+        if fail and fail in argv:
+            return 1, "", "boom"
+        if "lakehouse-rollout" in argv:
+            return 0, cluster.read_text() if cluster.exists() else "", ""
+        if "apply" in argv:
+            for o in json.loads(stdin)["items"]:
+                if o["metadata"]["name"] == "lakehouse-rollout":
+                    cluster.write_text(o["data"]["record"])
+        if argv[1:3] == ["image", "inspect"]:
+            return 0, image + "\n", ""
+        if argv[-2:] == ["image", "ls"]:
+            return 0, f"docker.io/{CORE_IMAGE}\n", ""
         if argv[0] == "helm" and "list" in argv:
             return 0, releases, ""
         if "pods" in argv:
@@ -491,11 +511,9 @@ def up_with_env(tmp_path, monkeypatch, mode: str, releases: str = "lh-core\n") -
     env.write_text("POLARIS_CATALOG=lakehouse\n")
     monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
     c = k8s.Cluster(runner=fake)
-    c.state = tmp_path / "images.json"
-    for name in ("guard", "apply", "pin_recreate"):
+    for name in ("guard", "pin_recreate"):
         monkeypatch.setattr(c, name, lambda *a: None)
     monkeypatch.setattr(c, "mem_total", lambda: 64 * GIB)
-    monkeypatch.setattr(c, "sync_images", lambda profiles: [])
     n = "lakehouse-core"
     objs = [
         {"kind": "ConfigMap", "metadata": {"name": "lakehouse-env", "namespace": n}, "data": {"SOME_KEY": mode}},
@@ -515,8 +533,44 @@ def test_up_replaces_the_pods_that_read_changed_env(tmp_path, monkeypatch):
     assert up_with_env(tmp_path, monkeypatch, "oauth2") == []
 
 
-def test_up_replaces_env_readers_of_a_release_with_no_record(tmp_path, monkeypatch):
-    assert up_with_env(tmp_path, monkeypatch, "none") == ["from-1", "key-1", "secret-1", "volume-1"]
+def test_up_replaces_env_readers_and_built_images_of_a_release_with_no_record(tmp_path, monkeypatch):
+    assert up_with_env(tmp_path, monkeypatch, "none") == ["from-1", "key-1", "secret-1", "volume-1", "image-1"]
+
+
+def test_the_rollout_record_is_a_secret_and_reads_back():
+    """It holds hashes of Secret values, so it must be nothing a ConfigMap reader sees."""
+    applied = []
+
+    def fake(argv, stdin, timeout):
+        if "apply" in argv:
+            applied.extend(json.loads(stdin)["items"])
+        return 0, applied[-1]["data"]["record"] if "get" in argv else "", ""
+
+    record = {"env": {"lakehouse-core": {"Secret/x": "abc"}}, "images": {}, "loaded": {}}
+    c = k8s.Cluster(runner=fake)
+    c.save_rollout(record)
+    assert [o["kind"] for o in applied] == ["Secret"]
+    assert c.read_rollout() == record
+
+
+def test_up_replaces_the_pods_that_another_checkout_deployed_over(tmp_path, monkeypatch):
+    """The record is in the cluster, so a checkout sees that another one deployed other env and images since (#370)."""
+
+    def up(mode, image):  # each call is a Cluster of its own, with only the cluster's record in common
+        return up_with_env(tmp_path, monkeypatch, mode, image=image)
+
+    up("none", "sha256:a")
+    assert up("oauth2", "sha256:b") == ["from-1", "key-1", "image-1"]
+    assert up("none", "sha256:a") == ["from-1", "key-1", "image-1"]
+    assert up("none", "sha256:a") == []
+
+
+def test_up_replaces_the_pods_after_a_failed_up_of_other_env(tmp_path, monkeypatch):
+    """The failed one applied its ConfigMap, and a pod may have restarted since: the old values are no proof."""
+    up_with_env(tmp_path, monkeypatch, "none")
+    with pytest.raises(k8s.Refused):
+        up_with_env(tmp_path, monkeypatch, "oauth2", fail="upgrade")
+    assert up_with_env(tmp_path, monkeypatch, "none") == ["from-1", "key-1"]
 
 
 @pytest.mark.parametrize(
@@ -760,7 +814,6 @@ def test_reset_removes_the_key_only_with_the_cluster(tmp_path, monkeypatch, dele
     monkeypatch.setenv("CONFIRM", "yes")
     encryption.write_key()
     c = k8s.Cluster(runner=lambda argv, stdin, timeout: (delete_rc, "", "boom"))
-    c.state = tmp_path / "images.json"
     if delete_rc:
         with pytest.raises(k8s.Refused):
             c.reset()
@@ -782,7 +835,7 @@ def test_up_reports_a_cluster_without_encryption_and_keeps_it(tmp_path, monkeypa
         return 0, "Running" if "status" in argv else "", ""
 
     c = k8s.Cluster(runner=fake)
-    c.sync_images = lambda profiles: []
+    c.sync_images = lambda *a: {}
     c.config_objects = lambda profiles: []
     c.env_file = lambda: str(tmp_path / ".env")
     (tmp_path / ".env").write_text("POLARIS_CATALOG=lake\n")
