@@ -14,6 +14,20 @@ from ..common import ns
 from .base import SmokeBase
 
 OTHER_PERSONAS = ("analyst", "regional_analyst", "data_scientist", "auditor", "business_user")
+# Runs in the OpenMetadata pod, the one listed caller of OpenSearch. The requests go to nc on stdin, so no password is
+# in a process's arguments. Prints a status line per refused request, then the health answer with OpenMetadata's login.
+OPENSEARCH_LOGINS = r"""
+ask() { # METHOD PATH [PASSWORD]
+  { printf '%s /%s HTTP/1.0\r\nHost: opensearch\r\nContent-Length: 0\r\n' "$1" "$2"
+    [ -z "$3" ] ||
+      printf 'Authorization: Basic %s\r\n' "$(printf '%s:%s' "$ELASTICSEARCH_USER" "$3" | base64 | tr -d '\n')"
+    printf '\r\n'; } | nc opensearch 9200
+}
+ask GET _cluster/health | head -n 1
+ask GET _cat/indices wrong | head -n 1
+ask POST smoke-refused/_doc | head -n 1
+ask GET _cluster/health "$ELASTICSEARCH_PASSWORD" | tail -n 1
+"""
 
 
 class GovernanceSmoke(SmokeBase):
@@ -36,10 +50,7 @@ class GovernanceSmoke(SmokeBase):
         self.py("governance", "deploy/audit-writer", code)
         self.ok("Keycloak realm and OpenMetadata; Trino HTTPS verifies the CA and refuses without a token")
         # only OpenMetadata may reach OpenSearch; the oauth2-proxies are only reached from the host (`sso`)
-        health = self.sh("governance", "deploy/openmetadata", "wget -qO- http://opensearch:9200/_cluster/health")
-        if json.loads(health)["status"] not in ("green", "yellow"):
-            self.fail(f"OpenSearch health: {health}")
-        self.ok("OpenSearch answers OpenMetadata")
+        self.opensearch_logins()
         self.sso()
         self.trino_logins()
         if "etl" in self.profiles:
@@ -60,6 +71,16 @@ class GovernanceSmoke(SmokeBase):
             print("skip: persona checks (silver customers table missing; load the M2 data first)")
         self.check_script("check_audit.py")
         self.metadata()
+
+    def opensearch_logins(self) -> None:
+        """The auth proxy refuses OpenMetadata's pod without or with a wrong password and lets its login through."""
+        got = self.sh("governance", "deploy/openmetadata", OPENSEARCH_LOGINS).strip().splitlines()
+        refused, health = got[:-1], got[-1] if got else ""
+        if len(refused) != 3 or any(line.split()[1:2] != ["401"] for line in refused):
+            self.fail(f"OpenSearch without OpenMetadata's password answered: {refused}")
+        if not health.startswith("{") or json.loads(health)["status"] not in ("green", "yellow"):
+            self.fail(f"OpenSearch health with OpenMetadata's login: {health}")
+        self.ok("OpenSearch answers OpenMetadata and refuses it without the password or with a wrong one")
 
     def sso(self) -> None:
         """Keycloak issuer (host and in-cluster), the oauth2-proxy login redirects and the OpenMetadata API."""

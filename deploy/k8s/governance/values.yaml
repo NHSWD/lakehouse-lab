@@ -82,10 +82,42 @@ opensearch:
   securityConfig: {enabled: false}
   podSecurityContext: {fsGroup: 1000, runAsUser: 1000, runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
   securityContext: {runAsUser: 1000, runAsNonRoot: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+  # The security plugin is off, so OpenSearch listens on loopback only (HTTP on 9201) and the basic-auth sidecar takes
+  # the Service port 9200 (ADR-0013).
+  networkHost: "127.0.0.1"
   extraEnvs:
     - {name: DISABLE_SECURITY_PLUGIN, value: "true"}
     - {name: DISABLE_INSTALL_DEMO_CONFIG, value: "true"}
-  resources: {requests: {memory: 1216Mi}, limits: {memory: 1280Mi}}
+    - {name: http.port, value: "9201"}
+  # the sidecar's 32Mi come out of OpenSearch's 1216Mi and 1280Mi: the governance quota has no spare room
+  resources: {requests: {memory: 1184Mi}, limits: {memory: 1248Mi}}
+  extraContainers:
+    - name: auth-proxy
+      image: nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+      command:
+        - sh
+        - -c
+        # printf is a shell builtin, so the password is in no process's arguments
+        - umask 077 && printf 'openmetadata:{PLAIN}%s\n' "$OPENSEARCH_PASSWORD" > /tmp/htpasswd && exec nginx -c /etc/nginx/proxy.conf -g 'daemon off;'
+      env:
+        - {name: OPENSEARCH_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-opensearch, key: OPENSEARCH_PASSWORD}}}
+      resources: {requests: {memory: 32Mi}, limits: {memory: 32Mi}}
+      # The kubelet cannot reach loopback, and the chart's TCP probes on 9200 now only reach nginx (Helm cannot remove
+      # them), so this probe is what makes the pod ready when OpenSearch is.
+      readinessProbe: {exec: {command: [nc, -z, 127.0.0.1, "9201"]}, periodSeconds: 5, timeoutSeconds: 3}
+      securityContext:
+        runAsUser: 101
+        runAsGroup: 101
+        runAsNonRoot: true
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      volumeMounts:
+        - {name: proxy-config, mountPath: /etc/nginx/proxy.conf, subPath: proxy.nginx.conf, readOnly: true}
+        - {name: proxy-tmp, mountPath: /tmp}
+  extraVolumes:
+    - {name: proxy-config, configMap: {name: opensearch-proxy}}
+    - {name: proxy-tmp, emptyDir: {}}
   persistence: {size: 2Gi, enableInitChown: false}
 
 openmetadata:
@@ -98,7 +130,10 @@ openmetadata:
   resources: {requests: {memory: 1232Mi}, limits: {memory: 1536Mi}}
   openmetadata:
     config:
-      elasticsearch: {host: opensearch}
+      elasticsearch:
+        host: opensearch
+        # the login of the proxy in front of OpenSearch (ADR-0013)
+        auth: {enabled: true, username: openmetadata, password: {secretRef: lakehouse-openmetadata, secretKey: OPENSEARCH_PASSWORD}}
       database:
         host: postgres
         port: 5432

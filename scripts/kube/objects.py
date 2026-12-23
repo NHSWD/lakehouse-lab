@@ -145,6 +145,8 @@ class Objects:
                 sql = db_bootstrap(txt(root / "scripts" / DB_SCRIPTS[p]))
                 objs.append(render_configmap("db-bootstrap", ns(p), sql))
         n = ns("governance")
+        proxy = {"proxy.nginx.conf": txt(conf / "opensearch/proxy.nginx.conf")}
+        objs.append(render_configmap("opensearch-proxy", n, proxy))
         realm = values["KEYCLOAK_REALM"]
         common = {
             "OAUTH2_PROXY_PROVIDER": "keycloak-oidc",

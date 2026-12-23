@@ -144,6 +144,11 @@ to 5 minutes afterwards the audit writer is refused (HTTP 401) with its old toke
 (ADR-0013). `make up` adds the value to an existing `.env`. A 401 in the Dagster proxy at port 8150, in `metadata-ingest` or
 in `dagster-exporter` means a pod holds an old value: run `make up` again.
 
+**OpenSearch login (#349).** OpenSearch answers on the Service port only with the user `openmetadata` and
+`OPENSEARCH_PASSWORD` (ADR-0013). `make up` adds the value to an existing `.env`; the data volume needs no change. A 401
+from OpenSearch in the `openmetadata` log means a pod holds an old value: run `make up` again. For a manual query, run
+`curl` inside the `opensearch` container against `127.0.0.1:9201`, which needs no password.
+
 **Signing key (#303).** The first `make up` with `governance` on a cluster creates the RSA key pair in the Secret
 `openmetadata-jwt-keys` and never replaces it. On a stack installed before that, tokens signed with the image's key are refused from
 then on; the next `make metadata-ingest` (or `make smoke` after an ingestion) replaces the `ingestion-bot` token. The tokens of

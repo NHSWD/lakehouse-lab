@@ -67,6 +67,18 @@ admits a request that has one of:
 - The code-server gRPC port 4000 is still unauthenticated; only the webserver may reach it (NetworkPolicy).
 - A change to the proxy's two files alone needs a pod restart: `up` restarts pods for changed images, env and Secrets.
 
+### OpenSearch
+The security plugin stays off: it needs transport TLS, a certificate per install and an initialised security index.
+OpenSearch listens on 127.0.0.1 only (HTTP 9201, transport 9300), and an nginx sidecar takes the Service port 9200 and
+asks for basic auth. `OPENSEARCH_PASSWORD` is generated into `.env` (also into an existing one). The proxy
+(`deploy/config/opensearch/proxy.nginx.conf`) has one account, `openmetadata`, for OpenSearch's only client.
+
+- No path is open. The kubelet cannot reach loopback, so the sidecar's exec readiness probe checks OpenSearch. The chart's
+  TCP probes on 9200 remain and only reach nginx.
+- The proxy's 32 MiB request and limit come out of OpenSearch's, so the `governance` quota is unchanged.
+- The one account may do everything, as before: this is a login, not authorization.
+- Before the change, the OpenMetadata pod read the cluster health and listed the indices without a login.
+
 ## Consequences
 - Traffic stays plaintext inside the cluster, as before.
 - The Spark UI is protected by the network only. Spark and the code it runs still reach it on localhost.
