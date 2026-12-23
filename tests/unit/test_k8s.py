@@ -537,6 +537,22 @@ def test_up_replaces_env_readers_and_built_images_of_a_release_with_no_record(tm
     assert up_with_env(tmp_path, monkeypatch, "none") == ["from-1", "key-1", "secret-1", "volume-1", "image-1"]
 
 
+def test_the_rollout_record_is_a_secret_and_reads_back():
+    """It holds hashes of Secret values, so it must be nothing a ConfigMap reader sees."""
+    applied = []
+
+    def fake(argv, stdin, timeout):
+        if "apply" in argv:
+            applied.extend(json.loads(stdin)["items"])
+        return 0, applied[-1]["data"]["record"] if "get" in argv else "", ""
+
+    record = {"env": {"lakehouse-core": {"Secret/x": "abc"}}, "images": {}, "loaded": {}}
+    c = k8s.Cluster(runner=fake)
+    c.save_rollout(record)
+    assert [o["kind"] for o in applied] == ["Secret"]
+    assert c.read_rollout() == record
+
+
 def test_up_replaces_the_pods_that_another_checkout_deployed_over(tmp_path, monkeypatch):
     """The record is in the cluster, so a checkout sees that another one deployed other env and images since (#370)."""
 

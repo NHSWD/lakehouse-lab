@@ -335,5 +335,6 @@ timestamp).
 | `error: Metrics API not available` | metrics-server is off: `make up` enables it |
 | `bronze = landing` or `every delivery` fails | the volumes hold an earlier run; start from a clean state |
 | `password authentication failed` in a bootstrap Job | the Postgres volume keeps an earlier `.env`: `make reset CONFIRM=yes` |
+| pods keep old config or an old image after a branch without the Secret `lakehouse-rollout` deployed (it does not update it) | `kubectl --context minikube -n lakehouse-core delete secret lakehouse-rollout`, then `make up` with every installed profile |
 | a release stays `pending-install` | `helm` was killed mid-run: `make down` |
 | pods `Pending`, "exceeded quota" | the namespace quota of `[k8s.requests]` in `deploy/budgets.toml` |

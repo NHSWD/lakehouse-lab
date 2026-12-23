@@ -142,7 +142,7 @@ the guard is within 10% of the VM.
 - **etl is own templates.** Dagster and Redpanda use the library chart (rows above); the drift test therefore compares them with Compose one to one.
   Spark, JupyterLab, shop API and the clickstream Job were already own templates. No Kustomize overlay exists yet.
 - **Image tags.** The charts reference the Compose tags (`lakehouse/dagster:1.13.33`, ...) so the drift test can compare images; `scripts/k8s.py`
-  builds them with the host Docker, loads them into the node and records the image ID in the cluster (ConfigMap `lakehouse-rollout` in
+  builds them with the host Docker, loads them into the node and records the image ID in the cluster (Secret `lakehouse-rollout` in
   `lakehouse-core`, shared by all checkouts, #370); a changed ID restarts the workloads. Content-hash tags (above) move to P8, when Superset needs a registry-style pull.
 - **Cross-namespace names.** ExternalName Services for every long-running Compose service of another profile (plus `seaweedfs-s3`) are rendered by
   `scripts/k8s.py` from `docker compose config` and applied outside Helm; a unit test checks the map against `depends_on`.
@@ -170,7 +170,7 @@ the guard is within 10% of the VM.
 
 - **Aliases.** Namespaces, ResourceQuota and LimitRange render from `budgets.toml`; the ExternalName alias Services render from
   `docker compose config` because `budgets.toml` has no service map (issue #232 words all four as "from budgets.toml").
-- **Image tags.** Content-hash tags (section 8) are P8 work; P7 ships the Compose tags with the image-ID state file.
+- **Image tags.** Content-hash tags (section 8) are P8 work; P7 ships the Compose tags with the image-ID record in the cluster.
 - **VM size.** The 22 GiB VM stays the target the guard and the docs assume. The P7 smoke run used this machine's 27 GiB VM, so it was not
   measured at 22 GiB: Q6 repeats the full run at 22 GiB before M6 closes.
 
@@ -190,7 +190,7 @@ the guard is within 10% of the VM.
 - **Accepted risks.** The unverified kubelet certificate and the cluster-wide ConfigMap read, accepted here at first, are
   fixed: see the #334 amendment below.
 - **Ollama.** `OLLAMA_URL` is overridden to `host.minikube.internal` (Compose uses `host.docker.internal`); Ollama runs on the host.
-- **Deferred.** Content-hash image tags (section 8) stay with the Compose tags and the image-ID state file.
+- **Deferred.** Content-hash image tags (section 8) stay with the Compose tags and the image-ID record in the cluster.
 - **Volumes.** `make k8s-down` used to delete the SeaweedFS volume and keep Postgres, leaving Polaris pointing at missing files
   (audit-writer: "Failed to load table"). The volume is now kept; dropping Postgres instead was rejected as it destroys data.
 - **Operating note.** A Postgres PVC left by an earlier install keeps the earlier `.env` passwords; after `make reset` or a new `.env`, also run
