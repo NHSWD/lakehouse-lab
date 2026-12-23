@@ -22,7 +22,7 @@ ask() { # METHOD PATH [PASSWORD]
   { printf '%s /%s HTTP/1.0\r\nHost: opensearch\r\nContent-Length: 0\r\n' "$1" "$2"
     [ -z "$3" ] ||
       printf 'Authorization: Basic %s\r\n' "$(printf '%s:%s' "$user" "$3" | base64 | tr -d '\n')"
-    printf '\r\n'; } | nc opensearch 9200
+    printf '\r\n'; sleep 2; } | nc opensearch 9200 # nginx drops the request if nc closes its side early
 }
 ask GET _cluster/health | head -n 1
 ask GET _cat/indices wrong | head -n 1
