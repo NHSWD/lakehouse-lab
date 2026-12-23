@@ -162,6 +162,9 @@ def test_only_the_login_proxy_exposes_the_dagster_webserver(rendered):
     assert set(re.findall(r"proxy_pass http://127\.0\.0\.1:(\d+)", conf)) == {command["--port"]}
     proxy = pod_container(rendered["etl"], "Deployment", "dagster-webserver", "login-proxy")
     assert [e["name"] for e in proxy["env"]] == ["DAGSTER_PROXY_PASSWORD"]
+    # the webserver itself takes no whole Secret, so it never sees the proxy password
+    assert not [e for e in web["envFrom"] if "secretRef" in e]
+    assert [e["name"] for e in web["env"]] == ["DAGSTER_DB_PASSWORD"]
 
 
 @needs_charts

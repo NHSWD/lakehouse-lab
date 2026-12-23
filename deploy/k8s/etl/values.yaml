@@ -86,7 +86,9 @@ workloads:
     # no login of its own: only the login proxy in this pod reaches it (ADR-0013)
     command: [dagster-webserver, --host, 127.0.0.1, --port, "3001", --workspace, /opt/dagster/home/workspace.yaml]
     ports: {http: 3000}
-    envFrom: [*config, {secretRef: {name: lakehouse-dagster-webserver}}]
+    envFrom: [*config]
+    env: # one key, not the whole Secret: the proxy password is for the sidecar only
+      - {name: DAGSTER_DB_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-dagster-webserver, key: DAGSTER_DB_PASSWORD}}}
     resources: {requests: {memory: 176Mi}, limits: {memory: 512Mi}}
     podSecurityContext: {runAsUser: 1000, fsGroup: 1000}
     volumeMounts:
