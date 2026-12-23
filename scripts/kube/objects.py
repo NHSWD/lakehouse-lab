@@ -83,7 +83,8 @@ class Objects:
             f"trino.pem and ca.pem in {tls} are missing or are not the certificate installed in this cluster (Secret "
             f"{n}/trino-tls), which make up would replace. The installed certificate was not changed. Copy both files "
             "from deploy/config/trino/tls of the checkout that last ran make up on this cluster (and set "
-            "LAKEHOUSE_ENV_FILE to the env file that installed it), then run make up again. If they are lost: `kubectl --context {CONTEXT} -n {n} delete secret "
+            "LAKEHOUSE_ENV_FILE to the env file that installed it), then run make up again. If they are lost: "
+            f"`kubectl --context {CONTEXT} -n {n} delete secret "
             "trino-tls`, `make down`, then make up installs a new certificate."
         )
 
