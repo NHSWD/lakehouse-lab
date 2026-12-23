@@ -1,0 +1,5 @@
+# Redpanda cluster properties of the first start (ADR-0013); a data volume that already holds a cluster ignores them.
+# SCRAM and the admin API login need no enterprise licence.
+enable_sasl: true # every Kafka API client on 9092 logs in
+admin_api_require_auth: true # and every admin API request on 9644, except /v1/status/ready
+superusers: [kafka] # the one account (RP_BOOTSTRAP_USER): this is a login, not authorization

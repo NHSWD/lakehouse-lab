@@ -38,7 +38,7 @@ and manifests only grow. If a file disappears from the manifest while bronze sti
 over Spark Connect (`python -m spark.clickstream`, or the Dagster asset `bronze_clickstream`). It uses
 `trigger(availableNow=True)`: one run reads from the checkpoint (`s3a://warehouse/_checkpoints/bronze.clickstream`) to the
 current end of the topic, in batches of `CLICKSTREAM_MAX_OFFSETS` (default 20,000), and ends. The first run reads from
-`earliest`, `failOnDataLoss` is true.
+`earliest`, `failOnDataLoss` is true. It logs in with `REDPANDA_PASSWORD` (ADR-0013).
 
 | Column | Type | Content |
 |---|---|---|

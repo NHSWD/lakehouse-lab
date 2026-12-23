@@ -126,6 +126,44 @@ EOF
 """
 
 
+# run in dagster-daemon, which both ports admit. Each refusal is paired with the same request logged in, so a network
+# failure cannot pass for a refusal; prints `done` alone
+REDPANDA_NO_LOGIN = """
+import base64, os, urllib.error, urllib.request
+from confluent_kafka import KafkaException
+from confluent_kafka.admin import AdminClient
+from ingestion.clickstream import KAFKA_USER, kafka_auth
+
+password = os.environ["REDPANDA_PASSWORD"]
+
+def topics(auth):
+    AdminClient({"bootstrap.servers": os.environ["KAFKA_BROKERS"], **auth}).list_topics(timeout=10)
+
+topics(kafka_auth(password))
+for label, auth in (("no", {}), ("a wrong", kafka_auth("wrong"))):
+    try:
+        topics(auth)
+    except KafkaException:
+        pass
+    else:
+        raise SystemExit(f"Kafka API answered a request with {label} login")
+
+def status(secret):
+    basic = base64.b64encode(f"{KAFKA_USER}:{secret}".encode()).decode()
+    headers = {"Authorization": f"Basic {basic}"} if secret else {}
+    req = urllib.request.Request("http://redpanda:9644/v1/security/users", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+got = (status(password), status(None), status("wrong"))
+assert got[0] == 200 and set(got[1:]) <= {401, 403}, f"admin API, (logged in, no login, wrong password): {got}"
+print("done")
+"""
+
+
 class SecuritySmoke(SmokeBase):
     def items(self, kind: str) -> list[dict]:
         return json.loads(self.c.kubectl("get", kind, "-A", "-o", "json"))["items"]
@@ -171,6 +209,16 @@ class SecuritySmoke(SmokeBase):
         if got != "done":
             self.fail(f"Dagster webserver, from a pod like openmetadata-ingestion: {got}")
         self.ok("Dagster webserver refuses a listed caller without the password or with a wrong one")
+
+    def redpanda_login(self) -> None:
+        """Redpanda refuses a listed caller without the account on the Kafka and the admin API (ADR-0013). The etl
+        checks produce and consume with it."""
+        if "etl" not in self.profiles:
+            return
+        got = self.sh("etl", "deploy/dagster-daemon", REDPANDA_NO_LOGIN, python=True).strip()
+        if got != "done":
+            self.fail(f"Redpanda, from dagster-daemon: {got}")
+        self.ok("Redpanda refuses a listed caller without a login or with a wrong one (Kafka and admin API)")
 
     def run_as(self, profile: str, workload: str, image_of: str, script: str) -> str:
         """Run a script in a short-lived pod that NetworkPolicy takes for `workload`, whose own pods are Jobs that

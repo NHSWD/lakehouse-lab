@@ -139,9 +139,21 @@ workloads:
       "--advertise-kafka-addr=internal://redpanda:9092", --set, redpanda.enable_metrics_reporter=false]
     ports: {kafka: 9092, admin: 9644}
     envFrom: [*config]
+    # both ports ask for a login (ADR-0013, deploy/config/redpanda/bootstrap.yaml). RP_BOOTSTRAP_USER creates the account
+    # when the cluster first starts; rpk (`kubectl exec`) reads the RPK_ variables.
+    env:
+      - {name: REDPANDA_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-redpanda, key: REDPANDA_PASSWORD}}}
+      - {name: RP_BOOTSTRAP_USER, value: "kafka:$(REDPANDA_PASSWORD):SCRAM-SHA-256"}
+      - {name: RPK_USER, value: kafka}
+      - {name: RPK_PASS, value: "$(REDPANDA_PASSWORD)"}
+      - {name: RPK_SASL_MECHANISM, value: SCRAM-SHA-256}
     resources: {requests: {memory: 192Mi}, limits: {memory: 768Mi}}
     podSecurityContext: {runAsUser: 101, runAsGroup: 101, fsGroup: 101}
     persistence: [{name: redpanda-data, mountPath: /var/lib/redpanda/data, size: 1Gi}]
+    volumeMounts:
+      - {name: redpanda-bootstrap, mountPath: /etc/redpanda/.bootstrap.yaml, subPath: bootstrap.yaml, readOnly: true}
+    volumes:
+      - {name: redpanda-bootstrap, configMap: {name: redpanda-bootstrap}}
     readinessProbe:
       exec: {command: [curl, -sf, "http://localhost:9644/v1/status/ready"]}
       periodSeconds: 5
@@ -180,6 +192,8 @@ workloads:
     podSecurityContext: {runAsUser: 1000}
     command: [python, -m, ingestion.clickstream]
     envFrom: [*config]
+    env:
+      - {name: REDPANDA_PASSWORD, valueFrom: {secretKeyRef: {name: lakehouse-clickstream-producer, key: REDPANDA_PASSWORD}}}
     resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
     waitFor: [{name: wait-redpanda, http: "http://redpanda:9644/v1/status/ready"}]
 

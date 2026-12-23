@@ -41,7 +41,7 @@ PII columns (`shop.PII_COLUMNS`: name, email, phone, address) are fake and are t
 A one-shot Job of the `etl` chart that `make up` never starts (`enabled: false`, 64 MiB, the budget guard counts it as 0 and ADR-0005 s8
 reserves it by hand). It creates the topic `clickstream` with 3 partitions if missing (so a consumer cannot create it with the
 wrong count), sends the events keyed by `session_id`, waits for every acknowledgement and exits non-zero if one fails.
-Run it from the repo root with the stack up:
+It logs in as `kafka` with `REDPANDA_PASSWORD` (ADR-0013). Run it from the repo root with the stack up:
 
 ```sh
 kubectl --context minikube -n lakehouse-etl exec deploy/dagster-daemon -- \

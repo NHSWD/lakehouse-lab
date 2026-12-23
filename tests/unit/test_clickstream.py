@@ -11,6 +11,7 @@ from spark import clickstream as sink
 ENV = {
     "SPARK_REMOTE": "sc://spark:15002",
     "KAFKA_BROKERS": "redpanda:9092",
+    "REDPANDA_PASSWORD": "secret",
     "POLARIS_CATALOG": "lakehouse",
     "S3_BUCKET_WAREHOUSE": "warehouse",
 }
@@ -69,6 +70,20 @@ def test_sink_needs_its_environment(missing):
 def test_sink_rejects_a_bad_batch_size(bad):
     with pytest.raises(SystemExit):
         sink.settings({**ENV, "CLICKSTREAM_MAX_OFFSETS": bad})
+
+
+def test_both_clients_log_in_with_the_same_account():
+    producer, stream = clickstream.kafka_auth("pw"), sink.kafka_auth("pw")
+    assert producer["sasl.username"] == clickstream.KAFKA_USER == sink.KAFKA_USER
+    assert producer["sasl.mechanism"] == stream["kafka.sasl.mechanism"] == "SCRAM-SHA-256"
+    assert producer["security.protocol"] == stream["kafka.security.protocol"] == "SASL_PLAINTEXT"
+    assert f'username="{sink.KAFKA_USER}" password="pw";' in stream["kafka.sasl.jaas.config"]
+    assert 'password="a\\"b\\\\c";' in sink.kafka_auth('a"b\\c')["kafka.sasl.jaas.config"]
+
+
+def test_the_producer_refuses_to_start_without_the_password():
+    with pytest.raises(SystemExit, match="REDPANDA_PASSWORD"):
+        clickstream.main([], env={"KAFKA_BROKERS": "redpanda:9092"})
 
 
 def test_no_column_is_named_partition():

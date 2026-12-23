@@ -79,6 +79,21 @@ asks for basic auth. `OPENSEARCH_PASSWORD` is generated into `.env` (also into a
 - The one account may do everything, as before: this is a login, not authorization.
 - Before the change, the OpenMetadata pod read the cluster health and listed the indices without a login.
 
+### Redpanda
+The Kafka API (9092) asks for SASL/SCRAM-SHA-256 and the admin API (9644) for basic auth
+(`deploy/config/redpanda/bootstrap.yaml`). Neither needs an enterprise licence. `REDPANDA_PASSWORD` is generated into
+`.env` (also into an existing one) for the one account, `kafka`, a superuser: this is a login, not authorization. The
+broker, `dagster-daemon` and `clickstream-producer` hold the password. The Spark server gets it from `dagster-daemon`, in
+the stream's options.
+
+- The account and both settings are applied when the cluster first starts. A topic volume written before keeps both ports
+  open and gets no account, and its clients' logins fail: it has to be recreated (`docs/runbooks/k8s.md`).
+- Open without a login on 9644: `/v1/status/ready` (probes and init containers), `/v1/cluster/health_overview` and the
+  metrics.
+- The HTTP proxy (8082), the schema registry (8081) and the RPC port (33145) have no login configured. Only NetworkPolicy
+  covers them: no other pod may reach them.
+- Before the change, the Dagster daemon pod created, wrote and deleted a topic and an admin API user without a login.
+
 ## Consequences
 - Traffic stays plaintext inside the cluster, as before.
 - The Spark UI is protected by the network only. Spark and the code it runs still reach it on localhost.
