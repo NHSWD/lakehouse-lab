@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import k8s  # noqa: E402
 from kube import encryption, forward, kubelet  # noqa: E402
+from kube.cluster import SETUP_JOBS  # noqa: E402
 from kube.smoke.security import secret_readers  # noqa: E402
 
 BUDGETS = tomllib.loads((ROOT / "deploy" / "budgets.toml").read_text())
@@ -418,16 +419,45 @@ def test_up_replaces_no_pod_of_a_new_release(tmp_path, monkeypatch):
     assert not [a for a in calls if ("delete" in a and "secret" not in a) or "rollout" in a]
 
 
-def test_up_runs_catalog_init_again_on_an_installed_core_release(tmp_path, monkeypatch):
-    def steps(calls):
-        return [
-            "upgrade" if "upgrade" in a else "delete" if "delete" in a else "wait"
-            for a in calls
-            if "upgrade" in a or "job/polaris-catalog-init" in a
-        ]
+def test_up_runs_the_setup_jobs_again_on_an_installed_core_release(tmp_path, monkeypatch):
+    """A Job is deleted before the upgrade that would change it, so that helm creates it anew; catalog-init is created
+    only by the upgrade that follows the pod replacement."""
+    jobs = ["job/polaris-bootstrap", "job/polaris-catalog-init"]
+    off = "workloads.polaris-catalog-init.enabled=false"
 
-    assert steps(up_calls(tmp_path, monkeypatch, "lh-core\n")) == ["upgrade", "delete", "upgrade", "wait", "wait"]
-    assert steps(up_calls(tmp_path, monkeypatch, "")) == ["upgrade", "wait"]
+    def steps(calls):
+        out = []
+        for a in calls:
+            if "upgrade" in a:
+                out.append("upgrade without catalog-init" if off in a else "upgrade")
+            elif "delete" in a and "pod" in a:
+                out.append("replace pods")
+            elif set(jobs) & set(a):
+                verb = "delete" if "delete" in a else "wait"
+                out.append(f"{verb} {' '.join(j.removeprefix('job/polaris-') for j in a if j in jobs)}")
+        return out
+
+    assert steps(up_calls(tmp_path, monkeypatch, "lh-core\n")) == [
+        "delete bootstrap catalog-init",
+        "upgrade without catalog-init",
+        "replace pods",
+        "upgrade",
+        "wait catalog-init",
+        "wait bootstrap catalog-init",
+    ]
+    assert steps(up_calls(tmp_path, monkeypatch, "")) == ["upgrade", "wait bootstrap catalog-init"]
+
+
+def test_every_job_that_is_no_helm_hook_is_run_again_by_up():
+    """A new setup Job must be a hook or be listed, or a finished one stays as it is on an installed release."""
+    unhooked = {}
+    for profile in k8s.SUPPORTED:
+        values = yaml.safe_load((k8s.ROOT / "deploy/k8s" / profile / "values.yaml").read_text())
+        for name, w in values.get("workloads", {}).items():
+            hooked = "helm.sh/hook" in w.get("annotations", {})
+            if w.get("kind") == "Job" and w.get("enabled", True) and not hooked:
+                unhooked.setdefault(profile, []).append(name)
+    assert {p: sorted(n) for p, n in unhooked.items()} == {p: sorted(n) for p, n in SETUP_JOBS.items()}
 
 
 def up_with_env(tmp_path, monkeypatch, mode: str, releases: str = "lh-core\n") -> list:
