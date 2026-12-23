@@ -7,7 +7,6 @@ It uses a scratch table and object and removes both. Every endpoint and name com
 import os
 import sys
 import uuid
-from urllib.parse import urlsplit
 
 import boto3
 import duckdb
@@ -52,7 +51,6 @@ try:
     cur.execute(f"SELECT count(*), sum(x) FROM {table}")
     check("Trino reads the Spark table", tuple(cur.fetchone()))
 
-    endpoint = urlsplit(env["S3_ENDPOINT"])
     db = duckdb.connect()
     db.execute("LOAD httpfs; LOAD iceberg")
     db.execute(
@@ -61,13 +59,8 @@ try:
         f"OAUTH2_SERVER_URI {literal(env['POLARIS_URL'] + '/api/catalog/v1/oauth/tokens')})"
     )
     db.execute(
-        f"CREATE SECRET s3 (TYPE s3, KEY_ID {literal(env['S3_ACCESS_KEY'])}, SECRET {literal(env['S3_SECRET_KEY'])}, "
-        f"ENDPOINT {literal(endpoint.netloc)}, REGION {literal(env['S3_REGION'])}, URL_STYLE 'path', "
-        f"USE_SSL {str(endpoint.scheme == 'https').lower()})"
-    )
-    db.execute(
         f"ATTACH {literal(catalog)} AS lh (TYPE iceberg, SECRET polaris, "
-        f"ENDPOINT {literal(env['POLARIS_URL'] + '/api/catalog')}, ACCESS_DELEGATION_MODE 'none')"
+        f"ENDPOINT {literal(env['POLARIS_URL'] + '/api/catalog')})"  # S3 credentials come from Polaris
     )
     got = db.execute(f"SELECT count(*), sum(x) FROM lh.bronze.{name}").fetchone()
     check("DuckDB (REST attach) reads the Spark table", got)

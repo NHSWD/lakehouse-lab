@@ -124,9 +124,13 @@ flowchart LR
     audit -.->|audit.events| trino
 ```
 
-- **Masks and row filters exist only in Trino.** Spark and DuckDB read the files with a static S3 key and bypass them,
-  and so does anyone who can run code in JupyterLab. That key has full rights on the buckets, so the `data_scientist`
-  "gold only" grant limits what the catalog shows, not the files its holder can reach.
+- **Masks and row filters exist only in Trino.** Spark and DuckDB read the files and bypass them, and so does anyone
+  who can run code in JupyterLab, which holds the `pipeline` principal.
+- **Table files are reached with credentials Polaris vends** (ADR-0014): from SeaweedFS STS, for one table, read-only or
+  read-write as the principal's grants say, valid for 1 hour. So `data_scientist` reaches gold files only. A CTAS in
+  Trino or Spark that runs longer than the hour fails.
+- **Two static S3 keys remain.** The admin key is held by SeaweedFS, Polaris and the catalog-init job. The client key
+  reaches the `landing` and `checkpoints` buckets only, and is held by Spark and the Dagster daemon.
 - Polaris has its own principals and does not use Keycloak.
 - Spark and DuckDB reads are not in the audit log.
 

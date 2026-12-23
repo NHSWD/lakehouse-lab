@@ -160,7 +160,7 @@ workloads:
       timeoutSeconds: 5
       failureThreshold: 30
 
-  jupyterlab: # token login (ADR-0005 s7); holds the pipeline principal and the static S3 key
+  jupyterlab: # token login (ADR-0005 s7); holds the pipeline principal, no S3 key (ADR-0014)
     kind: Deployment
     image: lakehouse/jupyterlab:4.6.7 # built from deploy/images/jupyter by scripts/k8s.py
     podSecurityContext: {runAsUser: 1000}

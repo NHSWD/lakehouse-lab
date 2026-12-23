@@ -1,6 +1,7 @@
 """ConfigMaps and Secrets the K8s driver renders from a generated `.env` (scripts/kube/objects.py)."""
 
 import base64
+import json
 import re
 import subprocess
 import sys
@@ -102,6 +103,7 @@ def test_prometheus_cluster_role_reads_no_config_maps_or_secrets():
 
 # every workload's secret keys, written out apart from scripts/kube/scoping.py so that widening one there fails here
 S3 = "S3_ACCESS_KEY S3_SECRET_KEY"
+S3_ADMIN = "S3_ADMIN_ACCESS_KEY S3_ADMIN_SECRET_KEY"
 PIPELINE = "POLARIS_PIPELINE_CLIENT_SECRET"
 BI_OBS_DB = "POSTGRES_PASSWORD SUPERSET_DB_PASSWORD EXPORTER_DB_PASSWORD"
 SUPERSET = "SUPERSET_SECRET_KEY SUPERSET_DB_PASSWORD KEYCLOAK_CLIENT_SUPERSET_SECRET"
@@ -109,8 +111,9 @@ EXPECTED_KEYS = {
     "core": {
         "postgres": "POSTGRES_PASSWORD POLARIS_DB_PASSWORD DAGSTER_DB_PASSWORD",
         "polaris-bootstrap": "POLARIS_ROOT_CLIENT_SECRET",
-        "polaris-catalog-init": f"POLARIS_ROOT_CLIENT_SECRET POLARIS_DATA_SCIENTIST_CLIENT_SECRET {PIPELINE} {S3}",
-        "trino": f"{PIPELINE} {S3} KEYCLOAK_CLIENT_TRINO_SECRET TRINO_SHARED_SECRET AUDIT_INGEST_TOKEN",
+        "polaris-catalog-init": f"POLARIS_ROOT_CLIENT_SECRET POLARIS_DATA_SCIENTIST_CLIENT_SECRET {PIPELINE} "
+        f"{S3_ADMIN}",
+        "trino": f"{PIPELINE} KEYCLOAK_CLIENT_TRINO_SECRET TRINO_SHARED_SECRET AUDIT_INGEST_TOKEN",
     },
     "etl": {
         "spark": f"{PIPELINE} {S3} SPARK_CONNECT_TOKEN",
@@ -119,7 +122,7 @@ EXPECTED_KEYS = {
         "redpanda": "REDPANDA_PASSWORD",
         "clickstream-producer": "REDPANDA_PASSWORD",
         "dagster-webserver": "DAGSTER_DB_PASSWORD DAGSTER_PROXY_PASSWORD",
-        "jupyterlab": f"JUPYTER_TOKEN KEYCLOAK_SVC_NOTEBOOKS_SECRET {PIPELINE} {S3} SPARK_CONNECT_TOKEN",
+        "jupyterlab": f"JUPYTER_TOKEN KEYCLOAK_SVC_NOTEBOOKS_SECRET {PIPELINE} SPARK_CONNECT_TOKEN",
     },
     "governance": {
         "governance-db": "POSTGRES_PASSWORD KEYCLOAK_DB_PASSWORD OPENMETADATA_DB_PASSWORD",
@@ -223,3 +226,16 @@ def test_the_jwt_key_pair_is_a_new_matching_der_pair(tmp_path):
     (tmp_path / "private.der").write_bytes(first["private_key.der"])
     args = ["openssl", "pkey", "-inform", "DER", "-in", str(tmp_path / "private.der"), "-pubout", "-outform", "DER"]
     assert subprocess.run(args, check=True, capture_output=True).stdout == first["public_key.der"]
+
+
+def test_only_polaris_signs_as_the_s3_admin_and_the_client_key_cannot_reach_the_warehouse(env_file, monkeypatch):
+    objs = render(env_file, monkeypatch, ["core"])
+    decode = lambda name, key: base64.b64decode(objs["Secret", k8s.ns("core"), name]["data"][key]).decode()  # noqa: E731
+    config = json.loads(decode("seaweedfs-s3-config", "seaweedfs_s3_config"))
+    identities = {i["name"]: i for i in config["identities"]}
+    values = k8s.read_env(env_file)
+    admin, client = identities["polaris"], identities["lab"]
+    assert "Admin" in admin["actions"]
+    assert client["credentials"][0]["accessKey"] == values["S3_ACCESS_KEY"] != values["S3_ADMIN_ACCESS_KEY"]
+    assert {a.split(":", 1)[1] for a in client["actions"]} == {"landing", "checkpoints"}
+    assert decode("polaris-storage", "awsAccessKeyId") == values["S3_ADMIN_ACCESS_KEY"]

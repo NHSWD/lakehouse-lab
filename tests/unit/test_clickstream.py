@@ -13,7 +13,7 @@ ENV = {
     "KAFKA_BROKERS": "redpanda:9092",
     "REDPANDA_PASSWORD": "secret",
     "POLARIS_CATALOG": "lakehouse",
-    "S3_BUCKET_WAREHOUSE": "warehouse",
+    "S3_BUCKET_CHECKPOINTS": "checkpoints",
 }
 
 
@@ -57,7 +57,7 @@ def test_event_count_is_bounded(count):
 def test_sink_settings_and_checkpoint():
     cfg = sink.settings(ENV)
     assert cfg["KAFKA_BROKERS"] == "redpanda:9092" and cfg["CLICKSTREAM_MAX_OFFSETS"] == "20000"
-    assert sink.checkpoint_location(cfg) == "s3a://warehouse/_checkpoints/bronze.clickstream"
+    assert sink.checkpoint_location(cfg) == "s3a://checkpoints/bronze.clickstream"
 
 
 @pytest.mark.parametrize("missing", sink.REQUIRED_ENV)
