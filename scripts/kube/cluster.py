@@ -109,6 +109,9 @@ def prometheus_checksum(objs: Sequence[dict]) -> str:
 
 
 SURGING = {"core": ("polaris", "trino-coordinator"), "governance": ("openmetadata",)}
+# the Jobs that are no Helm hook: `helm upgrade` leaves a finished one as it is, so a changed script would not run, and
+# it rejects a changed pod template (the field is immutable)
+SETUP_JOBS = {"core": ("polaris-bootstrap", "polaris-catalog-init")}
 
 
 class Cluster(Images, Metadata, Objects):
@@ -161,14 +164,23 @@ class Cluster(Images, Metadata, Objects):
             except Refused:
                 pass  # not installed yet
 
-    def rerun_catalog_init(self, upgrade: Sequence[str]) -> None:
-        """Run catalog-init again on an installed core release, so that a changed catalog setting or bucket reaches it:
-        `helm upgrade` leaves a finished Job as it is and creates it again only when it is gone."""
-        job = "job/polaris-catalog-init"
-        self.kubectl("-n", ns("core"), "delete", job, "--ignore-not-found", "--wait=true")
+    def upgrade_setup_jobs(self, upgrade: Sequence[str], images: Sequence[str], env: set[str]) -> None:
+        """Upgrade an installed core release and run its setup Jobs again, so that a changed script, spec or setting
+        takes effect. Every time, not only after a change: a record of the last run would be this checkout's alone.
+
+        The Jobs are deleted first, and helm creates them again. catalog-init is left out until the pods are replaced,
+        so that it runs once and against the new ones.
+        """
+        namespace = ns("core")
+        jobs = [f"job/{name}" for name in SETUP_JOBS["core"]]
+        self.kubectl("-n", namespace, "delete", *jobs, "--ignore-not-found", "--wait=true")
+        self.helm(*upgrade, "--set", "workloads.polaris-catalog-init.enabled=false")
+        self.pin_recreate("core")
+        if images or env:
+            self.restart_pods(namespace, images, env)
         self.helm(*upgrade)
         # here, not only at the end of `up`: the later releases' pods need the catalog as this run leaves it
-        self.kubectl("-n", ns("core"), "wait", "--for=condition=complete", job, "--timeout=10m")
+        self.kubectl("-n", namespace, "wait", "--for=condition=complete", "job/polaris-catalog-init", "--timeout=10m")
 
     def helm(self, *args: str, timeout: int = 1200) -> str:
         rc, out, err = self.run(["helm", "--kube-context", CONTEXT, *args], None, timeout)
@@ -395,12 +407,13 @@ class Cluster(Images, Metadata, Objects):
                 now = digests.get(ns(p), {})
                 stale = {name for name, digest in now.items() if rolled_out.get(ns(p), {}).get(name) != digest}
                 installed = bool(self.helm("list", "-n", ns(p), "-q").strip())
-                self.helm(*args)
-                self.pin_recreate(p)
-                if installed and (changed or stale):  # a new release starts its pods on these images and env
-                    self.restart_pods(ns(p), changed, stale)
                 if installed and p == "core":
-                    self.rerun_catalog_init(args)
+                    self.upgrade_setup_jobs(args, changed, stale)
+                else:
+                    self.helm(*args)
+                    self.pin_recreate(p)
+                    if installed and (changed or stale):  # a new release starts its pods on these images and env
+                        self.restart_pods(ns(p), changed, stale)
                 if now:  # only now: after a failed `up`, the next one still replaces the pods
                     rolled_out[ns(p)] = now
                     env_state.parent.mkdir(parents=True, exist_ok=True)
