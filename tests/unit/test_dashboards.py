@@ -4,6 +4,7 @@ import json
 import re
 from pathlib import Path
 
+import pytest
 import trino
 import yaml
 from prometheus_client import CollectorRegistry, generate_latest
@@ -151,3 +152,16 @@ def test_dashboards_query_only_metrics_the_exporter_and_the_trino_job_provide():
     keep = re.compile(fragment[0]["metric_relabel_configs"][0]["regex"])
     used = {m for e in exprs for m in re.findall(r"trino_\w+", e)}
     assert used and all(keep.fullmatch(m) for m in used), used
+
+
+@pytest.mark.parametrize("token", ["", "proxy-password"])
+def test_exporter_sends_the_login_proxy_token(monkeypatch, token):
+    sent = []
+
+    def post_json(url, body, headers):
+        sent.append(headers.get("Dagster-Cloud-Api-Token"))
+        return {"data": {"runsOrError": {"__typename": "Runs", "results": []}, "assetNodes": []}}
+
+    monkeypatch.setattr(exporter, "post_json", post_json)
+    exporter.collect_dagster({"DAGSTER_URL": "http://dagster-webserver:3000", "DAGSTER_PROXY_PASSWORD": token})
+    assert sent == [token or None] * 2

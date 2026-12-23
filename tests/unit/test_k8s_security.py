@@ -13,7 +13,7 @@ from tests.unit.test_k8s_drift import CHARTS, needs_charts, render
 # (workload, container) -> why it may differ from the rule. A new entry needs a reason a reviewer accepts.
 EXCEPTIONS: dict[tuple[str, str], str] = {}
 # containers that must not write to their image (issue #329); the stateful and third-party servers are out of scope
-READ_ONLY = ("wait-", "unflatten", "unzip-manifest", "audit-writer", "dagster-exporter", "shop-api")
+READ_ONLY = ("wait-", "unflatten", "unzip-manifest", "audit-writer", "dagster-exporter", "shop-api", "login-proxy")
 TOKEN_ACCOUNTS = {"prometheus"}  # Prometheus discovers its scrape targets through the API
 TOKEN_FREE_ACCOUNTS = {None, "default", "seaweedfs"}  # their ServiceAccounts turn the automount off
 

@@ -17,6 +17,7 @@ ENV = {
     "POLARIS_CATALOG": "polaris",
     "TRINO_CA": "/etc/trino-tls/ca.pem",
     "DAGSTER_URL": "http://dagster-webserver:3000",
+    "DAGSTER_PROXY_PASSWORD": "proxy-password",
 }
 
 
@@ -76,7 +77,9 @@ def test_dbt_workflow_reads_a_file_named_manifest_json_and_ingests_tags_into_the
 
 
 def test_dagster_workflow_targets_the_internal_webserver():
-    assert ingest.dagster_source(ENV)["serviceConnection"]["config"]["host"] == "http://dagster-webserver:3000"
+    config = ingest.dagster_source(ENV)["serviceConnection"]["config"]
+    assert config["host"] == "http://dagster-webserver:3000"
+    assert config["token"] == "proxy-password"
 
 
 def test_verify_helpers():

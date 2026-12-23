@@ -51,7 +51,23 @@ Rules for every part:
   master's assign call there hands out write tokens. Only NetworkPolicy covers them: no pod may reach them. mTLS would
   need cert-manager.
 
+### Dagster webserver
+The open-source webserver has no login. It listens on 127.0.0.1:3001 only, and an nginx sidecar takes the Service port.
+`DAGSTER_PROXY_PASSWORD` is generated into `.env` (also into an existing one). The proxy (`deploy/config/dagster/proxy.js`)
+admits a request that has one of:
+
+| Sent | By |
+|---|---|
+| basic auth with that password; the user name is not compared | `oauth2-proxy-dagster`, which sends the signed-in user's name |
+| the header `Dagster-Cloud-Api-Token` | OpenMetadata ingestion (its connection's `token`), `dagster-exporter` |
+| nothing, from 127.0.0.1 | `kubectl port-forward`: `make forward`, smoke, demos |
+
+- `/server_info` (version numbers) stays open for the readiness probe.
+- `make forward` to port 3010 needs no password. It takes cluster access, which already reads the Secret.
+- The code-server gRPC port 4000 is still unauthenticated; only the webserver may reach it (NetworkPolicy).
+- A change to the proxy's two files alone needs a pod restart: `up` restarts pods for changed images, env and Secrets.
+
 ## Consequences
 - Traffic stays plaintext inside the cluster, as before.
-- The UI is protected by the network only. Spark and the code it runs still reach it on localhost.
-- Code run in JupyterLab can read the token. JupyterLab is a listed client.
+- The Spark UI is protected by the network only. Spark and the code it runs still reach it on localhost.
+- Code run in JupyterLab can read the Spark Connect token. JupyterLab is a listed client.

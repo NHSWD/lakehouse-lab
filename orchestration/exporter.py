@@ -97,9 +97,12 @@ def post_json(url: str, body: bytes, headers: dict) -> dict:
         return json.load(r)
 
 
-def graphql(url: str, query: str, variables: dict | None = None) -> dict:
+def graphql(url: str, query: str, variables: dict | None = None, token: str = "") -> dict:
     body = json.dumps({"query": query, "variables": variables or {}}).encode()
-    reply = post_json(f"{url}/graphql", body, {"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if token:  # the login proxy in front of the webserver (ADR-0013)
+        headers["Dagster-Cloud-Api-Token"] = token
+    reply = post_json(f"{url}/graphql", body, headers)
     if reply.get("errors"):
         raise RuntimeError(f"Dagster GraphQL: {reply['errors'][0].get('message')}")
     return reply["data"]
@@ -139,11 +142,11 @@ def check_samples(nodes: list[dict]) -> list[tuple]:
 
 
 def collect_dagster(env=os.environ) -> list[tuple]:
-    url = env["DAGSTER_URL"]
-    runs = graphql(url, RUNS_QUERY, {"limit": RUN_LIMIT})["runsOrError"]
+    url, token = env["DAGSTER_URL"], env.get("DAGSTER_PROXY_PASSWORD", "")
+    runs = graphql(url, RUNS_QUERY, {"limit": RUN_LIMIT}, token)["runsOrError"]
     if runs["__typename"] != "Runs":
         raise RuntimeError(f"Dagster runs query answered {runs['__typename']}")
-    return run_samples(runs["results"]) + check_samples(graphql(url, CHECKS_QUERY)["assetNodes"])
+    return run_samples(runs["results"]) + check_samples(graphql(url, CHECKS_QUERY, token=token)["assetNodes"])
 
 
 def table_stats_sql(tables: list[tuple[str, str]]) -> str:

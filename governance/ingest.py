@@ -164,7 +164,14 @@ def dagster_source(env) -> dict:
     return {
         "type": "dagster",
         "serviceName": DAGSTER_SERVICE,
-        "serviceConnection": {"config": {"type": "Dagster", "host": env["DAGSTER_URL"], "timeout": 120}},
+        "serviceConnection": {
+            "config": {
+                "type": "Dagster",
+                "host": env["DAGSTER_URL"],
+                "token": env["DAGSTER_PROXY_PASSWORD"],  # the webserver's login proxy (ADR-0013)
+                "timeout": 120,
+            }
+        },
         "sourceConfig": {"config": {"type": "PipelineMetadata"}},
     }
 

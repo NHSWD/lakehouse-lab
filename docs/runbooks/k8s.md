@@ -140,6 +140,10 @@ lacks the role `data_engineer`, so both proxies refuse everyone, and `make smoke
 persona accounts, so their Superset, Grafana and OpenMetadata accounts stay as they are. It replaces the clients, so for up
 to 5 minutes afterwards the audit writer is refused (HTTP 401) with its old token; wait that long before `make smoke`.
 
+**Dagster login (#348).** Other pods need `DAGSTER_PROXY_PASSWORD` to reach the webserver; `make forward` needs no password
+(ADR-0013). `make up` adds the value to an existing `.env`. A 401 in the Dagster proxy at port 8150, in `metadata-ingest` or
+in `dagster-exporter` means a pod holds an old value: run `make up` again.
+
 **Signing key (#303).** The first `make up` with `governance` on a cluster creates the RSA key pair in the Secret
 `openmetadata-jwt-keys` and never replaces it. On a stack installed before that, tokens signed with the image's key are refused from
 then on; the next `make metadata-ingest` (or `make smoke` after an ingestion) replaces the `ingestion-bot` token. The tokens of
@@ -177,7 +181,7 @@ Node `minikube`: 21.48 GiB memory, `kubectl top node` at the end: 14077Mi used (
 | lakehouse-core | seaweedfs | 512 | 768 | 570 |
 | lakehouse-core | trino | 2928 | 3328 | 2844 |
 | lakehouse-etl | dagster-daemon | 1024 | 1536 | 842 |
-| lakehouse-etl | dagster-webserver | 176 | 512 | 146 |
+| lakehouse-etl | dagster-webserver | 208 | 576 | 163 |
 | lakehouse-etl | jupyterlab | 96 | 512 | 278 |
 | lakehouse-etl | redpanda | 192 | 768 | 268 |
 | lakehouse-etl | shop-api | 64 | 128 | 16 |
@@ -196,7 +200,7 @@ Node `minikube`: 21.48 GiB memory, `kubectl top node` at the end: 14077Mi used (
 | profile | requests GiB | quota GiB | limits GiB | quota GiB | peak GiB |
 |---|---|---|---|---|---|
 | core | 4.28 | 5 | 5.50 | 6.25 | 4.51 |
-| etl | 3.55 | 3.75 | 6.38 | 7 | 4.22 |
+| etl | 3.58 | 3.75 | 6.44 | 7 | 4.22 |
 | governance | 3.30 | 3.5 | 4.00 | 6 | 2.72 |
 | bi | 0.88 | 1.25 | 1.75 | 2.5 | 0.78 |
 | ai | 0.44 | 0.5 | 1.00 | 2 | 0.23 |

@@ -127,6 +127,11 @@ class Objects:
                         "workspace.yaml": txt(conf / "dagster/workspace.yaml"),
                     },
                 ),
+                render_configmap(
+                    "dagster-proxy",
+                    ns("etl"),
+                    {f: txt(conf / "dagster" / f) for f in ("proxy.nginx.conf", "proxy.js")},
+                ),
                 render_configmap("spark-scripts", ns("etl"), {"entrypoint.sh": txt(conf / "spark/entrypoint.sh")}),
             ]
         objs += self.profile_objects(profiles, values, conf, txt)
