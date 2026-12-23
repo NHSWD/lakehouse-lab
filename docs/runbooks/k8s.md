@@ -24,8 +24,8 @@ looked for. Another checkout or worktree has its own default `.env`, so point it
 `make up LAKEHOUSE_ENV_FILE=<that checkout>/.env`.
 
 Trino's certificate is in the git-ignored `deploy/config/trino/tls/` of each checkout. When the cluster holds one and
-this checkout's `trino.pem` and `ca.pem` are missing or differ, `make up` stops: copy both files from the installing
-checkout. If they are lost, `kubectl --context minikube -n lakehouse-core delete secret trino-tls`, `make down`, then
+this checkout's `trino.pem` and `ca.pem` are missing or differ, `make up` stops: copy both files from the checkout
+that last ran `make up` on the cluster. If they are lost, `kubectl --context minikube -n lakehouse-core delete secret trino-tls`, `make down`, then
 `make up` installs a new certificate.
 
 Run `make deps` once per checkout or worktree, and again when a pinned chart version in `deploy/k8s/*/Chart.yaml` changes: `make up` does not
