@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shlex
 import ssl
 import sys
 import tomllib
@@ -16,6 +15,13 @@ from ..cluster import Cluster
 from ..common import Refused, ns
 from ..forward import forwarding
 from ..render import read_env
+
+# what the checks run in pods: one file per script, so lint sees them
+POD_SCRIPTS = Path(__file__).parent / "pod"
+
+
+def script(name: str) -> str:
+    return (POD_SCRIPTS / name).read_text()
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -85,39 +91,36 @@ class SmokeBase:
     def fail(self, msg: str) -> None:
         raise Refused(f"FAIL: {msg}")
 
-    def sh(self, profile: str, target: str, script: str, *, stdin: str | None = None, python: bool = False) -> str:
-        cmd = ["python", "-"] if python else ["sh", "-c", script]
-        args = ["-n", ns(profile), "exec", "-i", target, "--", *cmd]
+    def sh(
+        self, profile: str, target: str, script: str, *args: str, stdin: str | None = None, python: bool = False
+    ) -> str:
+        """Run a script in a pod; `args` are its positional parameters, so they must not hold secrets."""
+        cmd = ["python", "-"] if python else ["sh", "-c", script, "sh", *args]
+        argv = ["-n", ns(profile), "exec", "-i", target, "--", *cmd]
         try:
-            return self.c.kubectl(*args, stdin=script if python else stdin, timeout=600)
+            return self.c.kubectl(*argv, stdin=script if python else stdin, timeout=600)
         except Refused as e:
             self.fail(str(e))
             return ""
 
     def svc_token(self) -> str:
         """Keycloak client-credentials token of svc-e2e, fetched from inside the cluster (Trino needs a login)."""  # noqa: E501
-        code = (
-            "import json, urllib.parse as p, urllib.request as u\n"
-            "b = p.urlencode({'grant_type': 'client_credentials', 'client_id': 'svc-e2e',"
-            f" 'client_secret': {self.env['KEYCLOAK_SVC_E2E_SECRET']!r}}}).encode()\n"
-            f"r = u.urlopen('http://keycloak:8080/realms/{self.env['KEYCLOAK_REALM']}/protocol/openid-connect/token', b, timeout=20)\n"  # noqa: E501
-            "print(json.load(r)['access_token'])\n"
-        )  # noqa: E501
-        return self.py("governance", "deploy/audit-writer", code).strip()
+        return self.py(
+            "governance",
+            "deploy/audit-writer",
+            script("svc_token.py"),
+            KEYCLOAK_REALM=self.env["KEYCLOAK_REALM"],
+            KEYCLOAK_SVC_E2E_SECRET=self.env["KEYCLOAK_SVC_E2E_SECRET"],
+        ).strip()
 
     def trino(self, sql: str) -> str:
-        # The token goes on stdin into a mode 0600 config file in memory: the CLI reads TRINO_CONFIG twice, so a
-        # pipe will not do, and `--access-token` or `env` would put the token in the process arguments.
-        script = (
-            'set -eu; f=$(mktemp /dev/shm/trino-XXXXXX); trap \'rm -f "$f"\' EXIT; cat >"$f"; '
-            'TRINO_CONFIG="$f" trino --server "https://trino:${TRINO_HTTPS_PORT}"'
-            " --truststore-path /etc/trino/tls/trino.pem --user service-account-svc-e2e"
-            f" --execute {shlex.quote(sql)}"
-        )
         config = f"access-token={self.svc_token()}\n"
-        return self.sh("core", "deploy/trino-coordinator", script, stdin=config).strip()
+        return self.sh("core", "deploy/trino-coordinator", script("trino.sh"), sql, stdin=config).strip()
 
-    def py(self, profile: str, target: str, code: str) -> str:
+    def py(self, profile: str, target: str, code: str, **env: str) -> str:
+        """Run Python in a pod. It goes over stdin, and so does `env`: secrets stay out of process arguments."""
+        if env:
+            code = f"import os\nos.environ.update({env!r})\n{code}"
         return self.sh(profile, target, code, python=True)
 
     def ready(self, profile: str, *statefulsets: str) -> None:

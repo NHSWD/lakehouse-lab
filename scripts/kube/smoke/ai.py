@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 from ..common import ns
-from .base import SmokeBase
+from .base import SmokeBase, script
 
 
 class AiSmoke(SmokeBase):
@@ -14,17 +14,13 @@ class AiSmoke(SmokeBase):
         self.c.kubectl(
             "-n", ns("ai"), "wait", "--for=condition=complete", "job/ai-db", "job/rag-index", "--timeout=60s"
         )  # noqa: E501
-        self.py(
-            "ai",
-            "deploy/chat",
-            "import urllib.request as u\nassert u.urlopen('http://localhost:8501/_stcore/health', timeout=10).status == 200\n",  # noqa: E501
-        )  # noqa: E501
+        self.py("ai", "deploy/chat", script("chat_health.py"))
         self.ok("chat healthy, ai-db and rag-index completed")
         self.get(self.url("chat", "/_stcore/health"))
         self.ok("chat answers on the forwarded 127.0.0.1 port")
 
         def psql(db: str, sql: str) -> str:
-            return self.sh("core", "sts/postgres", f'psql -U postgres -d {db} -Atc "{sql}"').strip()
+            return self.sh("core", "sts/postgres", script("psql.sh"), db, sql).strip()
 
         version = psql("rag", "SELECT extversion FROM pg_extension WHERE extname='vector'")
         if version != "0.8.7":

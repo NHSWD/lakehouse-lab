@@ -14,7 +14,8 @@ from scripts.kube.cluster import Cluster as KubeCluster
 from scripts.kube.common import SUPPORTED, Refused, ns
 from scripts.kube.network import ALLOW, OWNER, WORKLOADS, network_policies
 from scripts.kube.smoke import Smoke
-from scripts.kube.smoke.security import PROBE, SecuritySmoke
+from scripts.kube.smoke.base import script as pod_script
+from scripts.kube.smoke.security import SecuritySmoke
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -241,7 +242,9 @@ def in_pod_calls(monkeypatch) -> list[tuple[str, str]]:
     """(workload, script) of everything the profile smokes run in a pod, with the cluster and the host faked."""
     ran = []
 
-    def sh(self, profile, target, script, *, stdin=None, python=False):
+    def sh(self, profile, target, script, *args, stdin=None, python=False):
+        for i, arg in enumerate(args, 1):
+            script = script.replace(f"${i}", arg)
         name = target.split("/")[1]
         ran.append((SERVICE_NAMES.get(name, name), f"{script}\n{stdin or ''}"))
         return '{"status": "green"}' if "_cluster/health" in script else "9"
@@ -303,7 +306,7 @@ def probe(tmp_path):
     env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
 
     def run(*args):
-        argv = ["bash", "-c", PROBE, "bash", *map(str, args)]
+        argv = ["bash", "-c", pod_script("probe.sh"), "bash", *map(str, args)]
         return subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30, check=True).stdout.strip()
 
     return run

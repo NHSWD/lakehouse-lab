@@ -11,24 +11,9 @@ import urllib.parse
 import urllib.request
 
 from ..common import ns
-from .base import SmokeBase
+from .base import SmokeBase, script
 
 OTHER_PERSONAS = ("analyst", "regional_analyst", "data_scientist", "auditor", "business_user")
-# Runs in the OpenMetadata pod, the one listed caller of OpenSearch. The requests go to nc on stdin, so no password is
-# in a process's arguments. Prints a status line per refused request, then the health answer with OpenMetadata's login.
-OPENSEARCH_LOGINS = r"""
-user=$(printf %s "$ELASTICSEARCH_USER" | tr -d '"') # the chart puts quotes around it, for OpenMetadata's YAML
-ask() { # METHOD PATH [PASSWORD]
-  { printf '%s /%s HTTP/1.0\r\nHost: opensearch\r\nContent-Length: 0\r\n' "$1" "$2"
-    [ -z "$3" ] ||
-      printf 'Authorization: Basic %s\r\n' "$(printf '%s:%s' "$user" "$3" | base64 | tr -d '\n')"
-    printf '\r\n'; sleep 2; } | nc opensearch 9200 # nginx drops the request if nc closes its side early
-}
-ask GET _cluster/health | head -n 1
-ask GET _cat/indices wrong | head -n 1
-ask POST smoke-refused/_doc | head -n 1
-ask GET _cluster/health "$ELASTICSEARCH_PASSWORD" | tail -n 1
-"""
 
 
 class GovernanceSmoke(SmokeBase):
@@ -37,30 +22,15 @@ class GovernanceSmoke(SmokeBase):
         self.c.kubectl("-n", ns("governance"), "wait", "--for=condition=complete", "job/governance-db", "--timeout=60s")
         self.ok("governance deployments and opensearch ready, governance-db completed")
         realm = self.env["KEYCLOAK_REALM"]
-        code = (
-            "import json, os, ssl, urllib.error, urllib.request as u\n"
-            "g = lambda url, **k: u.urlopen(url, timeout=20, **k).read().decode()\n"
-            f"d = json.loads(g('http://keycloak:8080/realms/{realm}/.well-known/openid-configuration'))\n"
-            "assert d['token_endpoint'].endswith('/protocol/openid-connect/token'), d\n"
-            "assert json.loads(g('http://openmetadata:8585/api/v1/system/version'))['version']\n"
-            "ctx = ssl.create_default_context(cafile='/etc/trino-tls/ca.pem')\n"
-            "req = u.Request('https://trino:8443/v1/statement', data=b'SELECT 1', headers={'X-Trino-User': 'x'})\n"
-            "try:\n    u.urlopen(req, timeout=20, context=ctx)\n    raise SystemExit('Trino HTTPS answered without a token')\n"  # noqa: E501
-            "except urllib.error.HTTPError as e:\n    assert e.code == 401, e.code\n"
-        )
-        self.py("governance", "deploy/audit-writer", code)
+        args = ("governance", "deploy/audit-writer", script("governance_endpoints.py"))
+        self.py(*args, KEYCLOAK_REALM=realm)
         self.ok("Keycloak realm and OpenMetadata; Trino HTTPS verifies the CA and refuses without a token")
         # only OpenMetadata may reach OpenSearch; the oauth2-proxies are only reached from the host (`sso`)
         self.opensearch_logins()
         self.sso()
         self.trino_logins()
         if "etl" in self.profiles:
-            code = (
-                "import sys; sys.path.insert(0, '/opt/dagster/code')\nfrom orchestration import trino_auth\n"
-                "c = trino_auth.connect('svc-dagster').cursor()\n"
-                "c.execute('SELECT 1')\nassert c.fetchall() == [[1]]\n"
-            )
-            self.py("etl", "deploy/dagster-daemon", code)
+            self.py("etl", "deploy/dagster-daemon", script("dagster_trino_login.py"))
             self.ok("Python Trino client from the Dagster pod logs in as svc-dagster")
         silver = self.trino(
             f"SELECT count(*) FROM {self.env['POLARIS_CATALOG']}.information_schema.tables"
@@ -75,7 +45,7 @@ class GovernanceSmoke(SmokeBase):
 
     def opensearch_logins(self) -> None:
         """The auth proxy refuses OpenMetadata's pod without or with a wrong password and lets its login through."""
-        got = self.sh("governance", "deploy/openmetadata", OPENSEARCH_LOGINS).strip().splitlines()
+        got = self.sh("governance", "deploy/openmetadata", script("opensearch_logins.sh")).strip().splitlines()
         refused, health = got[:-1], got[-1] if got else ""
         if len(refused) != 3 or any(line.split()[1:2] != ["401"] for line in refused):
             self.fail(f"OpenSearch without OpenMetadata's password answered: {refused}")
@@ -90,8 +60,8 @@ class GovernanceSmoke(SmokeBase):
         discovery = f"/realms/{realm}/.well-known/openid-configuration"
         if self.get_json(self.url("keycloak", discovery))["issuer"] != issuer:
             self.fail(f"host issuer differs from {issuer}")
-        code = f"import json, urllib.request as u\nprint(json.load(u.urlopen('http://keycloak:8080{discovery}'))['issuer'])\n"  # noqa: E501
-        if self.py("governance", "deploy/audit-writer", code).strip() != issuer:
+        args = ("governance", "deploy/audit-writer", script("keycloak_issuer.py"))
+        if self.py(*args, KEYCLOAK_REALM=realm).strip() != issuer:
             self.fail(f"in-cluster issuer differs from {issuer}")
         if "keys" not in self.get_json(f"{issuer}/protocol/openid-connect/certs"):
             self.fail("no JWKS")
@@ -190,14 +160,8 @@ class GovernanceSmoke(SmokeBase):
     def metadata(self) -> None:
         """PII tags and lineage in OpenMetadata (governance/ingest.py --verify); skipped before the first ingestion."""
         source = (self.c.root / "governance" / "ingest.py").read_text()
-        code = (
-            f"g = {{'__name__': 'ingest'}}\nexec(compile({source!r}, 'ingest.py', 'exec'), g)\n"
-            "import os, sys\napi = 'http://openmetadata-server:8585/api'\nos.environ['OPENMETADATA_API'] = api\n"
-            f"os.environ['KEYCLOAK_SVC_OM_INGEST_SECRET'] = {self.env['KEYCLOAK_SVC_OM_INGEST_SECRET']!r}\n"
-            "h = {'Authorization': 'Bearer ' + g['om_token'](api)}\n"
-            "try:\n    g['request']('GET', api + '/v1/services/databaseServices/name/' + g['TRINO_SERVICE'], headers=h)\n"  # noqa: E501
-            "except RuntimeError as e:\n    if 'HTTP 404' not in str(e):\n        raise\n"
-            "    print('skip: metadata checks (no ingested Trino service; run make demo-m2, make metadata-ingest)')\n"
-            "else:\n    sys.exit(g['verify']())\n"
-        )
-        print(self.py("governance", "deploy/audit-writer", code), end="")
+        env = {
+            "INGEST_SOURCE": source,
+            "KEYCLOAK_SVC_OM_INGEST_SECRET": self.env["KEYCLOAK_SVC_OM_INGEST_SECRET"],
+        }
+        print(self.py("governance", "deploy/audit-writer", script("metadata_verify.py"), **env), end="")
