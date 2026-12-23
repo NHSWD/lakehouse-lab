@@ -13,12 +13,16 @@ Design: `docs/adr/0010-m6-kubernetes-architecture.md`; plans: `docs/milestones/M
 make stack-lock                                  # only if agents or other worktrees share this machine
 make doctor
 make deps                                    # once, see below: the pinned upstream chart archives
-make up PROFILES=etl,governance,bi,ai,obs    # core and governance are always included; writes .env if absent
+make up PROFILES=etl,governance,bi,ai,obs    # core and governance are always included; writes .env on a first install
 make smoke PROFILES=etl,governance,bi,ai,obs     # opens its own port-forwards: stop make forward first
 make forward PROFILES=etl,governance,bi,ai,obs   # foreground, in its own terminal
 make down                                    # uninstalls the releases, keeps the data volumes and the cluster
 make stack-unlock
 ```
+On a cluster that already has an install, `make up` does not create a missing env file: it stops and names the path it
+looked for. Another checkout or worktree has its own default `.env`, so point it at the one that installed the cluster:
+`make up LAKEHOUSE_ENV_FILE=<that checkout>/.env`.
+
 Run `make deps` once per checkout or worktree, and again when a pinned chart version in `deploy/k8s/*/Chart.yaml` changes: `make up` does not
 fetch upstream charts. Changes to the own library chart `deploy/k8s/lib` need no `make deps` for the cluster, because
 `make up` and `make metadata-ingest` package it again. The chart render tests of `make check` do not: they use the

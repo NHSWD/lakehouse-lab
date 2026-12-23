@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import tempfile
 import time
 import tomllib
@@ -227,6 +228,31 @@ class Cluster(Images, Metadata, Objects, Rollout):
     def env_file(self) -> str:
         return os.environ.get("LAKEHOUSE_ENV_FILE") or str(self.root / ".env")
 
+    def missing_env_file(self, why: str) -> Refused:
+        return Refused(
+            f"no env file at {os.path.abspath(self.env_file())}, and {why}. Nothing in the cluster was changed. Set "
+            "LAKEHOUSE_ENV_FILE to the env file that installed it (by default .env in that checkout), then run make up "
+            "again. If that file is lost: `make env` writes one with new random values, which the passwords already in "
+            "the data volumes will not match; `make reset CONFIRM=yes` starts over and destroys all data."
+        )
+
+    def ensure_env_file(self) -> None:
+        """Create the env file, or add what it lacks. A missing one next to an install is refused: its new random values
+        would replace those the install's data was created with. `make down` keeps the namespaces, so they count."""
+        if not Path(self.env_file()).exists():
+            existing = self.kubectl("get", "namespaces", "-o", "name").split()
+            if any(f"namespace/{ns(p)}" in existing for p in SUPPORTED):
+                raise self.missing_env_file("this cluster already has an install")
+        script = self.root / "scripts" / "gen_env.py"
+        rc, out, err = self.run([sys.executable, "-I", str(script), "--env", self.env_file()], None, 120)
+        print(out + err, end="", flush=True)
+        if rc:
+            raise Refused(f"cannot prepare the env file {os.path.abspath(self.env_file())}")
+
+    def check_chart_dependencies(self, profiles: Sequence[str]) -> None:
+        if not all((self.root / "deploy" / "k8s" / p / "charts").is_dir() for p in profiles):
+            raise Refused("chart dependencies are missing: run make deps")
+
     # ---- commands ----
 
     def node_cpus(self) -> int:
@@ -252,6 +278,8 @@ class Cluster(Images, Metadata, Objects, Rollout):
                 print(f"minikube runs Kubernetes {version}: `minikube stop`, then make up upgrades it")
             return
         create = not config.exists()
+        if older and not Path(self.env_file()).exists():  # the upgrade changes the cluster before it can be looked into
+            raise self.missing_env_file("this cluster exists and would be upgraded")
         if create:  # an existing cluster keeps the flags it was created with: passing any here would drop the others
             encryption.write_key()
             kubelet.write_config()
@@ -341,9 +369,11 @@ class Cluster(Images, Metadata, Objects, Rollout):
     def _up(self, profiles: Sequence[str]) -> Sequence[str]:
         """Returns the profiles it installed."""
         with step("start"):
+            self.check_chart_dependencies(profiles)
             self.start_minikube()
+            self.guard()
+            self.ensure_env_file()  # before anything in the cluster changes
             self.enable_metrics()
-        self.guard()
         if not self.secrets_encrypted():
             print(
                 "WARNING: this cluster was created without encryption at rest: Kubernetes Secrets are stored in plain "
@@ -385,8 +415,6 @@ class Cluster(Images, Metadata, Objects, Rollout):
         values = read_env(Path(self.env_file()))
         for p in profiles:
             chart = self.root / "deploy" / "k8s" / p
-            if not (chart / "charts").is_dir():
-                raise Refused("chart dependencies are missing: run make deps")
             self.refresh_lib(chart)
             args = ["upgrade", "--install", f"lh-{p}", str(chart), "-n", ns(p), "--wait", "--timeout", "20m"]
             if p == "core":

@@ -23,7 +23,7 @@ The platform runs on minikube (ADR-0011); details and troubleshooting are in [k8
 
 ```sh
 make deps                    # once, see below: the pinned upstream chart archives
-make up PROFILES=etl,bi      # starts minikube and installs the profiles (governance always); writes .env if absent
+make up PROFILES=etl,bi      # starts minikube and installs the profiles (governance always); writes .env on a first install
 make smoke PROFILES=etl,bi   # opens its own port-forwards, so run it before make forward
 make forward PROFILES=etl,bi # foreground: the host ports of deploy/ports.toml
 make down                    # uninstalls the releases, keeps the data volumes and the cluster
