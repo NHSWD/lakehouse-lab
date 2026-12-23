@@ -6,7 +6,7 @@ description: Verify a change on the minikube cluster and record the evidence. Us
 # Live verification
 
 1. `make stack-lock`. The lock lives in the git common dir, so every worktree shares it.
-2. `make up PROFILES=<touched profiles>`, then `make smoke PROFILES=<touched profiles>`.
+2. `make up PROFILES=<touched profiles>`, then `make smoke PROFILES=<touched profiles>`. From a worktree against an already installed cluster, pass `LAKEHOUSE_ENV_FILE=<installing checkout>/.env` to both. Never run `make env` in a worktree: it creates new random Secrets and gets past the guard in `make up`.
 3. Record the command, head SHA and result in the PR.
 4. `make stack-unlock`, even on failure.
 
