@@ -8,6 +8,8 @@ PIPELINE = ("POLARIS_PIPELINE_CLIENT_SECRET",)
 DAGSTER_PROXY = ("DAGSTER_PROXY_PASSWORD",)  # the webserver's login proxy and its three clients
 OPENSEARCH = ("OPENSEARCH_PASSWORD",)  # the auth proxy and its one client, OpenMetadata
 SPARK_CONNECT = ("SPARK_CONNECT_TOKEN",)  # the server and its two clients
+# the broker and its clients; the spark server gets it from dagster-daemon inside the stream's options
+REDPANDA = ("REDPANDA_PASSWORD",)
 # scripts/bi_obs_db.sh creates both roles, in the bi and in the obs Job
 BI_OBS_DB = ("POSTGRES_PASSWORD", "SUPERSET_DB_PASSWORD", "EXPORTER_DB_PASSWORD")
 SUPERSET = ("SUPERSET_SECRET_KEY", "SUPERSET_DB_PASSWORD", "KEYCLOAK_CLIENT_SUPERSET_SECRET")
@@ -33,7 +35,10 @@ WORKLOAD_SECRETS: dict[str, dict[str, tuple[str, ...]]] = {
             *PIPELINE,
             *S3,
             *SPARK_CONNECT,
+            *REDPANDA,
         ),
+        "redpanda": REDPANDA,
+        "clickstream-producer": REDPANDA,
         "dagster-webserver": ("DAGSTER_DB_PASSWORD", *DAGSTER_PROXY),
         "jupyterlab": ("JUPYTER_TOKEN", "KEYCLOAK_SVC_NOTEBOOKS_SECRET", *PIPELINE, *S3, *SPARK_CONNECT),
     },

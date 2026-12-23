@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from ingestion.clickstream import KAFKA_USER
 from scripts import k8s
 from scripts.kube.scoping import WORKLOAD_SECRETS, secret_name
 
@@ -182,6 +183,20 @@ def test_only_the_auth_proxy_exposes_opensearch(rendered):
     assert [e["name"] for e in proxy["env"]] == ["OPENSEARCH_PASSWORD"]
     # the kubelet cannot reach loopback: the pod is ready only when the sidecar reaches OpenSearch
     assert proxy["readinessProbe"]["exec"]["command"][-1] == env["http.port"]
+
+
+@needs_charts
+def test_redpanda_asks_for_the_one_account_on_both_apis(rendered):
+    """ADR-0013: SASL on the Kafka API and a login on the admin API, with the account the clients use."""
+    conf = (ROOT / "deploy/config/redpanda/bootstrap.yaml").read_text()
+    assert re.search(r"^enable_sasl: true\b", conf, re.M)
+    assert re.search(r"^admin_api_require_auth: true\b", conf, re.M)
+    assert re.search(rf"^superusers: \[{KAFKA_USER}\]", conf, re.M)
+    broker = pod_container(rendered["etl"], "StatefulSet", "redpanda", None)
+    env = {e["name"]: e.get("value") for e in broker["env"]}
+    assert env["RP_BOOTSTRAP_USER"] == f"{KAFKA_USER}:$(REDPANDA_PASSWORD):SCRAM-SHA-256"
+    assert (env["RPK_USER"], env["RPK_PASS"]) == (KAFKA_USER, "$(REDPANDA_PASSWORD)")
+    assert "/etc/redpanda/.bootstrap.yaml" in [m["mountPath"] for m in broker["volumeMounts"]]
 
 
 @needs_charts

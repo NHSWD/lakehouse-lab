@@ -132,6 +132,9 @@ class Objects:
                     ns("etl"),
                     {f: txt(conf / "dagster" / f) for f in ("proxy.nginx.conf", "proxy.js")},
                 ),
+                render_configmap(
+                    "redpanda-bootstrap", ns("etl"), {"bootstrap.yaml": txt(conf / "redpanda/bootstrap.yaml")}
+                ),
                 render_configmap("spark-scripts", ns("etl"), {"entrypoint.sh": txt(conf / "spark/entrypoint.sh")}),
             ]
         objs += self.profile_objects(profiles, values, conf, txt)

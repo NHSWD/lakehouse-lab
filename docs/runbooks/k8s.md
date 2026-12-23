@@ -149,6 +149,12 @@ in `dagster-exporter` means a pod holds an old value: run `make up` again.
 from OpenSearch in the `openmetadata` log means a pod holds an old value: run `make up` again. For a manual query, run
 `curl` inside the `opensearch` container against `127.0.0.1:9201`, which needs no password.
 
+**Redpanda login (#350).** Redpanda asks for the account `kafka` and `REDPANDA_PASSWORD` on the Kafka API and the admin
+API (ADR-0013). `make up` adds the value to an existing `.env`, but a topic volume written before the login never gets the
+account: the producer and `bronze_clickstream` fail with `ILLEGAL_SASL_STATE` or a similar SASL error, and `make smoke`
+fails. Recreate the stack with `make reset CONFIRM=yes` (deletes the cluster, the data volumes and `.env`). For a manual
+query, run `rpk` inside the `redpanda` pod, which has the login in its environment.
+
 **Signing key (#303).** The first `make up` with `governance` on a cluster creates the RSA key pair in the Secret
 `openmetadata-jwt-keys` and never replaces it. On a stack installed before that, tokens signed with the image's key are refused from
 then on; the next `make metadata-ingest` (or `make smoke` after an ingestion) replaces the `ingestion-bot` token. The tokens of

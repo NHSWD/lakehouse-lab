@@ -31,6 +31,7 @@ PARTITIONS = 3
 DEFAULT_EVENTS = 100_000
 MAX_EVENTS = 5_000_000
 DEFAULT_SEED = shop.DEFAULT_SEED
+KAFKA_USER = "kafka"  # the broker's one account (ADR-0013); its password is $REDPANDA_PASSWORD
 EVENT_TYPES = ("page_view", "add_to_cart", "purchase")
 EVENT_WEIGHTS = (80, 15, 5)
 PAGES = ("/", "/search", "/cart", "/checkout")
@@ -72,12 +73,23 @@ def events(
         }
 
 
-def produce(brokers: str, count: int, seed: int, start_date: date) -> int:
+def kafka_auth(password: str) -> dict[str, str]:
+    """librdkafka settings of the SASL login; the connection stays plaintext inside the cluster."""
+    return {
+        "security.protocol": "SASL_PLAINTEXT",
+        "sasl.mechanism": "SCRAM-SHA-256",
+        "sasl.username": KAFKA_USER,
+        "sasl.password": password,
+    }
+
+
+def produce(brokers: str, password: str, count: int, seed: int, start_date: date) -> int:
     """Create the topic if missing, send the events, wait for every acknowledgement; returns the number sent."""
     from confluent_kafka import KafkaException, Producer
     from confluent_kafka.admin import AdminClient, NewTopic
 
-    admin = AdminClient({"bootstrap.servers": brokers})
+    server = {"bootstrap.servers": brokers, **kafka_auth(password)}
+    admin = AdminClient(server)
     created = admin.create_topics([NewTopic(TOPIC, num_partitions=PARTITIONS, replication_factor=1)])
     for future in created.values():
         try:
@@ -98,7 +110,7 @@ def produce(brokers: str, count: int, seed: int, start_date: date) -> int:
     # a small client queue keeps the container within its 64 MiB; enable.idempotence avoids producer-side duplicates
     producer = Producer(
         {
-            "bootstrap.servers": brokers,
+            **server,
             "enable.idempotence": True,
             "acks": "all",
             "linger.ms": 20,
@@ -137,9 +149,11 @@ def main(argv: list[str] | None = None, env=os.environ) -> None:
         help="Kafka bootstrap servers (default: $KAFKA_BROKERS)",
     )
     a = p.parse_args(argv)
+    if not env.get("REDPANDA_PASSWORD"):
+        raise SystemExit("error: REDPANDA_PASSWORD is not set")
     try:
         next(events(a.events, a.seed, a.start_date))  # validates the arguments before connecting
-        sent = produce(a.brokers, a.events, a.seed, a.start_date)
+        sent = produce(a.brokers, env["REDPANDA_PASSWORD"], a.events, a.seed, a.start_date)
     except (ValueError, RuntimeError) as e:
         raise SystemExit(f"error: {e}") from e
     print(f"clickstream: topic={TOPIC} events_sent={sent} seed={a.seed} first=E{1:09d} last=E{sent:09d}")
