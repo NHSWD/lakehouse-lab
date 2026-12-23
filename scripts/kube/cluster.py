@@ -372,6 +372,7 @@ class Cluster(Images, Metadata, Objects, Rollout):
             self.check_chart_dependencies(profiles)
             self.start_minikube()
             self.guard()
+            self.check_trino_tls()  # before ensure_env_file, whose gen_env would create a new pair
             self.ensure_env_file()  # before anything in the cluster changes
             self.enable_metrics()
         if not self.secrets_encrypted():

@@ -23,6 +23,11 @@ On a cluster that already has an install, `make up` does not create a missing en
 looked for. Another checkout or worktree has its own default `.env`, so point it at the one that installed the cluster:
 `make up LAKEHOUSE_ENV_FILE=<that checkout>/.env`.
 
+Trino's certificate is in the git-ignored `deploy/config/trino/tls/` of each checkout. When the cluster holds one and
+this checkout's `trino.pem` and `ca.pem` are missing or differ, `make up` stops: copy both files from the installing
+checkout. If they are lost, `kubectl --context minikube -n lakehouse-core delete secret trino-tls`, `make down`, then
+`make up` installs a new certificate.
+
 Run `make deps` once per checkout or worktree, and again when a pinned chart version in `deploy/k8s/*/Chart.yaml` changes: `make up` does not
 fetch upstream charts. Changes to the own library chart `deploy/k8s/lib` need no `make deps` for the cluster, because
 `make up` and `make metadata-ingest` package it again. The chart render tests of `make check` do not: they use the
