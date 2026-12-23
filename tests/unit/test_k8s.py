@@ -985,3 +985,51 @@ def test_a_cluster_is_not_upgraded_without_the_env_file(tmp_path, monkeypatch):
     with pytest.raises(k8s.Refused, match="gone.env"):
         c.start_minikube()
     assert not [a for a in calls if "start" in a or "stop" in a]
+
+
+def tls_cluster(tmp_path, monkeypatch, installed: str, files: dict[str, str]) -> tuple[k8s.Cluster, list]:
+    """A cluster whose `trino-tls` Secret holds `installed`, seen from a checkout with these TLS files."""
+    (tmp_path / "deploy/k8s/core/charts").mkdir(parents=True)
+    tls = tmp_path / "deploy/config/trino/tls"
+    tls.mkdir(parents=True)
+    for name, text in files.items():
+        (tls / name).write_text(text)
+    env = tmp_path / ".env"
+    env.write_text("")
+    c, calls = cluster_with_charts(tmp_path, monkeypatch, "namespace/lakehouse-core\n", env)
+    answer = c.run
+
+    def run(argv, stdin, timeout):
+        rc, out, err = answer(argv, stdin, timeout)
+        return rc, base64.b64encode(installed.encode()).decode() if "trino-tls" in argv else out, err
+
+    c.run = run
+    return c, calls
+
+
+INSTALLED_TLS = {"trino.pem": "CERT\nKEY\n", "ca.pem": "CERT\n"}
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {},
+        {"trino.pem": "OTHER\nKEY\n", "ca.pem": "OTHER\n"},
+        {"trino.pem": INSTALLED_TLS["trino.pem"]},  # gen_env would make both anew
+        INSTALLED_TLS | {"ca.pem": "OTHER\n"},
+    ],
+)
+def test_up_refuses_to_replace_the_installed_trino_certificate(tmp_path, monkeypatch, files):
+    c, calls = tls_cluster(tmp_path, monkeypatch, INSTALLED_TLS["trino.pem"], files)
+    with pytest.raises(k8s.Refused) as e:
+        c.up(["core"])
+    assert "deploy/config/trino/tls" in str(e.value) and "LAKEHOUSE_ENV_FILE" in str(e.value)
+    assert "KEY\n" not in str(e.value)
+    changing = {"apply", "create", "delete", "patch", "upgrade", "enable", "build"}
+    assert not [a for a in calls if changing & set(a) or is_gen_env(a)]
+
+
+@pytest.mark.parametrize(("installed", "files"), [(INSTALLED_TLS["trino.pem"], INSTALLED_TLS), ("", {})])
+def test_up_goes_on_with_the_installed_trino_certificate_or_none_installed(tmp_path, monkeypatch, installed, files):
+    c, _ = tls_cluster(tmp_path, monkeypatch, installed, files)
+    c.check_trino_tls()
