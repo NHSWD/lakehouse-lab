@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import subprocess
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from .common import CONTEXT, Refused, ns
@@ -38,13 +38,32 @@ def jwt_key_pair() -> dict[str, bytes]:
         return {f.name: f.read_bytes() for f in (private, public)}
 
 
+def token_key_pair() -> dict[str, bytes]:
+    """A new RSA key pair as Polaris reads it: PEM files, the private key PKCS8."""
+    with tempfile.TemporaryDirectory() as tmp:
+        private, public = Path(tmp) / "private.pem", Path(tmp) / "public.pem"
+        for args in (
+            ["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", private],
+            ["pkey", "-in", private, "-pubout", "-out", public],
+        ):
+            subprocess.run(["openssl", *map(str, args)], check=True, capture_output=True)
+        return {f.name: f.read_bytes() for f in (private, public)}
+
+
 class Objects:
     def ensure_om_jwt_keys(self) -> None:
         """The key pair OpenMetadata signs its tokens with (#303). Made once per cluster and never replaced, so it
         lives as long as the database that holds the tokens; it exists only in the Secret."""
-        name, n = "openmetadata-jwt-keys", ns("governance")
+        self._ensure_keys("openmetadata-jwt-keys", ns("governance"), jwt_key_pair)
+
+    def ensure_polaris_token_keys(self) -> None:
+        """The key pair Polaris signs its tokens with (#403). Without it each Polaris start makes its own, and clients
+        holding a token from before a restart are refused until they are restarted too. Made once per cluster."""
+        self._ensure_keys("polaris-token-keys", ns("core"), token_key_pair)
+
+    def _ensure_keys(self, name: str, n: str, make: Callable[[], dict[str, bytes]]) -> None:
         if not self.kubectl("-n", n, "get", "secret", name, "--ignore-not-found", "-o", "name").strip():
-            self.apply(render_secret(name, n, jwt_key_pair()))
+            self.apply(render_secret(name, n, make()))
 
     def trino_config(self, src: Path, values: dict) -> Path:
         """Trino config with the ports resolved: the chart health-check script reads them from the file."""

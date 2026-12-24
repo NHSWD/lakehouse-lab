@@ -135,8 +135,12 @@ polaris: # apache/polaris 1.9.1 (the chart default tag is 1.9.0)
       secret: {name: polaris-persistence, username: username, password: password, jdbcUrl: jdbcUrl}
   storage:
     secret: {name: polaris-storage, awsAccessKeyId: awsAccessKeyId, awsSecretAccessKey: awsSecretAccessKey}
+  authentication: # tokens stay valid across a restart (#403); scripts/k8s.py makes the key pair once per cluster
+    tokenBroker:
+      secret: {name: polaris-token-keys}
   extraEnv:
-    - {name: JAVA_OPTS_APPEND, value: -Xmx700m}
+    # the JVM needs about 450 MiB of the 1 GiB limit outside the heap (#403); the live heap measured under 100 MiB
+    - {name: JAVA_OPTS_APPEND, value: -Xmx384m}
     - {name: AWS_REGION, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: S3_REGION}}}
     - {name: AWS_ACCESS_KEY_ID, valueFrom: {secretKeyRef: {name: polaris-storage, key: awsAccessKeyId}}} # the SDK default chain
     - {name: AWS_SECRET_ACCESS_KEY, valueFrom: {secretKeyRef: {name: polaris-storage, key: awsSecretAccessKey}}}

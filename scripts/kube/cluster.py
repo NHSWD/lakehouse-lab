@@ -399,6 +399,7 @@ class Cluster(Images, Metadata, Objects, Rollout):
         policies = network_policies([p for p in SUPPORTED if p in profiles or f"namespace/{ns(p)}" in existing])
         self.apply(*policies)  # before the releases, so no pod ever starts unprotected
         self.ensure_om_jwt_keys()
+        self.ensure_polaris_token_keys()
         with step("images"):
             record = self.read_rollout()
             built = self.sync_images(profiles, record)
