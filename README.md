@@ -37,7 +37,8 @@ flowchart LR
     lake -.->|chat and eval traces| langsmith
 ```
 
-More diagrams are in [the architecture overview](docs/architecture.md).
+More diagrams are in [the architecture overview](docs/architecture.md). A terminal recording and screenshots are in
+[the walkthrough](docs/walkthrough.md).
 
 ## What each milestone shows
 
