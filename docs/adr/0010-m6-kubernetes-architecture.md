@@ -228,6 +228,13 @@ the guard is within 10% of the VM.
 - **Heaps unchanged** (Spark driver 2g, Trino `-Xmx1700m`): the extra memory is headroom.
 - **Not re-measured.** The peaks above were taken at the old limits.
 
+## M8 amendment (2026-12-24, #409)
+
+- **Trino limit.** The `demo-m7` run at `6adc9a7` peaked at 3059 of 3520 MiB (86.9%). The limit is now **3776 MiB** (81.0%
+  at 3059) and `[profiles] core` **6.75 GiB** (6912 MiB), which a fresh install fills exactly with both Polaris Jobs
+  running. The quotas of all six profiles sum to 26 GiB. Requests, VM and the heap (`-Xmx1700m`) are unchanged.
+- **Not re-measured** at the new limit; the next clean-cluster `demo-m7` does that.
+
 ## M8 amendment: NetworkPolicies (#328)
 
 - **Enforced.** Section 4 said minikube's default CNI does not enforce NetworkPolicies. On Kubernetes 1.37.0 with kindnet
