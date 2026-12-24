@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import k8s  # noqa: E402
 from kube import encryption, forward, kubelet  # noqa: E402
-from kube.cluster import SETUP_JOBS  # noqa: E402
+from kube.cluster import CODE_CONFIGMAPS, SETUP_JOBS  # noqa: E402
 from kube.smoke.security import secret_readers  # noqa: E402
 
 BUDGETS = tomllib.loads((ROOT / "deploy" / "budgets.toml").read_text())
@@ -464,7 +464,13 @@ CORE_IMAGE = "lakehouse/postgres:17.12-pgvector0.8.7"
 
 
 def up_with_env(
-    tmp_path, monkeypatch, mode: str, releases: str = "lh-core\n", image: str = "sha256:a", fail: str = ""
+    tmp_path,
+    monkeypatch,
+    mode: str,
+    releases: str = "lh-core\n",
+    image: str = "sha256:a",
+    fail: str = "",
+    code: str = "v1",
 ) -> list:
     """`up core` with SOME_KEY=`mode` and a postgres image built as `image`; returns the pods it deleted. The cluster,
     here a file, keeps what it is given from one call to the next; `fail` names a command that fails."""
@@ -485,6 +491,12 @@ def up_with_env(
     mounted["spec"]["volumes"] = [{"name": "s", "secret": {"secretName": "lakehouse-secrets"}}]
     pods.append(mounted)
     pods.append(pod("image-1", image=CORE_IMAGE))
+    writer = pod("writer-1")
+    writer["spec"]["volumes"] = [{"name": "code", "configMap": {"name": "audit-writer-code"}}]
+    pods.append(writer)
+    other = pod("other-1")  # a mounted ConfigMap that holds no code of CODE_CONFIGMAPS
+    other["spec"]["volumes"] = [{"name": "sql", "configMap": {"name": "db-bootstrap"}}]
+    pods.append(other)
 
     def fake(argv, stdin, timeout):
         if fail and fail in argv:
@@ -518,6 +530,8 @@ def up_with_env(
     objs = [
         {"kind": "ConfigMap", "metadata": {"name": "lakehouse-env", "namespace": n}, "data": {"SOME_KEY": mode}},
         {"kind": "Secret", "metadata": {"name": "lakehouse-secrets", "namespace": n}, "data": {"P": "eA=="}},
+        {"kind": "ConfigMap", "metadata": {"name": "audit-writer-code", "namespace": n}, "data": {"a.py": code}},
+        {"kind": "ConfigMap", "metadata": {"name": "db-bootstrap", "namespace": n}, "data": {"a.sql": code}},
     ]
     monkeypatch.setattr(c, "config_objects", lambda profiles: objs)
     monkeypatch.setattr(c, "trino_config", lambda src, values: src)
@@ -533,8 +547,32 @@ def test_up_replaces_the_pods_that_read_changed_env(tmp_path, monkeypatch):
     assert up_with_env(tmp_path, monkeypatch, "oauth2") == []
 
 
+def test_up_replaces_the_audit_writer_only_after_a_change_to_its_code(tmp_path, monkeypatch):
+    up_with_env(tmp_path, monkeypatch, "none", releases="")
+    assert up_with_env(tmp_path, monkeypatch, "none") == []
+    assert up_with_env(tmp_path, monkeypatch, "none", code="v2") == ["writer-1"]
+    assert up_with_env(tmp_path, monkeypatch, "none", code="v2") == []
+
+
+def test_every_code_configmap_is_mounted_by_a_chart():
+    """A renamed volume or ConfigMap would silently stop the pod from being replaced."""
+    mounted = set()
+    for profile in k8s.SUPPORTED:
+        values = yaml.safe_load((k8s.ROOT / "deploy/k8s" / profile / "values.yaml").read_text())
+        for w in values.get("workloads", {}).values():
+            mounted |= {v["configMap"]["name"] for v in w.get("volumes", []) if "configMap" in v}
+    assert set(CODE_CONFIGMAPS) <= mounted
+
+
 def test_up_replaces_env_readers_and_built_images_of_a_release_with_no_record(tmp_path, monkeypatch):
-    assert up_with_env(tmp_path, monkeypatch, "none") == ["from-1", "key-1", "secret-1", "volume-1", "image-1"]
+    assert up_with_env(tmp_path, monkeypatch, "none") == [
+        "from-1",
+        "key-1",
+        "secret-1",
+        "volume-1",
+        "image-1",
+        "writer-1",
+    ]
 
 
 def test_the_rollout_record_is_a_secret_and_reads_back():
