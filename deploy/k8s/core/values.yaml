@@ -139,8 +139,9 @@ polaris: # apache/polaris 1.9.1 (the chart default tag is 1.9.0)
     tokenBroker:
       secret: {name: polaris-token-keys}
   extraEnv:
-    # the JVM needs about 450 MiB of the 1 GiB limit outside the heap (#403); the live heap measured under 100 MiB
-    - {name: JAVA_OPTS_APPEND, value: -Xmx384m}
+    # heap + about 450 MiB outside it must fit the limit (#403). The heap goes to concurrent table loads: audit.events has
+    # about 10 MiB of metadata and grows with every commit
+    - {name: JAVA_OPTS_APPEND, value: -Xmx560m}
     - {name: AWS_REGION, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: S3_REGION}}}
     - {name: AWS_ACCESS_KEY_ID, valueFrom: {secretKeyRef: {name: polaris-storage, key: awsAccessKeyId}}} # the SDK default chain
     - {name: AWS_SECRET_ACCESS_KEY, valueFrom: {secretKeyRef: {name: polaris-storage, key: awsSecretAccessKey}}}
@@ -154,7 +155,7 @@ polaris: # apache/polaris 1.9.1 (the chart default tag is 1.9.0)
         capabilities: {drop: [ALL]}}
   resources:
     requests: {memory: 672Mi}
-    limits: {memory: 1Gi}
+    limits: {memory: 1280Mi}
 
 trino: # trinodb/trino 484, coordinator only; /etc/trino comes from deploy/config through the trino-config ConfigMap
   fullnameOverride: trino
