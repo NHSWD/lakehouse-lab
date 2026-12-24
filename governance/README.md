@@ -35,7 +35,11 @@ Decisions the ADR left to G3:
   the `kc-admin-api` client scope on a service account that calls the admin API; without it the call is a 401.
 - **Dead receiver:** tested, a stopped writer does not fail or slow a query (Trino only logs the failed post), so the Kafka fallback is not needed.
   The events during the outage are lost; a Trino outage is covered by retrying the insert.
-- **Not audited:** the writer's own inserts (they would audit themselves) and its own Keycloak logins. Spark and DuckDB reads (known limit).
+- **Maintenance (issue #405):** each insert is a snapshot and a metadata file, and Polaris holds the current metadata in heap.
+  At start and then hourly the writer runs `expire_snapshots` (older than 1 h) and `remove_orphan_files` (older than 7 days,
+  Trino's minimum; no dry run) on this table, and the table deletes all but its last 10 old metadata files on commit. Rows are
+  never touched; time travel reaches back one hour only. Metadata files written before this are removed as orphans.
+- **Not audited:** the writer's own statements (they would audit themselves) and its own Keycloak logins. Spark and DuckDB reads (known limit).
 - **Trust:** the receiver checks a bearer secret (`AUDIT_INGEST_TOKEN`), the port is not published.
 
 ## Metadata ingestion and lineage (issue #147, ADR-0006 s4, s5)

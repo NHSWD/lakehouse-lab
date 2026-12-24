@@ -107,12 +107,36 @@ def test_insert_sql_quotes_every_value():
 
 
 def test_ddl_creates_the_columns_of_the_row():
-    schema, table, *alters = aw.ddl("lakehouse")
+    schema, table, *alters, properties = aw.ddl("lakehouse")
     assert "CREATE SCHEMA IF NOT EXISTS lakehouse.audit" in schema
     assert all(f'"{n}" {t}' in table for n, t in aw.COLUMNS)
     # a table made before client_tags and source existed gets them, and a second run changes nothing
     assert [a.split("ADD COLUMN IF NOT EXISTS ")[1] for a in alters] == [f'"{n}" {t}' for n, t in aw.ADDED_COLUMNS]
     assert [n for n, _ in aw.ADDED_COLUMNS] == ["client_tags", "source"]
+    # without this Iceberg keeps every old metadata file
+    assert "delete_after_commit_enabled = true" in properties
+
+
+def test_maintenance_expires_snapshots_and_deletes_no_rows():
+    (expire, session), (orphans, no_session) = aw.maintenance("lakehouse")
+    assert expire == "ALTER TABLE lakehouse.audit.events EXECUTE expire_snapshots(retention_threshold => '1h')"
+    assert session == "lakehouse.expire_snapshots_min_retention=1h"
+    # orphan removal deletes files: never younger than Trino's 7 day minimum
+    assert "remove_orphan_files(retention_threshold => '7d')" in orphans and no_session is None
+
+
+def test_a_failed_maintenance_statement_does_not_stop_the_next_one():
+    ran = []
+
+    class _Trino:
+        def run(self, sql, **kwargs):
+            ran.append(sql)
+            raise RuntimeError("table busy")
+
+    writer = aw.Writer.__new__(aw.Writer)
+    writer.catalog, writer.trino = "lakehouse", _Trino()
+    writer.maintain()
+    assert ran == [sql for sql, _ in aw.maintenance("lakehouse")]
 
 
 def test_an_agent_query_names_the_persona_svc_cube_and_ai_agent():

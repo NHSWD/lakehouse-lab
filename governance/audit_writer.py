@@ -13,6 +13,10 @@ Columns: `principal` is the authenticated caller (`svc-cube` for Cube), `user_na
 `source` = `cube-rest` (ADR-0008 s4), so one row names the persona, `svc-cube` and `ai-agent`. A query row also says
 whether a mask or a row filter applied and keeps the tables and columns it read. A dead receiver never fails a query
 (the listener only logs); rows for a dead Trino are retried, never dropped.
+
+Every INSERT is an Iceberg snapshot and a metadata file, and Polaris holds the current metadata in its heap, so
+the writer also maintains its table (issue #405): at start and then hourly it expires snapshots older than an hour
+and removes unreferenced files older than 7 days. Rows stay; only time travel further back than an hour is lost.
 """
 
 from __future__ import annotations
@@ -58,6 +62,9 @@ ADDED_COLUMNS = COLUMNS[-2:]  # added after the first release: an existing table
 NAMES = tuple(c for c, _ in COLUMNS)
 LOGIN_TYPES = ("LOGIN", "LOGIN_ERROR", "LOGOUT", "CLIENT_LOGIN", "CLIENT_LOGIN_ERROR")
 QUEUE_MAX = 10000
+MAINTENANCE_INTERVAL_S = 3600.0
+SNAPSHOT_RETENTION = "1h"
+MAX_PREVIOUS_VERSIONS = 10  # old metadata files kept; Trino deletes the older ones on commit
 
 
 def log(*a) -> None:
@@ -89,6 +96,22 @@ def ddl(catalog: str) -> list[str]:
         f"CREATE SCHEMA IF NOT EXISTS {catalog}.audit",
         f"CREATE TABLE IF NOT EXISTS {catalog}.audit.{TABLE} ({cols})",
         *(f'ALTER TABLE {catalog}.audit.{TABLE} ADD COLUMN IF NOT EXISTS "{n}" {t}' for n, t in ADDED_COLUMNS),
+        f"ALTER TABLE {catalog}.audit.{TABLE} SET PROPERTIES "
+        f"delete_after_commit_enabled = true, max_previous_versions = {MAX_PREVIOUS_VERSIONS}",
+    ]
+
+
+def maintenance(catalog: str) -> list[tuple[str, str | None]]:
+    """(statement, session property) pairs that shrink the table's metadata without touching a row."""
+    alter = f"ALTER TABLE {catalog}.audit.{TABLE} EXECUTE "
+    return [
+        (
+            f"{alter}expire_snapshots(retention_threshold => '{SNAPSHOT_RETENTION}')",
+            # Trino refuses less than 7 days unless the session lowers its minimum
+            f"{catalog}.expire_snapshots_min_retention={SNAPSHOT_RETENTION}",
+        ),
+        # Trino's minimum age (7 days) stands: this deletes files, and there is no dry run
+        (f"{alter}remove_orphan_files(retention_threshold => '7d')", None),
     ]
 
 
@@ -173,8 +196,10 @@ class Trino:
         self.base, self.token_fn = base, token_fn
         self.ctx = ssl.create_default_context(cafile=cafile)
 
-    def run(self, sql: str, timeout: int = 120) -> list:
+    def run(self, sql: str, timeout: int = 120, session: str | None = None) -> list:
         headers = {"Authorization": f"Bearer {self.token_fn()}", "X-Trino-User": WRITER_USER}
+        if session:
+            headers["X-Trino-Session"] = session
         req = urllib.request.Request(self.base + "/v1/statement", data=sql.encode(), headers=headers, method="POST")
         rows, deadline = [], time.monotonic() + timeout
         while True:
@@ -250,10 +275,27 @@ class Writer:
                 time.sleep(delay)
                 delay = min(delay * 2, 30)
 
+    def maintain(self) -> None:
+        """A failure is logged and left to the next round: it must never stop the inserts."""
+        for sql, session in maintenance(self.catalog):
+            try:
+                self.trino.run(sql, timeout=600, session=session)
+                log(f"audit maintenance done: {sql}")
+            except Exception as e:
+                log(f"audit maintenance failed: {sql}: {e}")
+
     def run_inserts(self) -> None:
+        """Inserts and maintenance share this thread, so they never commit to the table at the same time."""
         self.ready.wait()
+        due = time.monotonic()
         while True:
-            rows = [self.events.get()]
+            if time.monotonic() >= due:
+                self.maintain()
+                due = time.monotonic() + MAINTENANCE_INTERVAL_S
+            try:
+                rows = [self.events.get(timeout=max(0.0, due - time.monotonic()))]
+            except queue.Empty:
+                continue
             deadline = time.monotonic() + 1.0  # small batches: the demo reads the log seconds after the query
             while len(rows) < 100 and time.monotonic() < deadline:
                 try:
