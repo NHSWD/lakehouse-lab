@@ -100,9 +100,18 @@ def env_sources(container: dict) -> Iterator[str]:
             yield f"Secret/{ref[secret]['name']}"
 
 
-def secret_volumes(spec: dict) -> Iterator[str]:
-    """`Secret/name` of every Secret the pod mounts."""
-    return (f"Secret/{v['secret']['secretName']}" for v in spec.get("volumes", []) if "secret" in v)
+# mounted code that its process reads only at start: the kubelet updates the file, the process never reads it again
+CODE_CONFIGMAPS = ("audit-writer-code",)
+
+
+def volume_sources(spec: dict) -> Iterator[str]:
+    """`Kind/name` of every mounted volume whose change the pod sees only after it is replaced: each Secret, and the
+    ConfigMaps in CODE_CONFIGMAPS."""
+    for volume in spec.get("volumes", []):
+        if "secret" in volume:
+            yield f"Secret/{volume['secret']['secretName']}"
+        if volume.get("configMap", {}).get("name") in CODE_CONFIGMAPS:
+            yield f"ConfigMap/{volume['configMap']['name']}"
 
 
 def prometheus_checksum(objs: Sequence[dict]) -> str:
@@ -129,8 +138,8 @@ class Cluster(Images, Metadata, Objects, Rollout):
         return out
 
     def restart_pods(self, namespace: str, images: Sequence[str], env: set[str]) -> None:
-        """Replace the pods that run a rebuilt image or read changed env: `helm upgrade` changes nothing for either,
-        because the image tag and the ConfigMap or Secret name stay the same.
+        """Replace the pods that run a rebuilt image, read changed env or mount a changed Secret or code: `helm upgrade`
+        changes nothing for any of these, because the image tag and the ConfigMap or Secret name stay the same.
 
         Deleting them, unlike `rollout restart`, never surges a second pod: under the namespace quota a surge pod
         keeps a deleted StatefulSet pod from being recreated, and `up` deadlocks.
@@ -145,7 +154,7 @@ class Cluster(Images, Metadata, Objects, Rollout):
                     c["image"] in images or not env.isdisjoint(env_sources(c))
                     for c in pod["spec"].get("initContainers", []) + pod["spec"]["containers"]
                 )
-                or not env.isdisjoint(secret_volumes(pod["spec"]))
+                or not env.isdisjoint(volume_sources(pod["spec"]))
             )
         ]
         if not stale:
