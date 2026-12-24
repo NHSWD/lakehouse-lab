@@ -174,6 +174,15 @@ query, run `rpk` inside the `redpanda` pod, which has the login in its environme
 then on; the next `make metadata-ingest` (or `make smoke` after an ingestion) replaces the `ingestion-bot` token. The tokens of
 OpenMetadata's other bots are not replaced; the lab does not use them.
 
+**Polaris signing key (#403).** `make up` creates the RSA key pair in the Secret `polaris-token-keys` once per cluster, so
+Trino and Spark keep reading the catalog across a Polaris restart. The first `make up` with this change on an installed
+cluster replaces tokens signed with the old, temporary key: restart Trino once with
+`kubectl --context minikube -n lakehouse-core delete pod -l app.kubernetes.io/name=trino`.
+
+**`invalid_client` in the Polaris log (#403).** `catalog-init` sets the principals' credentials on every `make up`. Polaris
+then refuses to exchange (refresh) a token issued before that (`Failed to validate credentials generation`); the client
+asks for a new token with its credentials and carries on. No action is needed.
+
 **Old `admin` account (#304).** Every `make up` with `governance` removes admin rights from the OpenMetadata account named `admin`,
 which setups from before #260 still have. No manual step is needed.
 

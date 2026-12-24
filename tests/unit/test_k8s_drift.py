@@ -249,7 +249,7 @@ def test_no_container_declares_an_env_name_twice(rendered):
 def test_every_mounted_or_referenced_secret_belongs_to_the_workload_or_its_service(rendered):
     """Also the pods of upstream charts, which tests/unit/test_kube_objects.py cannot see without helm."""
     services = {
-        "core": {"polaris-persistence", "polaris-storage", "seaweedfs-s3-config", "trino-tls"},
+        "core": {"polaris-persistence", "polaris-storage", "polaris-token-keys", "seaweedfs-s3-config", "trino-tls"},
         "etl": {"trino-ca"},
         "governance": {"trino-ca", "openmetadata-oidc", "openmetadata-jwt-keys"}
         | {"oauth2-proxy-dagster", "oauth2-proxy-jupyter"},

@@ -876,6 +876,26 @@ def test_smoke_fails_on_a_plaintext_or_missing_secret(tmp_path, monkeypatch, val
     assert "hunter2" not in str(e.value)
 
 
+@pytest.mark.parametrize("found", ["", "secret/polaris-token-keys\n"])
+def test_the_polaris_signing_key_is_made_once_per_cluster(found):
+    applied = []
+
+    def fake(argv, stdin, timeout):
+        if "apply" in argv:
+            applied.extend(json.loads(stdin)["items"])
+        return 0, found if "get" in argv else "", ""
+
+    k8s.Cluster(runner=fake).ensure_polaris_token_keys()
+    if found:  # a new key would refuse every token Polaris has signed
+        assert applied == []
+        return
+    (secret,) = applied
+    assert secret["metadata"] == {"name": "polaris-token-keys", "namespace": "lakehouse-core"}
+    pem = {k: base64.b64decode(v).decode() for k, v in secret["data"].items()}
+    assert pem["private.pem"].startswith("-----BEGIN PRIVATE KEY-----")  # PKCS8
+    assert pem["public.pem"].startswith("-----BEGIN PUBLIC KEY-----")
+
+
 @pytest.mark.parametrize("found", ["", "secret/openmetadata-jwt-keys\n"])
 def test_the_openmetadata_signing_key_is_made_once_per_cluster(found):
     applied = []

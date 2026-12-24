@@ -135,8 +135,13 @@ polaris: # apache/polaris 1.9.1 (the chart default tag is 1.9.0)
       secret: {name: polaris-persistence, username: username, password: password, jdbcUrl: jdbcUrl}
   storage:
     secret: {name: polaris-storage, awsAccessKeyId: awsAccessKeyId, awsSecretAccessKey: awsSecretAccessKey}
+  authentication: # tokens stay valid across a restart (#403); scripts/k8s.py makes the key pair once per cluster
+    tokenBroker:
+      secret: {name: polaris-token-keys}
   extraEnv:
-    - {name: JAVA_OPTS_APPEND, value: -Xmx700m}
+    # heap + about 450 MiB outside it must fit the limit (#403). The heap goes to concurrent table loads: audit.events has
+    # about 10 MiB of metadata and grows with every commit
+    - {name: JAVA_OPTS_APPEND, value: -Xmx560m}
     - {name: AWS_REGION, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: S3_REGION}}}
     - {name: AWS_ACCESS_KEY_ID, valueFrom: {secretKeyRef: {name: polaris-storage, key: awsAccessKeyId}}} # the SDK default chain
     - {name: AWS_SECRET_ACCESS_KEY, valueFrom: {secretKeyRef: {name: polaris-storage, key: awsSecretAccessKey}}}
@@ -150,7 +155,7 @@ polaris: # apache/polaris 1.9.1 (the chart default tag is 1.9.0)
         capabilities: {drop: [ALL]}}
   resources:
     requests: {memory: 672Mi}
-    limits: {memory: 1Gi}
+    limits: {memory: 1280Mi}
 
 trino: # trinodb/trino 484, coordinator only; /etc/trino comes from deploy/config through the trino-config ConfigMap
   fullnameOverride: trino
