@@ -53,7 +53,21 @@ A service added later needs its names added to the constraints, which means a ne
 ### Cost to security
 cert-manager's controller can read and write Secrets in every namespace. It is a new component with that power and is
 accepted only for what it gives here: issuance and renewal in the cluster. cainjector can read every Secret too, and
-the webhook those of its own namespace. All three mount an API token. `make smoke` allows these accounts and no other.
+the webhook only `lh-cert-manager-webhook-ca`, the CA of its own certificate (it can also create Secrets in its
+namespace). All three mount an API token. `make smoke` allows these accounts, the webhook for that one Secret, and no
+other.
+
+The upstream RBAC grants more than this lab uses, and more than reading Secrets (#415):
+
+- The controller can create and delete Pods and Services in every namespace, and create, change and delete Ingresses
+  and HTTPRoutes, for ACME HTTP-01 solvers, although there is no ACME issuer. Creating Pods includes running one under
+  any ServiceAccount of its namespace, and a privileged one where Pod Security does not forbid it (`kube-system`).
+- cainjector can patch webhook configurations, APIServices and CRDs in the whole cluster. Its arguments turn off what
+  it does not need, not the right to do it.
+
+The chart (v1.22.0) cannot drop single rules: `global.rbac.create` is all or nothing, and turning controllers off
+leaves their rights. Removing them means keeping our own copy of its RBAC and checking it at every upgrade, so they
+are accepted.
 
 ## Inventory
 "No" reasons: **L** = protects nothing beyond the Context above and costs a CA in every client; **B** = a browser UI,
