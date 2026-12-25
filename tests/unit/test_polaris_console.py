@@ -34,7 +34,7 @@ def test_the_configmap_points_the_browser_at_keycloak_and_nginx_at_polaris():
 
 def test_the_console_proxy_refuses_client_credential_sign_in():
     conf = console_files(ROOT, VALUES)["nginx.conf"]
-    (blocked,) = re.findall(r"location ~ (\S+) \{ return 404; \}", conf)
+    (blocked,) = re.findall(r'location ~ "(\S+)" \{ return 404; \}', conf)
     # nginx matches the decoded path with repeated slashes merged, so these are what the spellings become there
     for path in ("oauth/tokens", "oauth/tokens/", "oauth/tokens;a=b", "oauth;a=b/tokens", "oauth"):
         assert re.search(blocked, f"/api/catalog/v1/{path}"), path
