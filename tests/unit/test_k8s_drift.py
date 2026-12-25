@@ -250,7 +250,7 @@ def test_every_mounted_or_referenced_secret_belongs_to_the_workload_or_its_servi
     """Also the pods of upstream charts, which tests/unit/test_kube_objects.py cannot see without helm."""
     services = {
         "cert-manager": set(),
-        "core": {"polaris-persistence", "polaris-storage", "polaris-token-keys", "seaweedfs-s3-config", "trino-tls"},
+        "core": {"polaris-persistence", "polaris-storage", "polaris-token-keys", "seaweedfs-s3-config", "trino-cert"},
         "etl": {"trino-ca"},
         "governance": {"trino-ca", "openmetadata-oidc", "openmetadata-jwt-keys"}
         | {"oauth2-proxy-dagster", "oauth2-proxy-jupyter"},
