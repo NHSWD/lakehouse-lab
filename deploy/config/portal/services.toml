@@ -4,30 +4,48 @@
 # something answers; without it the entry shows "Not checked". `needs` adds a second check, for a sign-in proxy that
 # answers even when the server behind it is gone. `vars` are .env variable names: the page holds no secret.
 
-# `realm` is the ring of the map an entry stands on: the chart under deploy/k8s/ that runs it (`serve` is bi and ai).
+# `stage` places a UI on the page: a column of the data's way (in the order below) or, with `rail`, a row under them.
+# `short` and `who` are the two lines on its panel; `text` and `hint` open under `who`.
 repo = "https://github.com/NHSWD/lakehouse-lab"
 
-[[group]]
-id = "analyse"
-name = "Analyse"
+[[stage]]
+id = "store"
+name = "Store"
 
-[[group]]
-id = "build"
-name = "Build"
+[[stage]]
+id = "process"
+name = "Process"
 
-[[group]]
+[[stage]]
+id = "query"
+name = "Query"
+
+[[stage]]
+id = "use"
+name = "Use"
+
+[[stage]]
 id = "govern"
 name = "Govern"
+rail = true
 
-[[group]]
+[[stage]]
 id = "observe"
 name = "Observe"
+rail = true
+
+# Shown dashed on its rail: a UI that is wanted and not built yet.
+[[planned]]
+stage = "govern"
+name = "Audit log"
+text = "Planned: issue #433"
 
 [[service]]
 id = "superset"
 name = "Superset"
-group = "analyse"
-realm = "serve"
+stage = "use"
+short = "Dashboards"
+who = "any persona but auditor"
 port = "superset"
 profile = "bi"
 probe = "/health"
@@ -42,8 +60,9 @@ links = [
 [[service]]
 id = "chat"
 name = "Chat"
-group = "analyse"
-realm = "serve"
+stage = "use"
+short = "Ask the data in plain language"
+who = "not auditor or engineer"
 port = "chat"
 profile = "ai"
 probe = "/_stcore/health"
@@ -54,8 +73,9 @@ vars = ["KEYCLOAK_PERSONA_PASSWORD_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_REGIONAL
 [[service]]
 id = "jupyter"
 name = "JupyterLab"
-group = "analyse"
-realm = "etl"
+stage = "use"
+short = "Notebooks"
+who = "data engineer"
 port = "oauth2-proxy-jupyter"
 profile = "governance"
 probe = "/ping"
@@ -67,8 +87,9 @@ vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "JUPYTER_TOKEN"]
 [[service]]
 id = "dagster"
 name = "Dagster"
-group = "build"
-realm = "etl"
+stage = "process"
+short = "Runs pipelines, shows lineage"
+who = "data engineer"
 port = "oauth2-proxy-dagster"
 profile = "governance"
 probe = "/ping"
@@ -84,8 +105,9 @@ links = [
 [[service]]
 id = "trino"
 name = "Trino"
-group = "build"
-realm = "core"
+stage = "query"
+short = "SQL engine over every table"
+who = "Keycloak persona"
 port = "trino-https"
 profile = "core"
 scheme = "https"
@@ -99,8 +121,9 @@ command = "make trust-ca"
 [[service]]
 id = "spark"
 name = "Spark UI"
-group = "build"
-realm = "etl"
+stage = "process"
+short = "Live view of Spark jobs"
+who = "no sign-in"
 port = "spark-ui"
 profile = "etl"
 probe = "/"
@@ -110,8 +133,9 @@ hint = "No sign-in."
 [[service]]
 id = "openmetadata"
 name = "OpenMetadata"
-group = "govern"
-realm = "governance"
+stage = "govern"
+short = "Catalog, lineage, quality"
+who = "any persona"
 port = "openmetadata"
 profile = "governance"
 probe = "/api/v1/system/version"
@@ -122,8 +146,9 @@ vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_AN
 [[service]]
 id = "keycloak"
 name = "Keycloak"
-group = "govern"
-realm = "governance"
+stage = "govern"
+short = "Sign-in for the platform"
+who = "admin or own account"
 port = "keycloak"
 profile = "governance"
 probe = "/realms/master"
@@ -135,8 +160,9 @@ links = [{name = "Account page (sign out, switch persona)", path = "/realms/lake
 [[service]]
 id = "grafana"
 name = "Grafana"
-group = "observe"
-realm = "obs"
+stage = "observe"
+short = "Platform health"
+who = "not business user"
 port = "grafana"
 profile = "obs"
 probe = "/api/health"
@@ -153,8 +179,9 @@ links = [
 [[service]]
 id = "prometheus"
 name = "Prometheus"
-group = "observe"
-realm = "obs"
+stage = "observe"
+short = "Raw metrics"
+who = "no sign-in"
 port = "prometheus"
 profile = "obs"
 probe = "/-/ready"
@@ -164,8 +191,9 @@ hint = "No sign-in."
 [[service]]
 id = "seaweedfs-master"
 name = "SeaweedFS"
-group = "build"
-realm = "core"
+stage = "store"
+short = "Object storage for the Iceberg files"
+who = "no sign-in"
 port = "seaweedfs-master"
 profile = "core"
 probe = "/cluster/status"
@@ -237,29 +265,24 @@ scheme = "postgresql"
 text = "Metadata databases. Not HTTP, so the page cannot check it."
 vars = ["POSTGRES_PASSWORD"]
 
-# The lines of the map join the web UIs, after docs/architecture.md and deploy/k8s/obs/prometheus.yml.tmpl. Without a
-# `kind`, data goes that way (pulses while both ends are reachable). `meta`: metadata and control. `metrics`: a service's
-# own metrics and Grafana's source; the page also draws a line from the selected service to Prometheus, which collects the
-# CPU and memory of every pod. `signin`: Keycloak signs the user in. Steps without a UI (the tables, Cube) are passed over.
+# Arrows between the panels, after docs/architecture.md and deploy/k8s/obs/prometheus.yml.tmpl. Without a `kind` it is
+# the way of the data, always drawn; `meta` (orchestrates, catalogs), `metrics` and `signin` show while one end is under
+# the pointer or focused. Steps without a UI (the tables, Cube) are passed over.
 [[link]]
-from = "spark"
-to = "seaweedfs-master"
+from = "seaweedfs-master"
+to = "dagster"
 
 [[link]]
 from = "seaweedfs-master"
+to = "spark"
+
+[[link]]
+from = "dagster"
 to = "trino"
 
 [[link]]
-from = "seaweedfs-master"
-to = "jupyter"
-
-[[link]]
 from = "spark"
-to = "jupyter"
-
-[[link]]
-from = "trino"
-to = "jupyter"
+to = "trino"
 
 [[link]]
 from = "trino"
@@ -270,13 +293,12 @@ from = "trino"
 to = "chat"
 
 [[link]]
-from = "dagster"
-to = "spark"
-kind = "meta"
+from = "trino"
+to = "jupyter"
 
 [[link]]
 from = "dagster"
-to = "trino"
+to = "spark"
 kind = "meta"
 
 [[link]]

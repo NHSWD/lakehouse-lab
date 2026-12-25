@@ -1,4 +1,4 @@
-/* The overview page: catalogue (services.json), reachability checks, cards, map nodes and command bar. */
+/* The overview page: catalogue (services.json), panels, reachability checks and command bar. */
 (function (root) {
   "use strict";
 
@@ -36,10 +36,6 @@
   function summary(data, byId) {
     const checked = [...data.services, ...data.endpoints].filter((i) => i.probe);
     return { up: checked.filter((i) => byId[i.id] === "up").length, total: checked.length };
-  }
-
-  function grouped(data) {
-    return data.groups.map((g) => ({ ...g, services: data.services.filter((s) => s.group === g.id) }));
   }
 
   function fixCommands(item) {
@@ -89,14 +85,45 @@
       .map(([, e]) => e);
   }
 
-  /* The map nodes a category filter takes away. */
-  function hiddenIds(entries, off) {
-    return entries.filter((e) => off.includes(e.group)).map((e) => e.id);
+  /* The stages in order, each with its services and what is planned there. */
+  function staged(data) {
+    return data.stages.map((stage) => ({
+      ...stage,
+      services: data.services.filter((s) => s.stage === stage.id),
+      planned: data.planned.filter((p) => p.stage === stage.id),
+    }));
   }
 
-  function ago(ms) {
-    const s = Math.max(0, Math.round(ms / 1000));
-    return s < 1 ? "just now" : `${s} s ago`;
+  /* A deep link's name, short enough for a panel. */
+  const chipName = (name) => name.replace(/ \(.*\)$/, "").replace(/ dashboard$/, "");
+
+  const median = (times) => (times.length ? [...times].sort((a, b) => a - b)[times.length >> 1] : null);
+
+  /* The points of a reply-time line in a box of `width` by `height`; no answer counts as zero. */
+  function sparkline(history, width, height) {
+    const values = history.length < 2 ? [history[0] ?? 0, history[0] ?? 0] : history;
+    const top = Math.max(...values, 1);
+    return values.map((v, i) => `${+((i * width) / (values.length - 1)).toFixed(1)},${+(height - (v / top) * height).toFixed(1)}`).join(" ");
+  }
+
+  /* The arrows to draw: the data's way always, the rest while one of its ends is the active service. */
+  function shownLinks(links, active) {
+    return links.filter((l) => !l.kind || l.from === active || l.to === active);
+  }
+
+  /* An SVG path from the edge of box `a` to the facing edge of box `b`: sideways where they stand apart, else up or down. */
+  function curve(a, b) {
+    const sideways = b.left >= a.right || a.left >= b.right;
+    if (sideways) {
+      const forward = b.left >= a.right;
+      const x1 = forward ? a.right : a.left, x2 = forward ? b.left : b.right;
+      const y1 = (a.top + a.bottom) / 2, y2 = (b.top + b.bottom) / 2, middle = (x1 + x2) / 2;
+      return `M${x1},${y1} C${middle},${y1} ${middle},${y2} ${x2},${y2}`;
+    }
+    const down = b.top >= a.bottom;
+    const y1 = down ? a.bottom : a.top, y2 = down ? b.top : b.bottom;
+    const x1 = (a.left + a.right) / 2, x2 = (b.left + b.right) / 2, middle = (y1 + y2) / 2;
+    return `M${x1},${y1} C${x1},${middle} ${x2},${middle} ${x2},${y2}`;
   }
 
   /* ---- the page ---- */
@@ -144,285 +171,126 @@
       ? el("ul", { className: "vars", "aria-label": "Variables in .env" }, ...item.vars.map((v) => el("li", {}, el("code", {}, v))))
       : null;
 
-  const linkList = (item) =>
-    item.links && item.links.length
-      ? el("ul", { className: "links" }, ...item.links.map((l) => el("li", {}, external(serviceUrl(item, l.path), l.name))))
-      : null;
+  const SVG = "http://www.w3.org/2000/svg";
 
-  function card(service) {
-    const title = external(serviceUrl(service), service.name);
+  function trend() {
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("viewBox", "0 -1 74 16");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("aria-hidden", "true");
+    svg.append(document.createElementNS(SVG, "polyline"));
+    return svg;
+  }
+
+  function panel(service) {
     return el(
       "article",
-      { className: "card", "data-id": service.id, "data-state": "checking" },
-      el("h3", {}, title, el("span", { className: "port" }, `:${service.port}`)),
-      el("p", {}, service.text),
-      el("p", { className: "hint" }, service.hint),
-      varList(service),
-      linkList(service),
-      service.command ? copyButton(service.command) : null,
-      el("div", { className: "status" }, el("span", { className: "badge" }, LABELS.checking), el("span", { className: "timing" })),
-      fix(service),
+      { className: "panel", "data-id": service.id, "data-state": "checking" },
+      el(
+        "div",
+        { className: "face" },
+        el("h3", {}, el("i", { className: "led" }), external(serviceUrl(service), service.name), el("span", { className: "timing" }, LABELS.checking)),
+        el("p", { className: "role" }, service.short),
+        el("div", { className: "meta" }, el("span", {}, `:${service.port}`), trend()),
+        el(
+          "details",
+          {},
+          el("summary", {}, service.who),
+          el("p", {}, service.text),
+          el("p", {}, service.hint),
+          varList(service),
+          service.command ? copyButton(service.command) : null,
+        ),
+        service.links && service.links.length
+          ? el("div", { className: "chips" }, ...service.links.map((l) => external(serviceUrl(service, l.path), chipName(l.name), { title: l.name })))
+          : null,
+        fix(service),
+      ),
     );
   }
 
-  function row(endpoint) {
+  /* The arrows lie over the panels and take no clicks. */
+  function wire(data) {
+    const main = document.querySelector("main");
+    const svg = $("wires");
+    let active = null;
+    let waiting = 0;
+    const node = (id) => document.querySelector(`.panel[data-id="${id}"]`);
+
+    function draw() {
+      const origin = main.getBoundingClientRect();
+      const box = (id) => {
+        const r = node(id).getBoundingClientRect();
+        return { left: r.left - origin.left, right: r.right - origin.left, top: r.top - origin.top, bottom: r.bottom - origin.top };
+      };
+      const shown = shownLinks(data.links, active);
+      svg.querySelector("g").replaceChildren(
+        ...shown.map((link) => {
+          const kind = link.kind || "data";
+          const path = document.createElementNS(SVG, "path");
+          const down = [link.from, link.to].some((id) => node(id).dataset.state === "down");
+          const near = link.from === active || link.to === active;
+          path.setAttribute("d", curve(box(link.from), box(link.to)));
+          path.setAttribute("class", `${kind}${down ? " broken" : ""}${near ? " near" : ""}`);
+          path.setAttribute("marker-end", `url(#tip-${down ? "broken" : kind})`);
+          return path;
+        }),
+      );
+      const related = new Set(active ? shown.filter((l) => l.from === active || l.to === active).flatMap((l) => [l.from, l.to]) : []);
+      for (const { id } of data.services) node(id).classList.toggle("faded", Boolean(active) && id !== active && !related.has(id));
+    }
+
+    // a short rest, so that crossing a panel on the way elsewhere changes nothing
+    const activate = (id, after) => {
+      clearTimeout(waiting);
+      waiting = setTimeout(() => ((active = id), draw()), after);
+    };
+    for (const { id } of data.services) {
+      node(id).addEventListener("pointerenter", () => activate(id, 120));
+      node(id).addEventListener("pointerleave", () => activate(null, 250));
+      node(id).addEventListener("focusin", () => activate(id, 0));
+      node(id).addEventListener("focusout", () => activate(null, 250));
+    }
+    const observer = new ResizeObserver(draw);
+    for (const target of [main, ...document.querySelectorAll(".panel")]) observer.observe(target);
+    document.fonts.ready.then(draw);
+    return draw;
+  }
+
+  function endpointChip(endpoint) {
     const address = serviceUrl(endpoint);
     const state = endpoint.probe ? "checking" : "unchecked";
-    const button = el("button", { type: "button", className: "copy" }, el("code", {}, address), el("span", {}, "copy"));
+    const button = el(
+      "button",
+      { type: "button", "data-id": endpoint.id, "data-state": state, title: `${LABELS[state]}. Copy ${address}` },
+      el("i", { className: "led" }),
+      `${endpoint.name} :${endpoint.port}`,
+    );
     button.addEventListener("click", () => copy(address));
+    return button;
+  }
+
+  function endpointDetail(endpoint) {
     return el(
-      "tr",
-      { "data-id": endpoint.id, "data-state": state },
-      el("td", {}, endpoint.name),
-      el("td", {}, button),
-      el("td", {}, endpoint.text),
-      el("td", {}, varList(endpoint) || endpoint.hint || "none"),
-      el("td", {}, el("span", { className: "badge" }, LABELS[state]), el("div", { className: "timing mono" }), endpoint.probe ? fix(endpoint) : null),
+      "div",
+      {},
+      el("dt", {}, endpoint.name),
+      el("dd", {}, el("code", {}, serviceUrl(endpoint)), el("p", {}, endpoint.text), endpoint.hint ? el("p", {}, endpoint.hint) : null, varList(endpoint)),
     );
   }
 
   function render(data) {
-    $("services").append(
-      ...grouped(data).map((g) =>
-        el("section", { className: "group", "data-group": g.id }, el("h2", {}, g.name), el("div", { className: "cards" }, ...g.services.map(card))),
-      ),
-    );
-    $("endpoints").append(...data.endpoints.map(row));
-    $("docs").append(...data.docs.map((d) => el("li", {}, external(docUrl(data, d), d.name))));
-    $("demos").append(...data.demos.map((d) => el("li", {}, copyButton(d.command, d.text))));
-    // the edge light of a card follows the pointer
-    $("services").addEventListener("pointermove", (e) => {
-      const target = e.target.closest(".card");
-      if (!target) return;
-      const box = target.getBoundingClientRect();
-      target.style.setProperty("--mx", `${e.clientX - box.left}px`);
-      target.style.setProperty("--my", `${e.clientY - box.top}px`);
+    staged(data).forEach((stage) => {
+      const panels = stage.services.map(panel);
+      const planned = stage.planned.map((p) => el("div", { className: "planned" }, el("b", {}, p.name), p.text));
+      const title = el("h2", {}, stage.name);
+      const section = el("section", { className: `stage tone-${stage.id}` }, title, el("div", { className: "stack" }, ...panels, ...planned));
+      if (stage.rail) return $("rails").append(section);
+      title.append(el("span", {}, `0${$("stages").children.length + 1}`));
+      $("stages").append(section);
     });
-  }
-
-  /* ---- the map: real links over the canvas, and the panel of the locked one ---- */
-
-  // the map shows the web UIs only
-  function mapEntries(data) {
-    return data.services.map((s) => ({ ...s, href: serviceUrl(s) }));
-  }
-
-  function buildMap(data) {
-    const holo = $("holo");
-    const reticle = $("reticle");
-    const elements = new Map();
-    const positions = new Map();
-    const entries = mapEntries(data);
-    let locked = null;
-    let closing = 0;
-    let scene = null;
-
-    function place() {
-      if (!locked) return;
-      const p = positions.get(locked.id);
-      const deck = $("deck").getBoundingClientRect();
-      reticle.style.transform = `translate(${p.x}px, ${p.y}px)`;
-      const width = holo.offsetWidth, height = holo.offsetHeight;
-      // outwards, since the lines mostly run towards the middle; inwards when there is no room
-      const right = p.x + 44, left = p.x - 44 - width;
-      const outwards = p.x > deck.width / 2 ? right : left;
-      const x = outwards >= 8 && outwards + width <= deck.width - 8 ? outwards : outwards === right ? left : right;
-      const y = Math.min(Math.max(8, p.y - height / 2), deck.height - height - 8);
-      holo.style.transform = `translate(${Math.max(8, x)}px, ${y}px)`;
-      holo.style.left = holo.style.top = "0";
-    }
-
-    function open(entry) {
-      clearTimeout(closing);
-      if (locked === entry) return;
-      locked = entry;
-      const node = elements.get(entry.id);
-      const state = node.dataset.state;
-      holo.replaceChildren(
-        el("h3", {}, entry.name),
-        state ? el("span", { className: "badge" }, LABELS[state]) : "",
-        el("p", {}, entry.text),
-        ...[
-          entry.hint && el("p", { className: "hint" }, entry.hint),
-          varList(entry),
-          linkList(entry),
-          state === "down" && entry.profiles && fix(entry),
-        ].filter(Boolean),
-      );
-      holo.dataset.state = reticle.dataset.state = state || "";
-      holo.dataset.group = reticle.dataset.group = entry.group || "";
-      node.after(holo); // so that Tab goes from the node into its panel
-      holo.hidden = reticle.hidden = false;
-      scene.lock(entry.id);
-      place();
-    }
-
-    function close() {
-      clearTimeout(closing);
-      locked = null;
-      holo.hidden = reticle.hidden = true;
-      scene.lock(null);
-    }
-
-    const closeSoon = () => {
-      clearTimeout(closing);
-      closing = setTimeout(() => {
-        // the keyboard keeps it open: focus on its node or inside it
-        const focused = document.activeElement;
-        if (locked && focused !== elements.get(locked.id) && !holo.contains(focused)) close();
-      }, 260);
-    };
-
-    for (const entry of entries) {
-      const state = el("span", { className: "state" }, LABELS.checking);
-      const label = el("span", { className: "label" }, el("span", { className: "name" }, entry.name), state);
-      const node = external(entry.href, label, { className: "node" });
-      node.dataset.id = entry.id;
-      if (entry.group) node.dataset.group = entry.group;
-      node.addEventListener("pointerenter", () => $("deck").classList.contains("dragging") || open(entry));
-      node.addEventListener("pointerleave", closeSoon);
-      node.addEventListener("focus", () => open(entry));
-      elements.set(entry.id, node);
-      $("nodes").append(node);
-    }
-    holo.addEventListener("pointerenter", () => clearTimeout(closing));
-    holo.addEventListener("pointerleave", closeSoon);
-    $("nodes").addEventListener("focusout", (e) => {
-      if (!$("nodes").contains(e.relatedTarget)) closeSoon();
-    });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && locked) close();
-    });
-
-    // what the viewer arranged, kept in this browser only
-    let saved = {};
-    try {
-      saved = JSON.parse(localStorage.getItem("portal.map.4")) || {};
-    } catch {
-      // storage is blocked or holds something else: the default arrangement
-    }
-    const off = Array.isArray(saved.off) ? [...saved.off] : [];
-    const known = Object.entries(saved.angles || {}).filter(([, angle]) => Number.isFinite(angle));
-
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let boot = true;
-    try {
-      boot = !sessionStorage.getItem("booted");
-      sessionStorage.setItem("booted", "1");
-    } catch {
-      // storage is blocked: boot every time
-    }
-    scene = root.Scene.createScene($("map"), {
-      nodes: entries.map((e) => e.id),
-      realms: Object.fromEntries(entries.map((e) => [e.id, e.realm])),
-      links: data.links,
-      groups: Object.fromEntries(entries.map((e) => [e.id, e.group])),
-      reduced: reduced.matches,
-      angles: Object.fromEntries(known),
-      boot,
-      onPlace(id, p) {
-        positions.set(id, p);
-        const node = elements.get(id);
-        node.style.transform = `translate(${p.x}px, ${p.y}px)`;
-        // nearer nodes lie over farther ones, with a larger name
-        node.style.zIndex = Math.max(1, Math.min(99, Math.round(50 - p.depth / 10)));
-        node.style.setProperty("--near", Math.max(0.85, Math.min(1.25, p.scale)).toFixed(2));
-        if (locked && locked.id === id) place();
-      },
-    });
-    reduced.addEventListener("change", () => location.reload());
-
-    const keep = () => {
-      try {
-        localStorage.setItem("portal.map.4", JSON.stringify({ off, angles: scene.angles() }));
-      } catch {
-        // storage is blocked: the arrangement lasts until the page is left
-      }
-    };
-
-    function filter() {
-      const gone = new Set(hiddenIds(entries, off));
-      for (const [id, node] of elements) node.hidden = gone.has(id);
-      scene.hide([...gone]);
-      for (const section of $("services").children) section.hidden = off.includes(section.dataset.group);
-      if (locked && gone.has(locked.id)) close();
-    }
-
-    for (const g of data.groups) {
-      const button = el("button", { type: "button", "data-group": g.id, "aria-pressed": String(!off.includes(g.id)) }, g.name);
-      button.addEventListener("click", () => {
-        const was = off.indexOf(g.id);
-        if (was < 0) off.push(g.id);
-        else off.splice(was, 1);
-        button.setAttribute("aria-pressed", String(was >= 0));
-        filter();
-        keep();
-      });
-      $("legend").append(el("li", {}, button));
-    }
-    filter();
-
-    $("zoom-in").addEventListener("click", () => scene.zoom(1.25));
-    $("zoom-out").addEventListener("click", () => scene.zoom(0.8));
-    $("reset").addEventListener("click", () => {
-      scene.reset();
-      keep();
-    });
-
-    // drag a node along its ring, the background to turn the scene, with Shift to slide it
-    const deck = $("deck");
-    let drag = null;
-    let dragged = false;
-    deck.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0 || e.pointerType === "touch" || e.target.closest("#holo")) return;
-      drag = { id: e.target.closest(".node")?.dataset.id, x: e.clientX, y: e.clientY, far: 0 };
-      dragged = false;
-    });
-    window.addEventListener("pointermove", (e) => {
-      if (!drag) return;
-      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      drag.far += Math.abs(dx) + Math.abs(dy);
-      if (drag.far < 5) return; // still a click
-      drag.x = e.clientX;
-      drag.y = e.clientY;
-      dragged = true;
-      if (locked) close();
-      deck.classList.add("dragging");
-      if (drag.id) scene.drag(drag.id, dx, dy);
-      else if (e.shiftKey) scene.pan(dx, dy);
-      else scene.turn(dx, dy);
-    });
-    const drop = () => {
-      if (!drag) return;
-      drag = null;
-      deck.classList.remove("dragging");
-      scene.release();
-      if (dragged) keep();
-    };
-    window.addEventListener("pointerup", drop);
-    window.addEventListener("pointercancel", drop);
-    // the click that ends a drag opens nothing
-    deck.addEventListener("click", (e) => {
-      if (dragged && e.target.closest(".node")) e.preventDefault();
-      dragged = false;
-    }, true);
-    deck.addEventListener("dragstart", (e) => e.preventDefault());
-    // pinch, or the wheel with Ctrl or Cmd; a plain wheel still scrolls the page
-    deck.addEventListener("wheel", (e) => {
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      scene.zoom(Math.exp(-e.deltaY / 200));
-    }, { passive: false });
-
-    return {
-      update(byId) {
-        for (const [id, node] of elements) {
-          node.dataset.state = byId[id];
-          node.querySelector(".state").textContent = LABELS[byId[id]];
-        }
-        scene.update(byId);
-      },
-    };
+    $("ports").append(...data.endpoints.map(endpointChip));
+    $("endpoint-details").append(...data.endpoints.map(endpointDetail));
   }
 
   /* ---- the command bar ---- */
@@ -504,59 +372,55 @@
     }
   }
 
-  function watch(data, onChange) {
+  function watch(data, redraw) {
     const results = {};
-    const times = {}; // URL -> {ms, at}
+    const times = {}; // probe URL -> ms, null without an answer
+    const history = {};
     const items = [...data.services, ...data.endpoints];
     const urls = [...new Set(items.flatMap(probeUrls))];
     let running = false;
 
-    function tick() {
-      let latest = null;
-      for (const item of items.filter((i) => i.probe)) {
-        const t = times[probeUrls(item)[0]];
-        if (!t) continue;
-        if (!latest || t.at > latest.at) latest = t;
-        const text = `${t.ms === null ? "no answer" : `${t.ms} ms`} · ${ago(Date.now() - t.at)}`;
-        for (const node of document.querySelectorAll(`.card[data-id="${item.id}"] .timing, tr[data-id="${item.id}"] .timing`)) {
-          node.textContent = text;
-        }
-      }
-      if (latest) $("age").textContent = ago(Date.now() - latest.at);
-    }
-
     function apply() {
       const byId = states(data, results);
-      for (const node of document.querySelectorAll(".card[data-id], tr[data-id]")) {
+      for (const node of document.querySelectorAll("[data-id]")) {
         const state = byId[node.dataset.id];
         node.dataset.state = state;
-        node.querySelector(".badge").textContent = LABELS[state];
+        if (node.title) node.title = node.title.replace(/^[^.]+/, LABELS[state]);
       }
       const { up, total } = summary(data, byId);
-      $("count").textContent = `${up} of ${total}`;
-      onChange(byId);
-      tick();
+      $("count").textContent = up;
+      $("verdict").textContent = `${up} of ${total}`;
+      $("ring").style.setProperty("--p", total ? (100 * up) / total : 0);
+      $("ring").dataset.all = String(up === total);
+      redraw();
+      return byId;
     }
 
     async function round() {
       if (running || document.hidden) return;
       running = true;
-      const done = await Promise.all(
+      await Promise.all(
         urls.map(async (url) => {
           const r = await probe(url);
           results[url] = r.ok;
-          times[url] = { ms: r.ms, at: Date.now() };
+          times[url] = r.ms;
           apply(); // each service lights up as its own check returns
-          return r;
         }),
       );
-      const answered = done.filter((r) => r.ok).map((r) => r.ms).sort((a, b) => a - b);
-      $("rtt").textContent = answered.length ? `${answered[answered.length >> 1]} ms median` : "no answer";
+      const byId = apply();
+      for (const service of data.services.filter((s) => s.probe)) {
+        const node = document.querySelector(`.panel[data-id="${service.id}"]`);
+        const ms = byId[service.id] === "up" ? times[probeUrls(service)[0]] : null;
+        node.querySelector(".timing").textContent = ms === null ? "offline" : `${ms} ms`;
+        history[service.id] = [...(history[service.id] || []), ms ?? 0].slice(-20);
+        node.querySelector("polyline").setAttribute("points", sparkline(history[service.id], 74, 14));
+      }
+      const middle = median(Object.values(times).filter((ms) => ms !== null));
+      $("rtt").textContent = middle === null ? "no answer" : `${middle} ms`;
       running = false;
     }
 
     setInterval(round, EVERY_MS);
-    setInterval(tick, 1000);
     document.addEventListener("visibilitychange", round);
     round();
   }
@@ -567,9 +431,8 @@
       if (!response.ok) throw new Error(`services.json: HTTP ${response.status}`);
       const data = await response.json();
       render(data);
-      const map = buildMap(data);
       buildBar(data);
-      watch(data, map.update);
+      watch(data, wire(data));
     } catch (error) {
       $("failure").textContent = `The page could not load: ${error.message}`;
       $("failure").hidden = false;
@@ -577,7 +440,7 @@
     }
   }
 
-  const api = { serviceUrl, probeUrls, stateOf, states, summary, grouped, fixCommands, docUrl, buildIndex, search, hiddenIds, ago, LABELS };
+  const api = { serviceUrl, probeUrls, stateOf, states, summary, staged, shownLinks, curve, chipName, median, sparkline, fixCommands, docUrl, buildIndex, search, LABELS };
   if (typeof module !== "undefined") module.exports = api;
   else main();
 })(this);

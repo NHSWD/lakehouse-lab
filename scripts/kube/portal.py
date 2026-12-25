@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .common import Refused
 
-STATIC = ("index.html", "style.css", "fonts.css", "app.js", "scene.js", "favicon.svg", "nginx.conf")
+STATIC = ("index.html", "style.css", "fonts.css", "app.js", "favicon.svg", "nginx.conf")
 ALWAYS = ("core", "governance")  # part of every profile set, so they are named only when nothing else is
 
 
@@ -43,10 +43,11 @@ def catalogue(root: Path) -> dict:
     ports = tomllib.loads((root / "deploy" / "ports.toml").read_text())["profiles"]
     return {
         "repo": cat["repo"],
-        "groups": cat["group"],
+        "stages": cat["stage"],
+        "planned": cat["planned"],
+        "links": cat["link"],
         "services": [_entry(s, ports) for s in cat["service"]],
         "endpoints": [_entry(e, ports) for e in cat["endpoint"]],
-        "links": cat["link"],
         "docs": cat["doc"],
         "demos": cat["demo"],
     }

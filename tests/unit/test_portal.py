@@ -42,24 +42,20 @@ def test_every_forward_is_listed_or_has_a_reason_not_to_be():
     assert all(reason.strip() for reason in hidden.values())
 
 
-def test_ids_are_unique_and_every_service_has_a_group():
+def test_ids_are_unique_and_every_service_stands_on_a_stage():
     ids = [x["id"] for x in LISTED]
     assert len(ids) == len(set(ids))
-    assert {s["group"] for s in CATALOGUE["service"]} == {g["id"] for g in CATALOGUE["group"]}
+    stages = {s["id"] for s in CATALOGUE["stage"]}
+    assert {s["stage"] for s in CATALOGUE["service"]} == stages
+    assert {p["stage"] for p in CATALOGUE["planned"]} <= stages
+    assert all(s["short"] and s["who"] for s in CATALOGUE["service"])
 
 
-def test_the_map_shows_the_web_uis_only_and_every_one_has_a_place():
-    on_map = {s["id"] for s in CATALOGUE["service"]}
-    for link in CATALOGUE["link"]:
-        assert {link["from"], link["to"]} <= on_map, link
-    layout = (SRC / "scene.js").read_text().split("const LAYOUT = {")[1].split("};")[0]
-    assert set(re.findall(r'^\s+"?([a-z-]+)"?:', layout, re.M)) == on_map
-
-
-def test_every_service_stands_on_a_ring_of_the_chart_that_runs_it():
-    rings = (SRC / "scene.js").read_text().split("const REALMS = {")[1].split("};")[0]
-    known = set(re.findall(r"^\s+([a-z]+):", rings, re.M))
-    assert {s["realm"] for s in CATALOGUE["service"]} == known
+def test_the_arrows_name_services_and_reach_every_one():
+    services = {s["id"] for s in CATALOGUE["service"]}
+    ends = {end for link in CATALOGUE["link"] for end in (link["from"], link["to"])}
+    assert ends == services
+    assert {link.get("kind", "data") for link in CATALOGUE["link"]} == {"data", "meta", "metrics", "signin"}
 
 
 def test_superset_dashboard_links_match_the_assets():

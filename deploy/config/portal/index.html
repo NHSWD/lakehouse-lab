@@ -4,83 +4,48 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>lakehouse-lab | command deck</title>
+  <title>lakehouse-lab | mission control</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="fonts.css">
   <link rel="stylesheet" href="style.css">
-  <script src="scene.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
-  <a class="skip" href="#services">Skip to services</a>
-  <header class="top">
-    <h1><span class="mark" aria-hidden="true"></span>lakehouse-lab</h1>
-    <dl class="telemetry">
-      <div><dt>Reachable</dt><dd id="count">checking</dd></div>
-      <div><dt>Last check</dt><dd id="age">none yet</dd></div>
-      <div><dt>Round trip</dt><dd id="rtt">none yet</dd></div>
-    </dl>
-    <button type="button" id="open-bar" class="bar-button">Search <kbd>/</kbd></button>
-  </header>
-
-  <main>
-    <section class="deck" id="deck" aria-label="Map of the platform">
-      <canvas id="map" aria-hidden="true"></canvas>
-      <nav id="nodes" aria-label="Services on the map"></nav>
-      <div id="reticle" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></div>
-      <div id="holo" hidden></div>
-    </section>
-    <div class="controls">
-      <ul class="legend" id="legend" aria-label="Categories shown"></ul>
-      <ul class="key" aria-label="What the map shows">
-        <li><i class="solid"></i>Data flows</li>
-        <li><i class="dotted"></i>Orchestrates or catalogs</li>
-        <li><i class="signin"></i>Keycloak sign-in (pink halo)</li>
-        <li><i class="metrics"></i>Prometheus collects metrics</li>
-        <li><i class="amber"></i>Not reachable</li>
-        <li>Rings: the profiles of <code>make up</code></li>
-      </ul>
-      <p class="tools">
-        <span>Point at a service to see its connections. Drag it along its ring, or the background to turn (Shift slides). Pinch or Ctrl-scroll zooms.</span>
-        <button type="button" id="zoom-out" aria-label="Zoom out">&minus;</button>
-        <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
-        <button type="button" id="reset">Reset view</button>
-      </p>
-    </div>
+  <a class="skip" href="#stages">Skip to services</a>
+  <div class="floor" aria-hidden="true"></div>
+  <div class="wrap">
+    <header>
+      <h1>lakehouse-lab<small>mission control</small></h1>
+      <div class="readiness">
+        <div class="ring" id="ring"><b id="count">0</b></div>
+        <dl>
+          <div><dt>Reachable</dt><dd id="verdict">checking</dd></div>
+          <div><dt>Median reply</dt><dd id="rtt">none yet</dd></div>
+        </dl>
+      </div>
+      <button type="button" id="open-bar">Search UIs, docs, commands <kbd>/</kbd></button>
+    </header>
 
     <noscript><p class="notice">This page needs JavaScript. The ports are listed in deploy/ports.toml.</p></noscript>
     <p class="notice" id="failure" role="alert" hidden></p>
 
-    <div id="services" tabindex="-1"></div>
+    <main>
+      <div id="stages" tabindex="-1"></div>
+      <div id="rails"></div>
+      <svg id="wires" aria-hidden="true"><defs><marker id="tip-data" class="data" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z"/></marker><marker id="tip-meta" class="meta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z"/></marker><marker id="tip-metrics" class="metrics" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z"/></marker><marker id="tip-signin" class="signin" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z"/></marker><marker id="tip-broken" class="broken" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g></svg>
+    </main>
 
-    <section class="block" aria-labelledby="endpoints-title">
-      <h2 id="endpoints-title">Endpoints</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr><th scope="col">Endpoint</th><th scope="col">Address</th><th scope="col">Purpose</th><th scope="col">Credential</th><th scope="col">Status</th></tr>
-          </thead>
-          <tbody id="endpoints"></tbody>
-        </table>
-      </div>
+    <section class="endpoints" aria-labelledby="endpoints-title">
+      <div id="ports"><h2 id="endpoints-title">Endpoints</h2></div>
+      <details>
+        <summary>Endpoint details and credentials</summary>
+        <dl id="endpoint-details"></dl>
+      </details>
     </section>
 
-    <div class="columns">
-      <section class="block" aria-labelledby="docs-title">
-        <h2 id="docs-title">Documents</h2>
-        <ul class="docs" id="docs"></ul>
-      </section>
-      <section class="block" aria-labelledby="demos-title">
-        <h2 id="demos-title">Demos</h2>
-        <ul class="demos" id="demos"></ul>
-      </section>
-    </div>
-  </main>
-
-  <footer>
-    <p>Reachable means that something answers on the forwarded port, not that it is healthy. This page holds no secret:
-      passwords are the named variables of your <code>.env</code>.</p>
-  </footer>
+    <footer>Arrows: the way of the data. Point at a service for its sign-in, orchestration and metrics arrows. Reachable means that something answers on the forwarded port, not that it is healthy. This page holds no secret:
+      passwords are the named variables of your <code>.env</code>.</footer>
+  </div>
 
   <dialog id="bar" aria-label="Command bar">
     <input id="query" type="text" role="combobox" aria-expanded="true" aria-controls="results" aria-autocomplete="list"
