@@ -766,6 +766,23 @@ def test_smoke_fails_on_a_service_published_outside_the_cluster(tmp_path, monkey
         smoke(tmp_path, monkeypatch, answers).not_published()
 
 
+def test_keep_up_restarts_a_forward_that_ends_and_gives_up_on_one_that_keeps_failing(capsys):
+    def proc(*polls):
+        return mock.Mock(poll=mock.Mock(side_effect=list(polls) or None, return_value=1))
+
+    dead, restarted = proc(1), proc(None, *[1] * forward.MAX_FAILURES)
+    spawned = iter([restarted] + [proc() for _ in range(forward.MAX_FAILURES)])
+    procs = [("lakehouse-bi", "superset", 8088, 8088, dead)]
+    with mock.patch.object(forward, "_spawn", side_effect=lambda *a: next(spawned)) as spawn:
+        with mock.patch.object(forward.time, "sleep"):
+            forward.keep_up(procs)
+    # one restart, which stays up once (that resets the count), then MAX_FAILURES - 1 more before giving up
+    assert spawn.call_count == forward.MAX_FAILURES
+    assert spawn.call_args.args == ("lakehouse-bi", "superset", 8088, 8088)
+    out = capsys.readouterr().out
+    assert out.count("forward ended, restarting") == 2 and out.count("gave up") == 1
+
+
 def test_forwarding_refuses_a_port_that_already_answers():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

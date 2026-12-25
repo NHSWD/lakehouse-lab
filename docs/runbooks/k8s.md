@@ -80,7 +80,7 @@ in place, keeping its data, encryption key and kubelet settings, when `make up` 
 a newer version by hand: minikube then resets the cluster and all Kubernetes objects are lost (ADR-0012). A running cluster
 is not touched, so stop it first:
 ```sh
-minikube stop                                # also ends make forward
+minikube stop                                # make forward gives up about 2 minutes later
 make up PROFILES=etl,governance,bi,ai,obs    # the profiles you had installed
 minikube profile list                        # VERSION shows the new one
 ```

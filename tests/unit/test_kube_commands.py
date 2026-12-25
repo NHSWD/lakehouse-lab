@@ -231,7 +231,7 @@ def test_a_forward_that_never_opens_is_refused_and_stopped(tmp_path, monkeypatch
 def test_the_forward_command_stops_every_process_on_ctrl_c(tmp_path, monkeypatch, procs, capsys):
     c, _ = cluster(tmp_path, with_ca)
     monkeypatch.setattr(c, "guard", lambda: None)
-    monkeypatch.setattr(Proc, "wait", mock.Mock(side_effect=KeyboardInterrupt))
+    monkeypatch.setattr(forward.time, "sleep", mock.Mock(side_effect=KeyboardInterrupt))
     assert forward.forward(c, ["core"]) == 0
     assert procs and all(p.terminated for p in procs)
     assert "http://127.0.0.1:" in capsys.readouterr().out
