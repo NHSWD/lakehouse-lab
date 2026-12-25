@@ -10,7 +10,7 @@ import tarfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from .common import GIB, JOBS, RENAMED, SERVICES, Refused, normalize_profiles, ns
+from .common import CERT_MANAGER, GIB, JOBS, RENAMED, SERVICES, Refused, normalize_profiles, ns
 
 SECRET_KEY_RE = re.compile(r"(SECRET|PASSWORD|TOKEN|_KEY)(_|$)")
 DB_SCRIPTS = {  # profile -> script whose heredoc SQL bootstraps the roles and databases (single source)
@@ -161,7 +161,7 @@ def alias_map(profiles: Sequence[str]) -> dict[str, dict[str, str]]:
     Rendered as ExternalName Services, so each URL in .env resolves in every namespace (ADR-0010 s4)."""
     owner = dict(RENAMED)
     owner.update({n: p for n, p in SERVICES.items() if p in profiles and n not in JOBS})
-    return {p: {n: o for n, o in sorted(owner.items()) if o != p} for p in profiles}
+    return {p: {n: o for n, o in sorted(owner.items()) if o != p} for p in profiles if p != CERT_MANAGER}
 
 
 def render_alias(name: str, owner: str, target_profile: str) -> dict:

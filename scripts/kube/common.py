@@ -28,7 +28,8 @@ SERVICES = {
     for name in names.split()
 }
 JOBS = {"polaris-bootstrap", "polaris-catalog-init", "clickstream-producer", "superset-init", "rag-index"}  # one-shots
-SUPPORTED = ("core", "etl", "governance", "bi", "ai", "obs")
+CERT_MANAGER = "cert-manager"  # no service of the lab: the CA every `up` installs before core (ADR-0015)
+SUPPORTED = (CERT_MANAGER, "core", "etl", "governance", "bi", "ai", "obs")
 GIB = 2**30
 MIB = 2**20
 NS_PREFIX = "lakehouse-"
@@ -59,7 +60,8 @@ def normalize_profiles(raw: str) -> list[str]:
             raise Refused(f"invalid profile name {p!r}")
         if p not in SUPPORTED:
             raise Refused(f"profile {p!r} is not available on Kubernetes yet (supported: {', '.join(SUPPORTED)})")
-    names += ["core", "governance"]  # #345: every set has both; Trino, BI and Grafana log in through Keycloak
+    # #345: every set has core and governance; Trino, BI and Grafana log in through Keycloak
+    names += [CERT_MANAGER, "core", "governance"]
     return [p for p in SUPPORTED if p in names]
 
 

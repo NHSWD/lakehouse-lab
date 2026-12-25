@@ -63,7 +63,7 @@ def test_only_the_requested_profiles_get_objects(env_file, monkeypatch):
     base = render(env_file, monkeypatch, k8s.normalize_profiles(""))
     assert {ns for _, ns, _ in base} == {"lakehouse-core", "lakehouse-governance"}
     every = render(env_file, monkeypatch, list(k8s.SUPPORTED))
-    assert {ns for _, ns, _ in every} == {k8s.ns(p) for p in k8s.SUPPORTED}
+    assert {ns for _, ns, _ in every} == {k8s.ns(p) for p in k8s.SUPPORTED[1:]}  # cert-manager reads none
 
 
 def test_trino_login_prometheus_trino_job_and_grafana_sso_are_always_on(env_file, monkeypatch):

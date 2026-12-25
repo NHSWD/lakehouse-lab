@@ -137,6 +137,7 @@ class SmokeBase:
 
     def run_all(self) -> None:
         self.c.guard()
+        self.ca()
         with forwarding(self.c, self.profiles):
             self.core()
             for name in ("etl", "governance", "bi", "ai", "obs"):

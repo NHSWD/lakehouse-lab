@@ -24,7 +24,8 @@ def test_every_combination_fits_the_node(capsys):
 
 
 def test_the_all_profiles_combination_is_checked():
-    assert any(set(c["profiles"]) == set(k8s.SUPPORTED) for c in BUDGETS["combination"])
+    every = list(k8s.SUPPORTED)
+    assert any(k8s.normalize_profiles(",".join(c["profiles"])) == every for c in BUDGETS["combination"])
 
 
 def test_a_combination_over_the_node_fails_the_check(capsys):

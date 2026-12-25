@@ -131,7 +131,7 @@ def test_forwarded_points_at_minikube_for_the_block_only(monkeypatch, before):
         monkeypatch.setenv("STACK", before)
     with stack.forwarded(["core", "etl"]):
         assert os.environ["STACK"] == "k8s"
-    assert seen == [["core", "etl", "governance"]] and os.environ.get("STACK") == before
+    assert seen == [["cert-manager", "core", "etl", "governance"]] and os.environ.get("STACK") == before
 
 
 def test_limits_are_summed_per_service(monkeypatch):

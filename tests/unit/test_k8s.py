@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import k8s  # noqa: E402
 from kube import encryption, forward, kubelet  # noqa: E402
 from kube.cluster import CODE_CONFIGMAPS, SETUP_JOBS  # noqa: E402
-from kube.smoke.security import secret_readers  # noqa: E402
+from kube.smoke.security import may_read_secrets, secret_readers  # noqa: E402
 
 BUDGETS = tomllib.loads((ROOT / "deploy" / "budgets.toml").read_text())
 GIB = 2**30
@@ -85,8 +85,8 @@ def test_main_down_refuses_foreign_context(capsys):
 
 
 @pytest.mark.parametrize("raw", ["etl", "etl,core", " core , etl ", ""])
-def test_profiles_normalise_with_core_first(raw):
-    assert k8s.normalize_profiles(raw)[0] == "core"
+def test_profiles_normalise_with_the_ca_before_core(raw):
+    assert k8s.normalize_profiles(raw)[:2] == ["cert-manager", "core"]
 
 
 @pytest.mark.parametrize("raw", ["", "core", "etl", "bi,ai,obs", "core obs etl", "governance,etl"])
@@ -192,7 +192,7 @@ def test_repo_config_lists_https_repositories_only(tmp_path):
 
 @pytest.mark.parametrize("raw", ["governance", "bi", "ai", "obs", "etl,governance,bi,ai,obs"])
 def test_all_six_profiles_are_supported(raw):
-    assert k8s.normalize_profiles(raw)[0] == "core"
+    assert k8s.normalize_profiles(raw)[:2] == ["cert-manager", "core"]
     assert set(k8s.normalize_profiles(raw)) <= set(k8s.SUPPORTED)
 
 
@@ -645,6 +645,26 @@ def smoke(tmp_path, monkeypatch, answers):
         return 0, next(out for key, out in answers.items() if key in line), ""
 
     return k8s.Smoke(k8s.Cluster(runner=fake), ["core"])
+
+
+@pytest.mark.parametrize(
+    "account,namespace,allowed",
+    [
+        ("lh-cert-manager", "kube-system", True),
+        ("lh-cert-manager-cainjector", "lakehouse-core", True),
+        ("lh-cert-manager-webhook", "lakehouse-cert-manager", True),
+        ("lh-cert-manager-webhook", "lakehouse-core", False),
+        ("default", "lakehouse-cert-manager", False),
+    ],
+)
+def test_only_cert_manager_may_read_secrets(account, namespace, allowed):
+    assert may_read_secrets(("lakehouse-cert-manager", account), namespace) is allowed
+    assert not may_read_secrets(("lakehouse-core", account), namespace)
+
+
+def test_smoke_checks_that_the_cluster_issuer_is_ready(tmp_path, monkeypatch, capsys):
+    smoke(tmp_path, monkeypatch, {"wait --for=condition=Ready clusterissuer/lakehouse-ca": ""}).ca()
+    assert "ok: ClusterIssuer lakehouse-ca is Ready" in capsys.readouterr().out
 
 
 def objects(*items):

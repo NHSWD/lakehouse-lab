@@ -17,6 +17,7 @@ BI_OBS_DB = ("POSTGRES_PASSWORD", "SUPERSET_DB_PASSWORD", "EXPORTER_DB_PASSWORD"
 SUPERSET = ("SUPERSET_SECRET_KEY", "SUPERSET_DB_PASSWORD", "KEYCLOAK_CLIENT_SUPERSET_SECRET")
 
 WORKLOAD_SECRETS: dict[str, dict[str, tuple[str, ...]]] = {
+    "cert-manager": {},  # none, and no lakehouse-env: it reads nothing of .env
     "core": {
         "postgres": ("POSTGRES_PASSWORD", "POLARIS_DB_PASSWORD", "DAGSTER_DB_PASSWORD"),
         "polaris-bootstrap": ("POLARIS_ROOT_CLIENT_SECRET",),

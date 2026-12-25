@@ -114,6 +114,8 @@ class Objects:
         tls, ca = (conf / "trino" / "tls" / f for f in ("trino.pem", "ca.pem"))
         objs: list[dict] = []
         for p in profiles:
+            if not WORKLOAD_SECRETS[p]:
+                continue
             n = ns(p)
             objs.append(render_configmap("lakehouse-env", n, plain))
             objs += [

@@ -1,0 +1,9 @@
+apiVersion: v2
+name: cert-manager
+description: lab CA (ADR-0015) - cert-manager in the lakehouse-cert-manager namespace; the CA objects are in ca.yaml
+type: application
+version: 0.1.0
+dependencies:
+  - name: cert-manager
+    version: v1.22.0
+    repository: https://charts.jetstack.io
