@@ -171,12 +171,14 @@ def test_only_the_login_proxy_exposes_the_dagster_webserver(rendered):
 
 @needs_charts
 def test_servers_on_localhost_accept_the_cookies_of_every_ui(rendered):
-    """#424: cookies ignore the port, so one header line carries them all, and these two servers allow only 8 KiB."""
+    """#424, #434: cookies ignore the port, so one header line carries them all, and these servers allow only 8 KiB."""
     conf = (ROOT / "deploy/config/dagster/proxy.nginx.conf").read_text()
     assert "large_client_header_buffers 4 32k;" in conf
     assert 'proxy_set_header Cookie "";' in conf
     server = pod_container(rendered["governance"], "Deployment", "openmetadata", None)
     assert {"name": "SERVER_MAX_REQUEST_HEADER_SIZE", "value": "32KiB"} in server["env"]
+    chat = pod_container(rendered["ai"], "Deployment", "chat", None)
+    assert {"name": "WEBSOCKETS_MAX_LINE_LENGTH", "value": "32768"} in chat["env"]
 
 
 @needs_charts

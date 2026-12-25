@@ -68,6 +68,8 @@ workloads:
     envFrom: [*config, {secretRef: {name: lakehouse-chat}}]
     env:
       - {name: CUBE_URL, value: "http://cube:4000"}
+      # cookies ignore the port, so the websocket handshake carries those of every UI on localhost, over 8 KiB (#434)
+      - {name: WEBSOCKETS_MAX_LINE_LENGTH, value: "32768"}
     resources: {requests: {memory: 448Mi}, limits: {memory: 1024Mi}}
     waitFor: [{name: wait-postgres, pg: postgres}]
     initContainers:
