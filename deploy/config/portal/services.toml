@@ -5,8 +5,8 @@
 # answers even when the server behind it is gone. `vars` are .env variable names: the page holds no secret.
 
 # The page is a plant of `plant.width` by `plant.height` units. `x`, `y` place the middle of a machine and `shape` is
-# how plant.js draws it. A `fixture` is a machine without a UI (a source, a tank), a `zone` a marked floor area, `arm`
-# the foot of a robot arm. `short` and `who` head a UI's card; `text` and `hint` follow.
+# how plant.js draws it (a `sign` names an area). A `fixture` is a machine without a UI (a source, a tank), a `zone` a marked floor area (amber while
+# the UI in `of` does not answer). `short` and `who` head a UI's card; `text` and `hint` follow.
 repo = "https://github.com/NHSWD/lakehouse-lab"
 
 [plant]
@@ -55,6 +55,17 @@ tone = "observe"
 
 [[zone]]
 name = ""
+caption = "Orchestrated by Dagster: loads, dbt, maintenance"
+of = "dagster"
+x = 196
+y = 130
+w = 804
+h = 460
+tone = "process"
+
+[[zone]]
+name = ""
+of = "seaweedfs-master"
 x = 360
 y = 373
 w = 630
@@ -96,7 +107,6 @@ y = 420
 shape = "press"
 tone = "process"
 text = "Loads the REST API into the raw-file bucket."
-arm = [312, 396]
 
 [[fixture]]
 id = "rp"
@@ -206,9 +216,9 @@ vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "JUPYTER_TOKEN"]
 [[service]]
 id = "dagster"
 name = "Dagster"
-x = 535
-y = 105
-shape = "tower"
+x = 790
+y = 130
+shape = "sign"
 tone = "process"
 short = "Runs pipelines, shows lineage"
 who = "data engineer"
@@ -232,7 +242,6 @@ x = 1070
 y = 275
 shape = "mixer"
 tone = "query"
-arm = [1140, 250]
 short = "Semantic layer: the governed metrics"
 who = "API only, no web page"
 ui = false
@@ -250,7 +259,6 @@ x = 790
 y = 275
 shape = "refinery"
 tone = "query"
-arm = [700, 248]
 short = "SQL engine over every table"
 who = "Keycloak persona"
 port = "trino-https"
@@ -270,7 +278,6 @@ x = 535
 y = 290
 shape = "furnace"
 tone = "process"
-arm = [476, 344]
 short = "Live view of Spark jobs"
 who = "no sign-in"
 port = "spark-ui"
@@ -428,8 +435,8 @@ scheme = "postgresql"
 text = "Metadata databases. Not HTTP, so the page cannot check it."
 vars = ["POSTGRES_PASSWORD"]
 
-# Lines of the plant, after docs/architecture.md and deploy/k8s/obs/prometheus.yml.tmpl. A `belt` or `pipe` carries data
-# along its `path` in the `tone` given; the other kinds are wires, shown while one end is pointed at or focused, or `always`.
+# The lines that carry data, after docs/architecture.md: a `belt` (files and events) or a `pipe` (tables) along its
+# `path`, in the `tone` given.
 [[link]]
 from = "gen"
 to = "raw"
@@ -534,112 +541,6 @@ to = "jupyter"
 kind = "belt"
 tone = "query"
 path = [[820, 300], [1010, 300], [1010, 530], [1310, 530]]
-
-[[link]]
-from = "dagster"
-to = "dlt"
-kind = "meta"
-always = true
-
-[[link]]
-from = "dagster"
-to = "spark"
-kind = "meta"
-always = true
-
-[[link]]
-from = "dagster"
-to = "trino"
-kind = "meta"
-always = true
-
-[[link]]
-from = "polaris"
-to = "bronze"
-kind = "meta"
-always = true
-
-[[link]]
-from = "polaris"
-to = "silver"
-kind = "meta"
-always = true
-
-[[link]]
-from = "polaris"
-to = "gold"
-kind = "meta"
-always = true
-
-[[link]]
-from = "polaris"
-to = "spark"
-kind = "meta"
-
-[[link]]
-from = "polaris"
-to = "trino"
-kind = "meta"
-
-[[link]]
-from = "openmetadata"
-to = "trino"
-kind = "meta"
-
-[[link]]
-from = "trino"
-to = "prometheus"
-kind = "metrics"
-
-[[link]]
-from = "seaweedfs-master"
-to = "prometheus"
-kind = "metrics"
-
-[[link]]
-from = "dagster"
-to = "prometheus"
-kind = "metrics"
-
-[[link]]
-from = "prometheus"
-to = "grafana"
-kind = "metrics"
-
-[[link]]
-from = "keycloak"
-to = "superset"
-kind = "signin"
-
-[[link]]
-from = "keycloak"
-to = "chat"
-kind = "signin"
-
-[[link]]
-from = "keycloak"
-to = "jupyter"
-kind = "signin"
-
-[[link]]
-from = "keycloak"
-to = "dagster"
-kind = "signin"
-
-[[link]]
-from = "keycloak"
-to = "trino"
-kind = "signin"
-
-[[link]]
-from = "keycloak"
-to = "openmetadata"
-kind = "signin"
-
-[[link]]
-from = "keycloak"
-to = "grafana"
-kind = "signin"
 
 [[doc]]
 name = "README"

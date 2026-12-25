@@ -93,12 +93,6 @@ test("a point runs along the corners of a line and stops at its end", () => {
   assert.deepEqual(plant.along(path, 99), [10, 20, Math.PI / 2]);
 });
 
-test("wires show when marked so or while an end is pointed at; data lines are not wires", () => {
-  const links = [{ from: "a", to: "b", path: [] }, { from: "d", to: "a", always: true }, { from: "k", to: "a" }];
-  assert.deepEqual(plant.shownWires(links, null), [links[1]]);
-  assert.deepEqual(plant.shownWires(links, "a"), links.slice(1));
-});
-
 test("a line stops while one of its ends does not answer", () => {
   const link = { from: "a", to: "b" };
   assert.equal(plant.runs(link, {}), true);

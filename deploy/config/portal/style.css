@@ -7,10 +7,6 @@
 body { min-height: 100vh; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow-x: hidden; }
 body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background: radial-gradient(900px 380px at 50% 48%, rgba(63, 120, 255, 0.2), transparent 70%), radial-gradient(600px 300px at 12% 0, rgba(255, 95, 196, 0.12), transparent 70%); }
-.floor { position: fixed; inset: 52% -50% -10% -50%; z-index: -2; transform: perspective(420px) rotateX(62deg); transform-origin: top;
-  background: linear-gradient(rgba(63, 243, 255, 0.22) 1px, transparent 1px) 0 0 / 100% 46px, linear-gradient(90deg, rgba(169, 139, 255, 0.2) 1px, transparent 1px) 0 0 / 64px 100%;
-  mask-image: linear-gradient(transparent, #000 40%); animation: floor 3s linear infinite; }
-@keyframes floor { to { background-position: 0 46px, 0 0; } }
 .wrap { max-width: 1800px; min-height: 100vh; margin: 0 auto; padding: 14px 22px; display: flex; flex-direction: column; gap: 14px; }
 button, input { font: inherit; color: var(--ice); }
 a { color: var(--ice); }
@@ -38,13 +34,13 @@ h1 small { display: block; font: 11px var(--mono); letter-spacing: 0.3em; color:
 #open-bar:hover { box-shadow: 0 0 18px -2px var(--cyan); color: var(--ice); }
 
 main { flex: 1; min-width: 0; align-self: center; width: 100%; }
-.tone-store { --tone: #b58cff; }
-.tone-process { --tone: #6ea8ff; }
-.tone-query { --tone: #46e6f0; }
-.tone-outlet { --tone: #5dffa0; }
-.tone-farm { --tone: #9d8cff; }
-.tone-govern { --tone: #ff5fc4; }
-.tone-observe { --tone: #ffd25f; }
+.tone-store { --tone: #9a94ba; }
+.tone-process { --tone: #7b9fc7; }
+.tone-query { --tone: #6db8c6; }
+.tone-outlet { --tone: #78b598; }
+.tone-farm { --tone: #8c93b8; }
+.tone-govern { --tone: #ad87a3; }
+.tone-observe { --tone: #b5a075; }
 
 /* the plant: the canvas draws, the nodes over it are the links; plant.js places them in percent of the canvas */
 #plant { position: relative; }
@@ -52,15 +48,16 @@ main { flex: 1; min-width: 0; align-self: center; width: 100%; }
 .node { position: absolute; left: var(--x); top: var(--y); width: var(--w); height: var(--h); }
 .node:hover, .node:focus-within { z-index: 5; }
 .node h3 { height: 100%; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 3px; }
-.node .led { position: absolute; top: 7px; right: 7px; }
-.open { font: 600 12px var(--mono); color: #fff; text-decoration: none; background: none; border: 0; padding: 0; white-space: nowrap; cursor: pointer; }
+.node .led { position: absolute; top: 8px; right: 8px; width: 6px; height: 6px; transform: none; border-radius: 50%; }
+.node[data-state="up"] .led { box-shadow: none; }
+.open { font: 500 12px var(--mono); letter-spacing: 0.02em; color: #dbe3f5; text-decoration: none; background: none; border: 0; padding: 0; white-space: nowrap; cursor: pointer; }
 button.open { cursor: copy; }
 .open::after { content: ""; position: absolute; inset: 0; } /* the whole machine is the link */
 .open:focus-visible { outline: none; }
 .open:focus-visible::after { outline: 2px solid var(--ice); outline-offset: 3px; }
-.shape-tower h3, .shape-desk h3, .shape-sign h3 { align-items: center; padding: 0; }
-.shape-sign .led { top: calc(50% - 4px); right: 10px; }
-.card { display: none; position: absolute; z-index: 1; top: 100%; left: 50%; transform: translateX(-50%); width: 264px; padding: 10px 13px 12px; background: #0a0d1ef7; border: 1px solid var(--tone); box-shadow: 0 0 28px -8px var(--tone); }
+.shape-desk h3, .shape-sign h3 { align-items: center; padding: 0; }
+.shape-sign .led { top: calc(50% - 3px); right: 10px; }
+.card { display: none; position: absolute; z-index: 1; top: 100%; left: 50%; transform: translateX(-50%); width: 264px; padding: 10px 13px 12px; background: #0a0d1ef7; border: 1px solid var(--tone); box-shadow: 0 10px 30px -10px #000; }
 .node:hover .card, .node:focus-within .card { display: block; }
 .card-up .card { top: auto; bottom: 100%; }
 .card-start .card { left: 0; transform: none; }

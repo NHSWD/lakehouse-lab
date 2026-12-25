@@ -51,13 +51,13 @@ def test_ids_are_unique_and_every_machine_stands_inside_the_plant():
     assert all(s["short"] and s["who"] for s in CATALOGUE["service"])
 
 
-def test_every_line_joins_known_machines_and_reaches_every_service():
+def test_every_line_carries_data_between_known_machines():
+    known = {m["id"] for m in CATALOGUE["service"] + CATALOGUE["fixture"]}
+    for link in CATALOGUE["link"]:
+        assert {link["from"], link["to"]} <= known, link
+        assert link["kind"] in ("belt", "pipe") and len(link["path"]) > 1, link
     services = {s["id"] for s in CATALOGUE["service"]}
-    ends = {end for link in CATALOGUE["link"] for end in (link["from"], link["to"])}
-    assert services <= ends <= services | {f["id"] for f in CATALOGUE["fixture"]}
-    assert {link["kind"] for link in CATALOGUE["link"]} == {"belt", "pipe", "meta", "metrics", "signin"}
-    # data lines have a way along which to run, wires have none
-    assert all((link["kind"] in ("belt", "pipe")) == ("path" in link) for link in CATALOGUE["link"])
+    assert {z["of"] for z in CATALOGUE["zone"] if "of" in z} <= services
 
 
 def test_superset_dashboard_links_match_the_assets():
