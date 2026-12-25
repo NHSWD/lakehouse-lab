@@ -107,4 +107,9 @@ for priv in NAMESPACE_LIST NAMESPACE_READ_PROPERTIES TABLE_LIST TABLE_READ_PROPE
   ok_or_exists "grant $priv on gold" "$(api PUT /catalogs/$CAT/catalog-roles/gold_reader/grants "$(printf '{"grant":{"type":"namespace","namespace":["gold"],"privilege":"%s"}}' "$priv")")"
 done
 ok_or_exists "bind gold_reader" "$(api PUT /principal-roles/data_scientist_role/catalog-roles/$CAT '{"catalogRole":{"name":"gold_reader"}}')"
+# --- Polaris Console (ADR-0016): Polaris accepts a Keycloak token only for a principal of the user's name, with the roles
+# the token names and this grants. data_engineer is the platform admin (service_admin); its client secret is never used.
+code=$(api POST /principals '{"principal":{"name":"data_engineer"},"credentialRotationRequired":false}')
+case "$code" in 2??) echo "principal data_engineer: created";; 409) echo "principal data_engineer: exists";; *) echo "principal data_engineer: HTTP $code" >&2; cat /tmp/resp >&2; exit 1;; esac
+ok_or_exists "assign service_admin" "$(api PUT /principals/data_engineer/principal-roles '{"principalRole":{"name":"service_admin"}}')"
 echo "catalog-init: done"

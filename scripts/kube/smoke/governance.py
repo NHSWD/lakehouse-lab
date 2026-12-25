@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import html
 import http.cookiejar
 import json
 import re
+import secrets
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -81,6 +84,7 @@ class GovernanceSmoke(SmokeBase):
         version = self.get(self.url("openmetadata", "/api/v1/system/version"))
         self.ok(f"OpenMetadata API answers on the host: {version}")
         self.openmetadata_sso("data_engineer")
+        self.polaris_console()
 
     def keycloak_sign_in(
         self, start: str, persona: str, jar: http.cookiejar.CookieJar | None = None
@@ -136,6 +140,78 @@ class GovernanceSmoke(SmokeBase):
         status, _, _ = self.http(url, headers={"Cookie": cookies}, follow=False)
         if status != 200:
             self.fail(f"{proxy}: HTTP {status} with the cookies of the other UIs, want 200")
+
+    def polaris_console(self) -> None:
+        """The console is served, Keycloak is its only sign-in, and Polaris gives each user what ADR-0016 says."""
+        console = self.url("polaris-console")
+        self.get(f"{console}/")
+        if '"VITE_OIDC_CLIENT_ID": "polaris-console"' not in self.get(f"{console}/config.js"):
+            self.fail("polaris console: config.js has no OIDC client (rerun make up)")
+        status, _, _ = self.http(f"{console}/api/catalog/v1/oauth/tokens", data=b"grant_type=client_credentials")
+        if status != 404:
+            self.fail(f"polaris console: client credential sign-in answers HTTP {status}, want 404")
+        catalogs = "/api/management/v1/catalogs"
+        principals = "/api/management/v1/principals"
+        gold = f"/api/catalog/v1/{self.env['POLARIS_CATALOG']}/namespaces/gold/tables"
+        for persona, want in (
+            ("data_engineer", {catalogs: 200, principals: 200, gold: 200}),
+            ("data_scientist", {catalogs: 403, principals: 403, gold: 200}),
+            ("analyst", {catalogs: 401, gold: 401}),  # no Polaris principal
+        ):
+            headers = {"Authorization": f"Bearer {self.console_token(persona)}"}
+            for path, code in want.items():
+                status, _, _ = self.http(console + path, headers=headers)
+                if status != code:
+                    self.fail(f"polaris console: {persona} got HTTP {status} from {path}, want {code}")
+        # a token of another client has no `polaris` audience, whoever it names
+        form = {
+            "grant_type": "password",
+            "client_id": "lakehouse-cli",
+            "username": "data_engineer",
+            "password": self.env["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER"],
+            "scope": "openid",
+        }
+        headers = {"Authorization": f"Bearer {self.keycloak_token(form)}"}
+        status, _, _ = self.http(console + catalogs, headers=headers)
+        if status != 401:
+            self.fail(f"polaris console: a lakehouse-cli token got HTTP {status}, want 401")
+        self.ok("Polaris Console: Keycloak sign-in; engineer administers, scientist reads gold, others are refused")
+
+    def keycloak_token(self, form: dict[str, str]) -> str:
+        url = self.url("keycloak", f"/realms/{self.env['KEYCLOAK_REALM']}/protocol/openid-connect/token")
+        return json.loads(self.get(url, data=urllib.parse.urlencode(form).encode()))["access_token"]
+
+    def console_token(self, persona: str) -> str:
+        """The console's sign-in: authorization code with PKCE, as the browser does it."""
+        verifier = secrets.token_urlsafe(48)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        redirect = self.url("polaris-console", "/auth/callback")
+        query = urllib.parse.urlencode(
+            {
+                "response_type": "code",
+                "client_id": "polaris-console",
+                "redirect_uri": redirect,
+                "scope": "openid",
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+            }
+        )
+        auth = self.url("keycloak", f"/realms/{self.env['KEYCLOAK_REALM']}/protocol/openid-connect/auth?{query}")
+        status, url = self.keycloak_sign_in(auth, persona)
+        code = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("code")
+        if status != 200 or not (url.startswith(redirect) and code):
+            self.fail(
+                f"polaris console: sign-in as {persona} ended with HTTP {status} at {url.split('?')[0]} "
+                "(a stack installed before #432 needs `python3 governance/apply_realm.py`)"
+            )
+        form = {
+            "grant_type": "authorization_code",
+            "client_id": "polaris-console",
+            "code": code[0],
+            "redirect_uri": redirect,
+            "code_verifier": verifier,
+        }
+        return self.keycloak_token(form)
 
     def openmetadata_sso(self, persona: str) -> None:
         """A persona signs in to OpenMetadata the way the browser does (issue #260); password login is off."""

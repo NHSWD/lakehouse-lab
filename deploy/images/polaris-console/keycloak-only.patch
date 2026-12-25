@@ -1,0 +1,41 @@
+diff --git a/console/src/pages/Login.tsx b/console/src/pages/Login.tsx
+index dfbdf4d..74b3a91 100644
+--- a/console/src/pages/Login.tsx
++++ b/console/src/pages/Login.tsx
+@@ -126,6 +126,8 @@ export function Login() {
+                   </Popover>
+                 </div>
+ 
++                {!isOIDCConfigured && (
++                  <>
+                 <div className="space-y-1.5">
+                   <Label htmlFor="username" className="text-xs font-medium">
+                     Username
+@@ -168,24 +170,17 @@ export function Login() {
+                 <Button type="submit" className="w-full mt-2" disabled={loading}>
+                   {loading ? "Signing in…" : "Sign in"}
+                 </Button>
++                  </>
++                )}
+                 {isOIDCConfigured && (
+                   <>
+-                    <div className="relative py-1">
+-                      <div className="absolute inset-0 flex items-center">
+-                        <span className="w-full border-t border-border" />
+-                      </div>
+-                      <div className="relative flex justify-center text-xs">
+-                        <span className="bg-card px-2 text-muted-foreground">or continue with</span>
+-                      </div>
+-                    </div>
+                     <Button
+                       type="button"
+-                      variant="outline"
+                       className="w-full"
+                       onClick={handleOIDCLogin}
+                       disabled={loading}
+                     >
+-                      {loading ? "Redirecting…" : "Sign in with OIDC"}
++                      {loading ? "Redirecting…" : "Sign in with Keycloak"}
+                     </Button>
+                   </>
+                 )}

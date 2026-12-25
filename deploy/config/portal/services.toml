@@ -383,14 +383,14 @@ y = 628
 shape = "registry"
 tone = "store"
 short = "Iceberg catalog: which files make a table"
-who = "API only, no web page"
-ui = false
-port = "polaris-api"
+who = "engineer, scientist"
+port = "polaris-console"
 profile = "core"
-probe = "/api/catalog/v1/config"
+probe = "/"
+needs = [{port = "polaris-api", probe = "/api/catalog/v1/config"}]
 text = "The Iceberg REST catalog. Spark, Trino and the pipelines ask it where a table's files are and may write them."
-hint = "REST API with a token. A web console is a follow-up, issue #432."
-vars = ["POLARIS_PIPELINE_CLIENT_ID", "POLARIS_PIPELINE_CLIENT_SECRET"]
+hint = "Sign in with Keycloak: data_engineer administers the catalog, data_scientist reads gold tables."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_DATA_SCIENTIST"]
 
 # Endpoints for programs, found through the search only.
 [[endpoint]]
@@ -402,6 +402,16 @@ scheme = "https"
 probe = "/v1/info"
 text = "SQL over TLS with the lab CA."
 hint = "Keycloak token."
+
+[[endpoint]]
+id = "polaris-api"
+name = "Polaris REST API"
+port = "polaris-api"
+profile = "core"
+probe = "/api/catalog/v1/config"
+text = "The Iceberg REST catalog that Spark, Trino and the pipelines use."
+hint = "Token from the client credentials."
+vars = ["POLARIS_PIPELINE_CLIENT_ID", "POLARIS_PIPELINE_CLIENT_SECRET"]
 
 [[endpoint]]
 id = "polaris-mgmt"

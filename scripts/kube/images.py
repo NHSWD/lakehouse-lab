@@ -8,6 +8,11 @@ from .common import CONTEXT, Refused
 
 IMAGES = {  # tag -> (build context, dockerfile), relative to the repo root; the profile that needs it
     "lakehouse/postgres:17.12-pgvector0.8.7": ("deploy/images/postgres", "deploy/images/postgres/Dockerfile", "core"),
+    "lakehouse/polaris-console:1.4.0": (
+        "deploy/images/polaris-console",
+        "deploy/images/polaris-console/Dockerfile",
+        "core",
+    ),
     "lakehouse/spark:4.1.4-iceberg1.12.0": ("deploy/images/spark", "deploy/images/spark/Dockerfile", "etl"),
     "lakehouse/dagster:1.13.33": (".", "deploy/images/dagster/Dockerfile", "etl"),
     "lakehouse/jupyterlab:4.6.7": ("deploy/images/jupyter", "deploy/images/jupyter/Dockerfile", "etl"),

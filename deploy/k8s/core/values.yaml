@@ -71,6 +71,25 @@ workloads:
       - {name: polaris-scripts, mountPath: /catalog-init.sh, subPath: catalog-init.sh, readOnly: true}
     volumes:
       - {name: polaris-scripts, configMap: {name: polaris-scripts}}
+  polaris-console: # http://localhost:8183: the Apache Polaris Console, Keycloak sign-in (#432); proxies /api/ to polaris
+    kind: Deployment
+    image: lakehouse/polaris-console:1.4.0 # built from deploy/images/polaris-console by scripts/k8s.py
+    command: [nginx, -c, /etc/polaris-console/nginx.conf, -g, "daemon off;"]
+    ports: {polaris-console: 8080}
+    resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
+    podSecurityContext: {runAsUser: 101, runAsGroup: 101}
+    securityContext: {readOnlyRootFilesystem: true}
+    volumeMounts:
+      - {name: console-files, mountPath: /etc/polaris-console, readOnly: true}
+      - {name: console-tmp, mountPath: /tmp}
+    volumes:
+      - {name: console-files, configMap: {name: polaris-console}}
+      - {name: console-tmp, emptyDir: {}}
+    readinessProbe:
+      httpGet: {path: /, port: polaris-console}
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
 
 # Aliases keep the short service names (ADR-0010 s4): the chart Services are renamed, so same-namespace aliases select
 # the chart pods. Selector labels are the charts' own (app.kubernetes.io/name, instance, component).
@@ -158,6 +177,23 @@ polaris: # apache/polaris 1.9.1 (the chart default tag is 1.9.0)
   authentication: # tokens stay valid across a restart (#403); scripts/k8s.py makes the key pair once per cluster
     tokenBroker:
       secret: {name: polaris-token-keys}
+    type: mixed # Polaris's own tokens (the pipelines) and Keycloak's (the console, #437)
+  # Keycloak tokens: only those of the client polaris-console (audience `polaris`), of a user that is a Polaris principal
+  # of the same name, with the principal roles that the realm roles polaris-<role> name (ADR-0016)
+  oidc:
+    authServeUrl: "http://keycloak:8080/realms/${KEYCLOAK_REALM}"
+    client: {id: polaris}
+    principalMapper: {nameClaimPath: preferred_username}
+    principalRolesMapper:
+      rolesClaimPath: realm_access/roles
+      filter: "^polaris-.*"
+      mappings: [{regex: "^polaris-(.*)$", replacement: "PRINCIPAL_ROLE:$1"}]
+  # no discovery: the issuer is the URL the browser uses, the keys are read over the Service (Keycloak starts after Polaris)
+  advancedConfig:
+    quarkus.oidc.discovery-enabled: "false"
+    quarkus.oidc.jwks-path: protocol/openid-connect/certs
+    quarkus.oidc.token.issuer: "http://localhost:${PORT_KEYCLOAK}/realms/${KEYCLOAK_REALM}"
+    quarkus.oidc.token.audience: polaris
   features:
     # Polaris times its credential cache with a clock that stops while the VM is suspended, so after the host sleeps it
     # can serve expired S3 credentials for up to this many seconds of awake time (default 1800, #420)
@@ -170,6 +206,8 @@ polaris: # apache/polaris 1.9.1 (the chart default tag is 1.9.0)
     - {name: AWS_ACCESS_KEY_ID, valueFrom: {secretKeyRef: {name: polaris-storage, key: awsAccessKeyId}}} # the SDK default chain
     - {name: AWS_SECRET_ACCESS_KEY, valueFrom: {secretKeyRef: {name: polaris-storage, key: awsSecretAccessKey}}}
     - {name: POLARIS_REALM_CONTEXT_REALMS, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: POLARIS_REALM}}}
+    - {name: KEYCLOAK_REALM, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: KEYCLOAK_REALM}}}
+    - {name: PORT_KEYCLOAK, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: PORT_KEYCLOAK}}}
   extraInitContainers:
     - name: wait-bootstrap # the realm must exist before Polaris starts (polaris-bootstrap completed)
       image: lakehouse/postgres:17.12-pgvector0.8.7

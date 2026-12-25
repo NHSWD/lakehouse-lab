@@ -54,6 +54,14 @@ def record(loaded: str = "") -> dict:
     return {"env": {}, "images": {"lakehouse-core": {CORE_TAG: loaded}}, "loaded": {CORE_TAG: loaded}}
 
 
+@pytest.fixture
+def one_core_image(monkeypatch):
+    for tag, (_, _, profile) in list(k8s.IMAGES.items()):
+        if profile == "core" and tag != CORE_TAG:
+            monkeypatch.delitem(k8s.IMAGES, tag)
+
+
+@pytest.mark.usefixtures("one_core_image")
 def test_a_new_image_is_loaded_and_recorded(tmp_path):
     c, calls = cluster(tmp_path, docker("sha256:a", in_node=False))
     seen = record()
@@ -64,7 +72,7 @@ def test_a_new_image_is_loaded_and_recorded(tmp_path):
 @pytest.mark.parametrize(
     "image_id,in_node,loaded", [("sha256:a", True, False), ("sha256:a", False, True), ("sha256:b", True, True)]
 )
-def test_an_image_is_loaded_again_when_rebuilt_or_missing(tmp_path, image_id, in_node, loaded):
+def test_an_image_is_loaded_again_when_rebuilt_or_missing(one_core_image, tmp_path, image_id, in_node, loaded):
     """A load also forgets what pods were started with that tag, so `up` replaces them."""
     c, calls = cluster(tmp_path, docker(image_id, in_node))
     seen = record("sha256:a")

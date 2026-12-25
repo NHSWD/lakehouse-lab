@@ -24,6 +24,7 @@ FORWARDS = {
     "trino-https": ("core", "trino"),
     "postgres": ("core", "postgres"),
     "portal": ("core", "portal"),
+    "polaris-console": ("core", "polaris-console"),
     "dagster": ("etl", "dagster-webserver"),
     "spark-ui": ("etl", "spark"),
     "jupyterlab": ("etl", "jupyterlab"),

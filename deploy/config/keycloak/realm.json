@@ -17,7 +17,9 @@
       {"name": "chat-regional_analyst", "description": "Chat persona regional_analyst"},
       {"name": "chat-data_scientist", "description": "Chat persona data_scientist"},
       {"name": "chat-business_user", "description": "Chat persona business_user"},
-      {"name": "data_engineer", "description": "May pass the Dagster and JupyterLab proxies (OAUTH2_PROXY_ALLOWED_ROLES, ADR-0006 s2)"}
+      {"name": "data_engineer", "description": "May pass the Dagster and JupyterLab proxies (OAUTH2_PROXY_ALLOWED_ROLES, ADR-0006 s2)"},
+      {"name": "polaris-service_admin", "description": "Polaris principal role service_admin in the Polaris Console (ADR-0016)"},
+      {"name": "polaris-data_scientist_role", "description": "Polaris principal role data_scientist_role in the Polaris Console (ADR-0016)"}
     ]
   },
   "clients": [
@@ -67,6 +69,37 @@
       "directAccessGrantsEnabled": false,
       "redirectUris": [
         "http://localhost:${PORT_OAUTH2_PROXY_JUPYTER}/oauth2/callback"
+      ]
+    },
+    {
+      "clientId": "polaris-console",
+      "name": "Polaris Console sign-in (public client with PKCE, ADR-0016). Only its tokens carry the audience Polaris accepts",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:${PORT_POLARIS_CONSOLE}/auth/callback"
+      ],
+      "webOrigins": [
+        "http://localhost:${PORT_POLARIS_CONSOLE}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "access.token.lifespan": "1800"
+      },
+      "protocolMappers": [
+        {
+          "name": "polaris-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "polaris",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
       ]
     },
     {
@@ -453,7 +486,7 @@
       "email": "data_engineer@demo.invalid",
       "firstName": "Data",
       "lastName": "Engineer",
-      "realmRoles": ["data_engineer", "superset-admin", "grafana-admin"],
+      "realmRoles": ["data_engineer", "superset-admin", "grafana-admin", "polaris-service_admin"],
       "credentials": [
         {
           "type": "password",
@@ -501,7 +534,7 @@
       "email": "data_scientist@demo.invalid",
       "firstName": "Dana",
       "lastName": "Scientist",
-      "realmRoles": ["superset-alpha", "grafana-viewer", "chat-data_scientist"],
+      "realmRoles": ["superset-alpha", "grafana-viewer", "chat-data_scientist", "polaris-data_scientist_role"],
       "credentials": [
         {
           "type": "password",

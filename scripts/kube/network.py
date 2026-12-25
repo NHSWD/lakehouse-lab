@@ -20,7 +20,7 @@ WORKLOADS = {
     name: profile
     for profile, names in {
         "cert-manager": "cert-manager webhook cainjector",
-        "core": "postgres polaris polaris-bootstrap polaris-catalog-init seaweedfs trino portal",
+        "core": "postgres polaris polaris-bootstrap polaris-catalog-init seaweedfs trino portal polaris-console",
         "etl": "spark dagster-daemon dagster-webserver shop-api redpanda jupyterlab clickstream-producer",
         "governance": "keycloakx oauth2-proxy-dagster oauth2-proxy-jupyter audit-writer opensearch openmetadata "
         "openmetadata-ingestion governance-db",
@@ -44,7 +44,7 @@ ALLOW: dict[str, list[tuple[tuple[int, ...], str]]] = {
         )
     ],
     "polaris": [
-        ((8181,), "trino spark dagster-daemon jupyterlab polaris-bootstrap polaris-catalog-init"),
+        ((8181,), "trino spark dagster-daemon jupyterlab polaris-bootstrap polaris-catalog-init polaris-console"),
         # health and metrics
         ((8182,), "spark polaris-bootstrap polaris-catalog-init prometheus"),
     ],
@@ -74,7 +74,7 @@ ALLOW: dict[str, list[tuple[tuple[int, ...], str]]] = {
         (
             (8080,),
             "trino dagster-daemon jupyterlab oauth2-proxy-dagster oauth2-proxy-jupyter audit-writer openmetadata "
-            "openmetadata-ingestion cube superset chat grafana prometheus dagster-exporter",
+            "openmetadata-ingestion cube superset chat grafana prometheus dagster-exporter polaris",
         )
     ],
     "audit-writer": [((8700,), "trino")],
