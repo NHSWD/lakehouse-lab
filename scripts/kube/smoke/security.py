@@ -29,13 +29,13 @@ def may_read_secrets(account: tuple[str, str], namespace: str, row: str) -> bool
 
 def secret_readers(can_i_list: str) -> list[str]:
     """Rows of `kubectl auth can-i --list` that let the subject read Secrets, also by resource name or wildcard.
-    `update` and `patch` count: the API server answers them with the whole Secret."""
+    `update`, `patch` and `deletecollection` count: the API server answers them with the Secrets' data."""
     out = []
     for line in can_i_list.splitlines():
         words = line.split()
         if words and words[0] in ("secrets", "secrets.*", "*", "*.*"):
             verbs = line[line.rfind("[") + 1 :].rstrip("] ").split()
-            if {"get", "list", "watch", "update", "patch", "*"} & set(verbs):
+            if {"get", "list", "watch", "update", "patch", "deletecollection", "*"} & set(verbs):
                 out.append(line.strip())
     return out
 

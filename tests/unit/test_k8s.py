@@ -677,6 +677,7 @@ def test_up_replaces_the_pods_after_a_failed_up_of_other_env(tmp_path, monkeypat
         "*.*    []    []    [*]",
         "secrets    []    [lakehouse-ca]    [patch]",
         "secrets    []    []    [update]",
+        "secrets    []    []    [deletecollection]",
     ],
 )
 def test_a_rule_that_reads_secrets_is_found(row):
