@@ -4,46 +4,159 @@
 # something answers; without it the entry shows "Not checked". `needs` adds a second check, for a sign-in proxy that
 # answers even when the server behind it is gone. `vars` are .env variable names: the page holds no secret.
 
-# `stage` places a UI on the page: a column of the data's way (in the order below) or, with `rail`, a row under them.
-# `short` and `who` are the two lines on its panel; `text` and `hint` open under `who`.
+# The page is a plant of `plant.width` by `plant.height` units. `x`, `y` place the middle of a machine and `shape` is
+# how plant.js draws it. A `fixture` is a machine without a UI (a source, a tank), a `zone` a marked floor area, `arm`
+# the foot of a robot arm. `short` and `who` head a UI's card; `text` and `hint` follow.
 repo = "https://github.com/NHSWD/lakehouse-lab"
 
-[[stage]]
-id = "store"
-name = "Store"
+[plant]
+width = 1440
+height = 820
 
-[[stage]]
-id = "process"
-name = "Process"
+[[zone]]
+name = "Intakes"
+x = 14
+y = 40
+w = 168
+h = 660
+tone = "intake"
 
-[[stage]]
-id = "query"
-name = "Query"
+[[zone]]
+name = "Outlets"
+x = 1225
+y = 40
+w = 200
+h = 660
+tone = "outlet"
 
-[[stage]]
-id = "use"
-name = "Use"
+[[zone]]
+name = ""
+x = 14
+y = 722
+w = 1411
+h = 86
+tone = "govern"
 
-[[stage]]
-id = "govern"
+[[zone]]
 name = "Govern"
-rail = true
+x = 40
+y = 740
+w = 120
+h = 50
+tone = "govern"
 
-[[stage]]
-id = "observe"
+[[zone]]
 name = "Observe"
-rail = true
+x = 800
+y = 740
+w = 120
+h = 50
+tone = "observe"
 
-# Shown dashed on its rail: a UI that is wanted and not built yet.
+[[zone]]
+name = ""
+x = 360
+y = 373
+w = 630
+h = 190
+tone = "farm"
+
+[[fixture]]
+id = "gen"
+name = "Order generator"
+x = 90
+y = 230
+shape = "intake"
+tone = "intake"
+text = "Simulated source of order files (CSV)."
+
+[[fixture]]
+id = "api"
+name = "Shop REST API"
+x = 90
+y = 420
+shape = "intake"
+tone = "intake"
+text = "Simulated source of customers and products."
+
+[[fixture]]
+id = "clicks"
+name = "Clickstream"
+x = 90
+y = 640
+shape = "intake"
+tone = "intake"
+text = "Simulated source of click events."
+
+[[fixture]]
+id = "dlt"
+name = "dlt loader"
+x = 250
+y = 420
+shape = "press"
+tone = "process"
+text = "Loads the REST API into the raw-file bucket."
+arm = [312, 396]
+
+[[fixture]]
+id = "rp"
+name = "Redpanda"
+x = 290
+y = 640
+shape = "hopper"
+tone = "stream"
+text = "Buffers the click events."
+
+[[fixture]]
+id = "raw"
+name = "raw files"
+x = 420
+y = 450
+shape = "tank"
+tone = "raw"
+text = "Bucket for raw files."
+
+[[fixture]]
+id = "bronze"
+name = "bronze"
+x = 650
+y = 450
+shape = "tank"
+tone = "bronze"
+text = "Iceberg tables as loaded."
+
+[[fixture]]
+id = "silver"
+name = "silver"
+x = 790
+y = 450
+shape = "tank"
+tone = "silver"
+text = "Cleaned tables."
+
+[[fixture]]
+id = "gold"
+name = "gold"
+x = 930
+y = 450
+shape = "tank"
+tone = "gold"
+text = "Tables ready for questions."
+
+# Shown dashed: a UI that is wanted and not built yet.
 [[planned]]
-stage = "govern"
 name = "Audit log"
+x = 630
+y = 770
 text = "Planned: issue #433"
 
 [[service]]
 id = "superset"
 name = "Superset"
-stage = "use"
+x = 1310
+y = 190
+shape = "outlet"
+tone = "outlet"
 short = "Dashboards"
 who = "any persona but auditor"
 port = "superset"
@@ -60,7 +173,10 @@ links = [
 [[service]]
 id = "chat"
 name = "Chat"
-stage = "use"
+x = 1310
+y = 350
+shape = "outlet"
+tone = "outlet"
 short = "Ask the data in plain language"
 who = "not auditor or engineer"
 port = "chat"
@@ -73,7 +189,10 @@ vars = ["KEYCLOAK_PERSONA_PASSWORD_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_REGIONAL
 [[service]]
 id = "jupyter"
 name = "JupyterLab"
-stage = "use"
+x = 1310
+y = 530
+shape = "outlet"
+tone = "outlet"
 short = "Notebooks"
 who = "data engineer"
 port = "oauth2-proxy-jupyter"
@@ -87,7 +206,10 @@ vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "JUPYTER_TOKEN"]
 [[service]]
 id = "dagster"
 name = "Dagster"
-stage = "process"
+x = 535
+y = 105
+shape = "tower"
+tone = "process"
 short = "Runs pipelines, shows lineage"
 who = "data engineer"
 port = "oauth2-proxy-dagster"
@@ -106,7 +228,11 @@ links = [
 [[service]]
 id = "cube"
 name = "Cube"
-stage = "query"
+x = 1070
+y = 275
+shape = "mixer"
+tone = "query"
+arm = [1140, 250]
 short = "Semantic layer: the governed metrics"
 who = "API only, no web page"
 ui = false
@@ -120,7 +246,11 @@ vars = ["CUBE_API_SECRET"]
 [[service]]
 id = "trino"
 name = "Trino"
-stage = "query"
+x = 790
+y = 275
+shape = "refinery"
+tone = "query"
+arm = [700, 248]
 short = "SQL engine over every table"
 who = "Keycloak persona"
 port = "trino-https"
@@ -136,7 +266,11 @@ command = "make trust-ca"
 [[service]]
 id = "spark"
 name = "Spark UI"
-stage = "process"
+x = 535
+y = 290
+shape = "furnace"
+tone = "process"
+arm = [476, 344]
 short = "Live view of Spark jobs"
 who = "no sign-in"
 port = "spark-ui"
@@ -148,7 +282,10 @@ hint = "No sign-in."
 [[service]]
 id = "openmetadata"
 name = "OpenMetadata"
-stage = "govern"
+x = 440
+y = 770
+shape = "desk"
+tone = "govern"
 short = "Catalog, lineage, quality"
 who = "any persona"
 port = "openmetadata"
@@ -161,7 +298,10 @@ vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_AN
 [[service]]
 id = "keycloak"
 name = "Keycloak"
-stage = "govern"
+x = 250
+y = 770
+shape = "desk"
+tone = "govern"
 short = "Sign-in for the platform"
 who = "admin or own account"
 port = "keycloak"
@@ -175,7 +315,10 @@ links = [{name = "Account page (sign out, switch persona)", path = "/realms/lake
 [[service]]
 id = "grafana"
 name = "Grafana"
-stage = "observe"
+x = 1000
+y = 770
+shape = "desk"
+tone = "observe"
 short = "Platform health"
 who = "not business user"
 port = "grafana"
@@ -194,7 +337,10 @@ links = [
 [[service]]
 id = "prometheus"
 name = "Prometheus"
-stage = "observe"
+x = 1190
+y = 770
+shape = "desk"
+tone = "observe"
 short = "Raw metrics"
 who = "no sign-in"
 port = "prometheus"
@@ -206,7 +352,10 @@ hint = "No sign-in."
 [[service]]
 id = "seaweedfs-master"
 name = "SeaweedFS"
-stage = "store"
+x = 795
+y = 546
+shape = "sign"
+tone = "farm"
 short = "Object storage for the Iceberg files"
 who = "no sign-in"
 port = "seaweedfs-master"
@@ -218,7 +367,10 @@ hint = "No sign-in."
 [[service]]
 id = "polaris"
 name = "Polaris"
-stage = "store"
+x = 790
+y = 625
+shape = "tower"
+tone = "store"
 short = "Iceberg catalog: which files make a table"
 who = "API only, no web page"
 ui = false
@@ -276,44 +428,157 @@ scheme = "postgresql"
 text = "Metadata databases. Not HTTP, so the page cannot check it."
 vars = ["POSTGRES_PASSWORD"]
 
-# Arrows between the panels, after docs/architecture.md and deploy/k8s/obs/prometheus.yml.tmpl. Without a `kind` it is
-# the way of the data, always drawn (as is one with `always`); `meta` (orchestrates, catalogs), `metrics` and `signin` show while one end is under
-# the pointer or focused. Steps without a UI (the tables, Cube) are passed over.
+# Lines of the plant, after docs/architecture.md and deploy/k8s/obs/prometheus.yml.tmpl. A `belt` or `pipe` carries data
+# along its `path` in the `tone` given; the other kinds are wires, shown while one end is pointed at or focused, or `always`.
 [[link]]
-from = "seaweedfs-master"
-to = "dagster"
+from = "gen"
+to = "raw"
+kind = "belt"
+tone = "intake"
+path = [[90, 230], [390, 230], [390, 450]]
 
 [[link]]
-from = "seaweedfs-master"
+from = "api"
+to = "dlt"
+kind = "belt"
+tone = "signin"
+path = [[90, 420], [250, 420]]
+
+[[link]]
+from = "dlt"
+to = "raw"
+kind = "belt"
+tone = "process"
+path = [[250, 420], [330, 420], [330, 450], [420, 450]]
+
+[[link]]
+from = "clicks"
+to = "rp"
+kind = "belt"
+tone = "stream"
+path = [[90, 640], [290, 640]]
+
+[[link]]
+from = "rp"
 to = "spark"
+kind = "belt"
+tone = "stream"
+path = [[290, 640], [500, 640], [500, 290]]
 
 [[link]]
-from = "dagster"
-to = "trino"
+from = "raw"
+to = "spark"
+kind = "pipe"
+tone = "raw"
+path = [[450, 450], [545, 450], [545, 290]]
 
 [[link]]
 from = "spark"
+to = "bronze"
+kind = "pipe"
+tone = "bronze"
+path = [[565, 290], [650, 290], [650, 450]]
+
+[[link]]
+from = "bronze"
 to = "trino"
+kind = "pipe"
+tone = "bronze"
+path = [[680, 450], [730, 450], [730, 275]]
+
+[[link]]
+from = "trino"
+to = "silver"
+kind = "pipe"
+tone = "silver"
+path = [[790, 275], [790, 450]]
+
+[[link]]
+from = "silver"
+to = "gold"
+kind = "pipe"
+tone = "silver"
+path = [[790, 450], [930, 450]]
+
+[[link]]
+from = "gold"
+to = "trino"
+kind = "pipe"
+tone = "gold"
+path = [[930, 450], [930, 330], [850, 330], [850, 275]]
 
 [[link]]
 from = "trino"
 to = "cube"
+kind = "pipe"
+tone = "query"
+path = [[790, 258], [1070, 258]]
 
 [[link]]
 from = "cube"
 to = "superset"
+kind = "belt"
+tone = "outlet"
+path = [[1070, 275], [1190, 275], [1190, 190], [1310, 190]]
 
 [[link]]
 from = "cube"
 to = "chat"
+kind = "belt"
+tone = "outlet"
+path = [[1070, 275], [1190, 275], [1190, 350], [1310, 350]]
 
 [[link]]
 from = "trino"
 to = "jupyter"
+kind = "belt"
+tone = "query"
+path = [[820, 300], [1010, 300], [1010, 530], [1310, 530]]
+
+[[link]]
+from = "dagster"
+to = "dlt"
+kind = "meta"
+always = true
 
 [[link]]
 from = "dagster"
 to = "spark"
+kind = "meta"
+always = true
+
+[[link]]
+from = "dagster"
+to = "trino"
+kind = "meta"
+always = true
+
+[[link]]
+from = "polaris"
+to = "bronze"
+kind = "meta"
+always = true
+
+[[link]]
+from = "polaris"
+to = "silver"
+kind = "meta"
+always = true
+
+[[link]]
+from = "polaris"
+to = "gold"
+kind = "meta"
+always = true
+
+[[link]]
+from = "polaris"
+to = "spark"
+kind = "meta"
+
+[[link]]
+from = "polaris"
+to = "trino"
 kind = "meta"
 
 [[link]]
@@ -375,20 +640,6 @@ kind = "signin"
 from = "keycloak"
 to = "grafana"
 kind = "signin"
-
-[[link]]
-from = "polaris"
-to = "spark"
-kind = "meta"
-always = true
-
-# `under` leads the arrow below the panels that stand between its ends
-[[link]]
-from = "polaris"
-to = "trino"
-kind = "meta"
-always = true
-under = true
 
 [[doc]]
 name = "README"

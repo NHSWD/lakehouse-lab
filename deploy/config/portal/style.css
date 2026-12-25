@@ -37,77 +37,46 @@ h1 small { display: block; font: 11px var(--mono); letter-spacing: 0.3em; color:
 #open-bar { padding: 9px 14px; font: 12px var(--mono); color: var(--mute); background: rgba(63, 243, 255, 0.06); border: 1px solid rgba(63, 243, 255, 0.4); cursor: pointer; }
 #open-bar:hover { box-shadow: 0 0 18px -2px var(--cyan); color: var(--ice); }
 
-main { flex: 1; display: flex; flex-direction: column; gap: 14px; }
-.tone-store { --tone: #a98bff; }
-.tone-process { --tone: #6aa8ff; }
-.tone-query { --tone: #3ff3ff; }
-.tone-use { --tone: #4dffb0; }
+main { flex: 1; min-width: 0; align-self: center; width: 100%; }
+.tone-store { --tone: #b58cff; }
+.tone-process { --tone: #6ea8ff; }
+.tone-query { --tone: #46e6f0; }
+.tone-outlet { --tone: #5dffa0; }
+.tone-farm { --tone: #9d8cff; }
 .tone-govern { --tone: #ff5fc4; }
 .tone-observe { --tone: #ffd25f; }
-#stages { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); column-gap: 70px; }
-.stage { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.stage h2 { font: 400 12px var(--display); letter-spacing: 0.4em; text-transform: uppercase; color: var(--tone); text-shadow: 0 0 12px var(--tone); }
-#stages h2 { display: flex; justify-content: space-between; border-bottom: 1px solid var(--tone); padding-bottom: 6px; box-shadow: 0 8px 14px -12px var(--tone); }
-#stages h2 span { font: 11px var(--mono); letter-spacing: 0.1em; color: var(--mute); text-shadow: none; }
-#stages .stack { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 44px; padding-top: 8px; }
-main { position: relative; }
-.panel, .planned { position: relative; z-index: 1; }
-#wires { position: absolute; z-index: 0; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-#wires path { fill: none; }
-.data { --wire: var(--cyan); }
-.meta { --wire: #c4a8ff; }
-.metrics { --wire: #ffd25f; }
-.signin { --wire: #ff5fc4; }
-#wires .broken { --wire: var(--amber); }
-#wires .arm { filter: drop-shadow(0 3px 3px #000) drop-shadow(0 0 5px color-mix(in srgb, var(--wire) 45%, transparent)); }
-#wires .arm .tube { stroke: #3a4268; stroke-width: 3; stroke-linecap: round; }
-#wires .arm .armor { fill: #161b30; stroke: #8f9bc4; stroke-width: 0.7; stroke-linejoin: miter; }
-#wires .arm .nerve { stroke: var(--wire); stroke-width: 1.2; }
-#wires .data .nerve { stroke-dasharray: 9 5; animation: run 0.8s linear infinite; }
-#wires .meta .nerve { stroke-dasharray: 6 5; }
-#wires .signin .nerve, #wires .metrics .nerve { stroke-dasharray: 2 5; stroke-linecap: round; stroke-width: 2.4; }
-#wires marker .jaw { fill: #2b3150; stroke: #c3cce8; stroke-width: 1; }
-#wires marker .hub { fill: #141829; stroke: var(--wire); stroke-width: 1.4; }
-#wires marker .eye { fill: #ff2448; animation: glare 1.7s ease-in-out infinite; }
-#wires marker .top { transform-origin: 17px 18px; animation: bite-top 2.6s ease-in-out infinite; }
-#wires marker .bottom { transform-origin: 17px 22px; animation: bite-bottom 2.6s ease-in-out infinite; }
-#wires marker.broken .top, #wires marker.broken .bottom { animation: none; }
-@keyframes bite-top { 0%, 70%, 100% { transform: rotate(0deg); } 80% { transform: rotate(-14deg); } 86% { transform: rotate(9deg); } }
-@keyframes bite-bottom { 0%, 70%, 100% { transform: rotate(0deg); } 80% { transform: rotate(14deg); } 86% { transform: rotate(-9deg); } }
-@keyframes glare { 50% { opacity: 0.35; } }
-#wires .arm.back .nerve { animation-direction: reverse; }
-#wires .arm.broken .nerve { stroke-dasharray: 3 6; animation: none; }
-#wires .arm.broken { opacity: 0.6; }
-#wires .arms:has(.near) .arm:not(.near) { opacity: 0.15; }
-.panel { transition: opacity 0.2s; }
-.panel.faded { filter: brightness(0.4) saturate(0.3); } /* opaque, so that no arm shows through */
-@keyframes run { to { stroke-dashoffset: -14; } }
 
-#rails { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; }
-#rails .stage { gap: 8px; border: 1px solid var(--line); border-top-color: var(--tone); background: rgba(8, 10, 26, 0.7); padding: 9px 12px 12px; box-shadow: 0 -10px 24px -18px var(--tone); }
-#rails .stack { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
-
-.panel { --cut: 14px; padding: 1px; background: linear-gradient(140deg, var(--tone), rgba(120, 140, 220, 0.18) 40%, rgba(120, 140, 220, 0.18) 70%, var(--tone));
-  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
-.face { height: 100%; padding: 9px 13px 10px; background: linear-gradient(160deg, #0b1026, #05060f 70%); clip-path: inherit; }
-.panel:hover { background: var(--tone); }
-.panel:hover .face { background: linear-gradient(160deg, #141c45, #080a18 70%); }
-.panel h3 { display: flex; align-items: center; gap: 9px; }
-.panel h3 button { padding: 0; background: none; border: 0; cursor: copy; }
-.panel h3 a, .panel h3 button { font: 400 14px var(--display); letter-spacing: 0.06em; text-decoration: none; white-space: nowrap; }
-.panel h3 a::after { content: " \2197"; color: var(--tone); }
-.panel h3 a:hover, .panel h3 a:focus-visible, .panel h3 button:hover { text-shadow: 0 0 14px var(--tone); }
-#rails .panel h3 { gap: 7px; }
-#rails .panel h3 a, #rails .panel h3 button { font-size: 13px; letter-spacing: 0; }
+/* the plant: the canvas draws, the nodes over it are the links; plant.js places them in percent of the canvas */
+#plant { position: relative; }
+#plant canvas { display: block; width: 100%; aspect-ratio: var(--ratio, 1440 / 820); }
+.node { position: absolute; left: var(--x); top: var(--y); width: var(--w); height: var(--h); }
+.node:hover, .node:focus-within { z-index: 5; }
+.node h3 { height: 100%; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 3px; }
+.node .led { position: absolute; top: 7px; right: 7px; }
+.open { font: 600 12px var(--mono); color: #fff; text-decoration: none; background: none; border: 0; padding: 0; white-space: nowrap; cursor: pointer; }
+button.open { cursor: copy; }
+.open::after { content: ""; position: absolute; inset: 0; } /* the whole machine is the link */
+.open:focus-visible { outline: none; }
+.open:focus-visible::after { outline: 2px solid var(--ice); outline-offset: 3px; }
+.shape-tower h3, .shape-desk h3, .shape-sign h3 { align-items: center; padding: 0; }
+.shape-sign .led { top: calc(50% - 4px); right: 10px; }
+.card { display: none; position: absolute; z-index: 1; top: 100%; left: 50%; transform: translateX(-50%); width: 264px; padding: 10px 13px 12px; background: #0a0d1ef7; border: 1px solid var(--tone); box-shadow: 0 0 28px -8px var(--tone); }
+.node:hover .card, .node:focus-within .card { display: block; }
+.card-up .card { top: auto; bottom: 100%; }
+.card-start .card { left: 0; transform: none; }
+/* beside the machine, so that the outlets below and above it stay in reach */
+.card-end .card { left: auto; right: 100%; top: 0; transform: none; }
+.card-end.card-up .card { top: auto; bottom: 0; }
+.card p { margin-bottom: 4px; font-size: 12px; }
+.card .head { display: flex; align-items: center; gap: 8px; }
+.card .head b { font: 400 14px var(--display); color: var(--ice); }
+.card .who { font: 10px var(--mono); color: var(--tone); }
 .led { width: 8px; height: 8px; transform: rotate(45deg); background: var(--mute); flex: none; }
 .timing { margin-left: auto; font: 11px var(--mono); color: var(--mute); white-space: nowrap; }
 .role { color: var(--mute); font-size: 12px; margin: 2px 0 6px; }
-.meta { display: flex; align-items: center; gap: 8px; font: 10px var(--mono); color: var(--mute); }
-.meta svg { margin-left: auto; width: 74px; height: 16px; }
-.meta polyline { fill: none; stroke: var(--tone); stroke-width: 1.2; }
-details summary { cursor: pointer; font: 10px var(--mono); color: var(--mute); }
-details summary:hover { color: var(--ice); }
-.panel details p { margin-top: 6px; font-size: 12px; }
+.meter { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font: 10px var(--mono); color: var(--mute); }
+.meter svg { margin-left: auto; width: 74px; height: 16px; }
+.meter polyline { fill: none; stroke: var(--tone); stroke-width: 1.2; }
 .vars { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; list-style: none; font-size: 10px; overflow-wrap: anywhere; }
 .vars li { border: 1px solid var(--line); padding: 0 5px; }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
@@ -116,15 +85,13 @@ details summary:hover { color: var(--ice); }
 .copy span { color: var(--mute); }
 .chips a:hover, .copy:hover { border-color: var(--tone, var(--cyan)); box-shadow: 0 0 10px -2px var(--tone, var(--cyan)); }
 [data-state="up"] .led { background: var(--green); box-shadow: 0 0 10px 2px var(--green); }
-.panel[data-state="down"] { --tone: var(--amber); }
+.node[data-state="down"] { --tone: var(--amber); }
+.node[data-state="down"] .open { color: var(--amber); }
 [data-state="down"] .led { background: var(--amber); box-shadow: 0 0 10px 2px var(--amber); }
 [data-state="down"] .timing { color: var(--amber); }
 .fix { display: none; }
 [data-state="down"] .fix { display: flex; flex-direction: column; align-items: flex-start; }
 .fix .copy { color: var(--amber); background: none; border: 1px dashed var(--amber); }
-.planned { border: 1px dashed rgba(255, 95, 196, 0.4); padding: 9px 13px; color: var(--mute); }
-.planned b { display: block; font: 400 14px var(--display); }
-
 .body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 22px; }
 aside { display: flex; flex-direction: column; gap: 8px; border-left: 1px solid var(--line); padding-left: 18px; }
 aside h2 { font: 400 12px var(--display); letter-spacing: 0.4em; text-transform: uppercase; color: var(--cyan); text-shadow: 0 0 12px var(--cyan); }
@@ -157,7 +124,13 @@ dialog::backdrop { background: rgba(3, 2, 10, 0.7); backdrop-filter: blur(3px); 
 @media (max-width: 1000px) {
   header { flex-wrap: wrap; }
   .readiness { margin-left: 0; }
-  #stages, #rails { grid-template-columns: 1fr; gap: 14px; }
-  #wires { display: none; }
+  /* too narrow for the plant: the machines with a UI as a list, their cards open */
+  #plant canvas { display: none; }
+  #nodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .node { position: static; width: auto; height: auto; }
+  .node h3 { position: relative; height: auto; justify-content: flex-start; padding: 0 0 4px; }
+  .node .led { position: static; margin-right: 8px; align-self: center; }
+  .card .head b { display: none; }
+  .node .card, .node.card-up .card, .node.card-start .card, .node.card-end .card { display: block; position: static; transform: none; width: auto; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }

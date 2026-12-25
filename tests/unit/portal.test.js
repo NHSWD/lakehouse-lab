@@ -1,18 +1,17 @@
-// The overview page (#430): URL building, grouping, states, command bar matching, stages and reply-time lines.
+// The overview page (#430): URL building, grouping, states, command bar matching, reply-time lines and the plant.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const app = require("../../deploy/config/portal/app.js");
+const plant = require("../../deploy/config/portal/plant.js");
 
 // the ports are arbitrary: the page takes them from services.json
-const service = (id, extra = {}) => ({ id, name: id, stage: "process", port: 100, probe: "/ok", text: "", profiles: ["etl"], ...extra });
+const service = (id, extra = {}) => ({ id, name: id, port: 100, probe: "/ok", text: "", profiles: ["etl"], ...extra });
 const data = {
   repo: "https://example.test/repo",
-  stages: [{ id: "process", name: "Process" }, { id: "use", name: "Use" }],
-  planned: [{ stage: "use", name: "Audit", text: "Planned" }],
   services: [
     service("spark"),
     service("dagster", { port: 101, needs: [{ port: 102, probe: "/info" }], links: [{ name: "Runs", path: "/runs" }] }),
-    service("superset", { stage: "use", port: 103, profiles: ["bi"] }),
+    service("superset", { port: 103, profiles: ["bi"] }),
   ],
   endpoints: [
     { id: "s3", name: "S3", port: 104, probe: "/", text: "storage", profiles: ["core"] },
@@ -31,11 +30,6 @@ test("URLs use localhost, the port of the catalogue and the scheme", () => {
   assert.equal(app.docUrl(data, data.docs[0]), "https://example.test/repo/blob/main/docs/architecture.md");
   assert.deepEqual(app.probeUrls(dagster), ["http://localhost:101/ok", "http://localhost:102/info"]);
   assert.deepEqual(app.probeUrls(data.endpoints[1]), []);
-});
-
-test("services stand on their stage, in the order of the stages", () => {
-  const stages = app.staged(data).map((s) => [s.id, s.services.map((x) => x.id), s.planned.length]);
-  assert.deepEqual(stages, [["process", ["spark", "dagster"], 0], ["use", ["superset"], 1]]);
 });
 
 test("checking, reachable, not reachable and not checked", () => {
@@ -86,46 +80,34 @@ test("the reply-time line spans its box, the slowest at the top", () => {
   assert.equal(app.median([]), null);
 });
 
-test("data arrows always show, the others with the active service", () => {
-  const links = [{ from: "a", to: "b" }, { from: "k", to: "a", kind: "signin" }, { from: "d", to: "b", kind: "meta" }];
-  assert.deepEqual(app.shownLinks(links, null), links.slice(0, 1));
-  assert.deepEqual(app.shownLinks(links, "a"), links.slice(0, 2));
-});
-
-test("a swaying arm bends its halves apart and keeps its ends", () => {
-  const box = (left, top) => ({ left, top, right: left + 10, bottom: top + 10 });
-  assert.equal(app.curve(box(0, 0), box(30, 20), 4), "M10,5 C20,9 20,21 30,25");
-  assert.equal(app.curve(box(0, 0), box(0, 30), 4), "M5,10 C9,20 1,20 5,30");
-});
-
-test("an arrow leaves and enters the facing edges", () => {
-  const box = (left, top) => ({ left, top, right: left + 10, bottom: top + 10 });
-  assert.equal(app.curve(box(0, 0), box(30, 20)), "M10,5 C20,5 20,25 30,25");
-  assert.equal(app.curve(box(30, 20), box(0, 0)), "M30,25 C20,25 20,5 10,5");
-  assert.equal(app.curve(box(0, 0), box(0, 30)), "M5,10 C5,20 5,20 5,30");
-  assert.equal(app.curve(box(0, 30), box(0, 0)), "M5,30 C5,20 5,20 5,10");
-});
-
 test("a service without a web page is copied, not opened", () => {
   const index = app.buildIndex({ ...data, services: [{ ...spark, ui: false }] });
   assert.deepEqual([index[0].copy, index[0].url], ["http://localhost:100", undefined]);
 });
 
-test("an arm marked so is always shown, and one led under dips below both ends", () => {
-  const links = [{ from: "p", to: "t", kind: "meta", always: true }];
-  assert.deepEqual(app.shownLinks(links, null), links);
-  const box = (left, top) => ({ left, top, right: left + 10, bottom: top + 10 });
-  assert.equal(app.under(box(0, 0), box(30, 20)), "M5,10 C5,102 35,102 35,30");
+test("a point runs along the corners of a line and stops at its end", () => {
+  const path = [[0, 0], [10, 0], [10, 20]];
+  assert.equal(plant.pathLength(path), 30);
+  assert.deepEqual(plant.along(path, 5), [5, 0, 0]);
+  assert.deepEqual(plant.along(path, 20), [10, 10, Math.PI / 2]);
+  assert.deepEqual(plant.along(path, 99), [10, 20, Math.PI / 2]);
 });
 
-test("the armour has a plate every step and a barb on every third", () => {
-  const plates = app.armor("M0,0 C10,0 30,0 40,0", 8);
-  assert.equal(plates.match(/Z/g).length, 4); // plates at 8, 16 and 24, one barb
-  assert.ok(plates.startsWith("M4.0,"));
+test("wires show when marked so or while an end is pointed at; data lines are not wires", () => {
+  const links = [{ from: "a", to: "b", path: [] }, { from: "d", to: "a", always: true }, { from: "k", to: "a" }];
+  assert.deepEqual(plant.shownWires(links, null), [links[1]]);
+  assert.deepEqual(plant.shownWires(links, "a"), links.slice(1));
 });
 
-test("an arm on its way out is the first part of its path", () => {
-  const d = "M0,0 C10,0 30,0 40,0";
-  assert.equal(app.reach(d, 1), d);
-  assert.equal(app.reach(d, 0.5), "M0,0 C5,0 12.5,0 20,0");
+test("a line stops while one of its ends does not answer", () => {
+  const link = { from: "a", to: "b" };
+  assert.equal(plant.runs(link, {}), true);
+  assert.equal(plant.runs(link, { b: "down" }), false);
+});
+
+test("a card opens towards the middle of the plant", () => {
+  const size = { width: 100, height: 100 };
+  assert.deepEqual(plant.cardSide({ x: 10, y: 80 }, size), { up: true, side: "start" });
+  assert.deepEqual(plant.cardSide({ x: 90, y: 20 }, size), { up: false, side: "end" });
+  assert.deepEqual(plant.cardSide({ x: 50, y: 20 }, size), { up: false, side: "middle" });
 });

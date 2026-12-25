@@ -42,20 +42,22 @@ def test_every_forward_is_listed_or_has_a_reason_not_to_be():
     assert all(reason.strip() for reason in hidden.values())
 
 
-def test_ids_are_unique_and_every_service_stands_on_a_stage():
-    ids = [x["id"] for x in LISTED]
+def test_ids_are_unique_and_every_machine_stands_inside_the_plant():
+    ids = [x["id"] for x in LISTED + CATALOGUE["fixture"]]
     assert len(ids) == len(set(ids))
-    stages = {s["id"] for s in CATALOGUE["stage"]}
-    assert {s["stage"] for s in CATALOGUE["service"]} == stages
-    assert {p["stage"] for p in CATALOGUE["planned"]} <= stages
+    plant = CATALOGUE["plant"]
+    for m in CATALOGUE["service"] + CATALOGUE["fixture"] + CATALOGUE["planned"]:
+        assert 0 < m["x"] < plant["width"] and 0 < m["y"] < plant["height"], m["name"]
     assert all(s["short"] and s["who"] for s in CATALOGUE["service"])
 
 
-def test_the_arrows_name_services_and_reach_every_one():
+def test_every_line_joins_known_machines_and_reaches_every_service():
     services = {s["id"] for s in CATALOGUE["service"]}
     ends = {end for link in CATALOGUE["link"] for end in (link["from"], link["to"])}
-    assert ends == services
-    assert {link.get("kind", "data") for link in CATALOGUE["link"]} == {"data", "meta", "metrics", "signin"}
+    assert services <= ends <= services | {f["id"] for f in CATALOGUE["fixture"]}
+    assert {link["kind"] for link in CATALOGUE["link"]} == {"belt", "pipe", "meta", "metrics", "signin"}
+    # data lines have a way along which to run, wires have none
+    assert all((link["kind"] in ("belt", "pipe")) == ("path" in link) for link in CATALOGUE["link"])
 
 
 def test_superset_dashboard_links_match_the_assets():
@@ -104,7 +106,7 @@ def test_the_configmap_holds_the_page_and_the_catalogue_with_the_host_ports():
 
 def test_no_port_number_is_written_in_the_page_or_the_catalogue():
     numbers = {str(p) for table in PORTS["profiles"].values() for p in table.values()}
-    for name in ("index.html", "app.js", "services.toml"):
+    for name in ("index.html", "app.js", "plant.js", "services.toml"):
         assert not numbers & set(re.findall(r"(?<![\w.#])\d{4,5}(?![\w.%])", (SRC / name).read_text())) - {"4000"}
 
 
