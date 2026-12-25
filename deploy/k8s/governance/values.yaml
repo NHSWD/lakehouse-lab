@@ -188,6 +188,8 @@ openmetadata:
     - {name: AUTHENTICATION_PUBLIC_KEYS, value: "[http://localhost:$(CPORT_OPENMETADATA)/api/v1/system/config/jwks,http://keycloak:8080/realms/$(KEYCLOAK_REALM)/protocol/openid-connect/certs]"}
     - {name: OPENMETADATA_HEAP_OPTS, value: "-Xmx768m -Xms384m"}
     - {name: SERVER_HOST_API_URL, value: "http://localhost:$(PORT_OPENMETADATA)/api"}
+    # cookies ignore the port, so the browser sends those of every UI on localhost, over Jetty's 8KiB (#424)
+    - {name: SERVER_MAX_REQUEST_HEADER_SIZE, value: 32KiB}
   # OpenMetadata reads Keycloak's discovery document once, at startup, and runs on without SSO if that fails; an upgrade
   # restarts both pods at the same time.
   extraInitContainers:

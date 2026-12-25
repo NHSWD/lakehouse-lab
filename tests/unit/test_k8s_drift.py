@@ -169,6 +169,16 @@ def test_only_the_login_proxy_exposes_the_dagster_webserver(rendered):
 
 
 @needs_charts
+def test_servers_on_localhost_accept_the_cookies_of_every_ui(rendered):
+    """#424: cookies ignore the port, so one header line carries them all, and these two servers allow only 8 KiB."""
+    conf = (ROOT / "deploy/config/dagster/proxy.nginx.conf").read_text()
+    assert "large_client_header_buffers 4 32k;" in conf
+    assert 'proxy_set_header Cookie "";' in conf
+    server = pod_container(rendered["governance"], "Deployment", "openmetadata", None)
+    assert {"name": "SERVER_MAX_REQUEST_HEADER_SIZE", "value": "32KiB"} in server["env"]
+
+
+@needs_charts
 def test_only_the_auth_proxy_exposes_opensearch(rendered):
     """OpenSearch has no login (ADR-0013): it listens on loopback, and the proxy takes the Service port."""
     server = pod_container(rendered["governance"], "StatefulSet", "opensearch", None)
