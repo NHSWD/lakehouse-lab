@@ -92,10 +92,40 @@ test("data arrows always show, the others with the active service", () => {
   assert.deepEqual(app.shownLinks(links, "a"), links.slice(0, 2));
 });
 
+test("a swaying arm bends its halves apart and keeps its ends", () => {
+  const box = (left, top) => ({ left, top, right: left + 10, bottom: top + 10 });
+  assert.equal(app.curve(box(0, 0), box(30, 20), 4), "M10,5 C20,9 20,21 30,25");
+  assert.equal(app.curve(box(0, 0), box(0, 30), 4), "M5,10 C9,20 1,20 5,30");
+});
+
 test("an arrow leaves and enters the facing edges", () => {
   const box = (left, top) => ({ left, top, right: left + 10, bottom: top + 10 });
   assert.equal(app.curve(box(0, 0), box(30, 20)), "M10,5 C20,5 20,25 30,25");
   assert.equal(app.curve(box(30, 20), box(0, 0)), "M30,25 C20,25 20,5 10,5");
   assert.equal(app.curve(box(0, 0), box(0, 30)), "M5,10 C5,20 5,20 5,30");
   assert.equal(app.curve(box(0, 30), box(0, 0)), "M5,30 C5,20 5,20 5,10");
+});
+
+test("a service without a web page is copied, not opened", () => {
+  const index = app.buildIndex({ ...data, services: [{ ...spark, ui: false }] });
+  assert.deepEqual([index[0].copy, index[0].url], ["http://localhost:100", undefined]);
+});
+
+test("an arm marked so is always shown, and one led under dips below both ends", () => {
+  const links = [{ from: "p", to: "t", kind: "meta", always: true }];
+  assert.deepEqual(app.shownLinks(links, null), links);
+  const box = (left, top) => ({ left, top, right: left + 10, bottom: top + 10 });
+  assert.equal(app.under(box(0, 0), box(30, 20)), "M5,10 C5,102 35,102 35,30");
+});
+
+test("the armour has a plate every step and a barb on every third", () => {
+  const plates = app.armor("M0,0 C10,0 30,0 40,0", 8);
+  assert.equal(plates.match(/Z/g).length, 4); // plates at 8, 16 and 24, one barb
+  assert.ok(plates.startsWith("M4.0,"));
+});
+
+test("an arm on its way out is the first part of its path", () => {
+  const d = "M0,0 C10,0 30,0 40,0";
+  assert.equal(app.reach(d, 1), d);
+  assert.equal(app.reach(d, 0.5), "M0,0 C5,0 12.5,0 20,0");
 });

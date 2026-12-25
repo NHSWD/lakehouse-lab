@@ -102,6 +102,21 @@ links = [
   {name = "Runs", path = "/runs"},
 ]
 
+# `ui = false`: no web page, so the panel copies the address and does not open it.
+[[service]]
+id = "cube"
+name = "Cube"
+stage = "query"
+short = "Semantic layer: the governed metrics"
+who = "API only, no web page"
+ui = false
+port = "cube-api"
+profile = "bi"
+probe = "/readyz"
+text = "Defines the metrics once. Superset and Chat ask Cube, and Cube asks Trino as the signed-in persona."
+hint = "REST API with a token. Cube's playground runs only in development mode, which is off."
+vars = ["CUBE_API_SECRET"]
+
 [[service]]
 id = "trino"
 name = "Trino"
@@ -200,6 +215,20 @@ probe = "/cluster/status"
 text = "The object store that holds the raw files and the tables. Its status page shows the cluster and volumes."
 hint = "No sign-in."
 
+[[service]]
+id = "polaris"
+name = "Polaris"
+stage = "store"
+short = "Iceberg catalog: which files make a table"
+who = "API only, no web page"
+ui = false
+port = "polaris-api"
+profile = "core"
+probe = "/api/catalog/v1/config"
+text = "The Iceberg REST catalog. Spark, Trino and the pipelines ask it where a table's files are and may write them."
+hint = "REST API with a token. A web console is a follow-up, issue #432."
+vars = ["POLARIS_PIPELINE_CLIENT_ID", "POLARIS_PIPELINE_CLIENT_SECRET"]
+
 # Endpoints for programs, listed in a table below the UIs.
 [[endpoint]]
 id = "trino-api"
@@ -210,15 +239,6 @@ scheme = "https"
 probe = "/v1/info"
 text = "SQL over TLS with the lab CA."
 hint = "Keycloak token."
-
-[[endpoint]]
-id = "polaris-api"
-name = "Polaris API"
-port = "polaris-api"
-profile = "core"
-probe = "/api/catalog/v1/config"
-text = "Iceberg REST catalog."
-vars = ["POLARIS_PIPELINE_CLIENT_ID", "POLARIS_PIPELINE_CLIENT_SECRET"]
 
 [[endpoint]]
 id = "polaris-mgmt"
@@ -248,15 +268,6 @@ text = "File view of the object store."
 hint = "Signed requests only; no .env credential."
 
 [[endpoint]]
-id = "cube-api"
-name = "Cube API"
-port = "cube-api"
-profile = "bi"
-probe = "/readyz"
-text = "The semantic layer's REST API: the governed metrics."
-vars = ["CUBE_API_SECRET"]
-
-[[endpoint]]
 id = "postgres"
 name = "Postgres"
 port = "postgres"
@@ -266,7 +277,7 @@ text = "Metadata databases. Not HTTP, so the page cannot check it."
 vars = ["POSTGRES_PASSWORD"]
 
 # Arrows between the panels, after docs/architecture.md and deploy/k8s/obs/prometheus.yml.tmpl. Without a `kind` it is
-# the way of the data, always drawn; `meta` (orchestrates, catalogs), `metrics` and `signin` show while one end is under
+# the way of the data, always drawn (as is one with `always`); `meta` (orchestrates, catalogs), `metrics` and `signin` show while one end is under
 # the pointer or focused. Steps without a UI (the tables, Cube) are passed over.
 [[link]]
 from = "seaweedfs-master"
@@ -286,10 +297,14 @@ to = "trino"
 
 [[link]]
 from = "trino"
+to = "cube"
+
+[[link]]
+from = "cube"
 to = "superset"
 
 [[link]]
-from = "trino"
+from = "cube"
 to = "chat"
 
 [[link]]
@@ -360,6 +375,20 @@ kind = "signin"
 from = "keycloak"
 to = "grafana"
 kind = "signin"
+
+[[link]]
+from = "polaris"
+to = "spark"
+kind = "meta"
+always = true
+
+# `under` leads the arrow below the panels that stand between its ends
+[[link]]
+from = "polaris"
+to = "trino"
+kind = "meta"
+always = true
+under = true
 
 [[doc]]
 name = "README"
