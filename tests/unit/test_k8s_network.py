@@ -263,6 +263,7 @@ def in_pod_calls(monkeypatch) -> list[tuple[str, str]]:
         "buckets": lambda self: None,
         "vending": lambda self: None,  # asks from the host
         "prometheus": lambda self, want: None,  # asks from the host, and would wait for targets
+        "websocket_accepts_other_cookies": lambda self: None,  # connects from the host
         "ok": lambda self, msg: None,
         "fail": lambda self, msg: None,  # the answers are fake: only what is called matters
     }
