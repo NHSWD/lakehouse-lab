@@ -2,7 +2,8 @@
 listed here, on those ports only. A new connection between pods needs a row, or it times out.
 
 Not listed because the policy engine never blocks it: `make forward` (kubectl port-forward), kubelet probes,
-`kubectl exec` and the API server's calls to cert-manager's webhook (it runs on the node's network). Egress is not restricted.
+`kubectl exec` and the API server's calls to cert-manager's webhook (it runs on the node's network).
+Egress is not restricted.
 """
 
 from __future__ import annotations
