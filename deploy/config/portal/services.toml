@@ -238,7 +238,7 @@ links = [
   {name = "Runs", path = "/runs"},
 ]
 
-# `ui = false`: no web page, so the panel copies the address and does not open it.
+# `ui = false`: no web page, so the search copies the address and does not open it.
 [[service]]
 id = "cube"
 name = "Cube"
@@ -318,7 +318,7 @@ who = "admin or own account"
 port = "keycloak"
 profile = "governance"
 probe = "/realms/master"
-text = "Single sign-on: it stands above the UIs it signs in. It says who you are; Trino and Polaris enforce what you may see."
+text = "Single sign-on: the gatehouse for the UIs it signs in. It says who you are; Trino and Polaris enforce what you may see."
 hint = "Admin console: the admin account. Account page: any persona."
 vars = ["KEYCLOAK_ADMIN_USER", "KEYCLOAK_ADMIN_PASSWORD"]
 links = [{name = "Account page (sign out, switch persona)", path = "/realms/lakehouse/account/"}]
@@ -392,7 +392,7 @@ text = "The Iceberg REST catalog. Spark, Trino and the pipelines ask it where a 
 hint = "REST API with a token. A web console is a follow-up, issue #432."
 vars = ["POLARIS_PIPELINE_CLIENT_ID", "POLARIS_PIPELINE_CLIENT_SECRET"]
 
-# Endpoints for programs, listed in a table below the UIs.
+# Endpoints for programs, found through the search only.
 [[endpoint]]
 id = "trino-api"
 name = "Trino HTTPS"

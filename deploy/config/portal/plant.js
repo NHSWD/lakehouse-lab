@@ -157,7 +157,9 @@
     }
 
     const paint = () => frame(still ? 0 : performance.now() / 1000);
-    function loop() { paint(); requestAnimationFrame(loop); }
+    let drawn = 0;
+    // at most 60 frames a second, also on a faster screen; a hidden tab gets no frames at all
+    function loop(now) { if (now - drawn > 16) { drawn = now; paint(); } requestAnimationFrame(loop); }
 
     function size() {
       canvas.width = Math.round(canvas.clientWidth * devicePixelRatio);
