@@ -32,7 +32,7 @@ make reset CONFIRM=yes       # deletes the cluster, the data volumes and .env
 
 Run `make deps` again when a pinned chart version changes ([k8s.md](k8s.md)).
 
-`core` and `governance` are always included, and an unknown profile is a usage error (exit 2). `make up` refuses a set of profiles above the
+`cert-manager` (the lab CA, ADR-0015), `core` and `governance` are always included, and an unknown profile is a usage error (exit 2). `make up` refuses a set of profiles above the
 RAM budget of `deploy/budgets.toml` (ADR-0002). `PROFILES` accepts only `a-z 0-9 , space -`.
 Like `make pr-ready PR=...`, `make up PROFILES=...` carries an argument, so it is not in the permission allow list and prompts.
 

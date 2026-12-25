@@ -14,7 +14,8 @@ from tests.unit.test_k8s_drift import CHARTS, needs_charts, render
 EXCEPTIONS: dict[tuple[str, str], str] = {}
 # containers that must not write to their image (issue #329); the stateful and third-party servers are out of scope
 READ_ONLY = ("wait-", "unflatten", "unzip-manifest", "audit-writer", "dagster-exporter", "shop-api", "login-proxy")
-TOKEN_ACCOUNTS = {"prometheus"}  # Prometheus discovers its scrape targets through the API
+# Prometheus discovers its scrape targets through the API; cert-manager's three are its operators (ADR-0015)
+TOKEN_ACCOUNTS = {"prometheus", "lh-cert-manager", "lh-cert-manager-cainjector", "lh-cert-manager-webhook"}
 TOKEN_FREE_ACCOUNTS = {None, "default", "seaweedfs"}  # their ServiceAccounts turn the automount off
 
 

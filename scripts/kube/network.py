@@ -1,8 +1,9 @@
 """NetworkPolicies (ADR-0010 s4, #328): each namespace denies all ingress, then each workload admits the callers
 listed here, on those ports only. A new connection between pods needs a row, or it times out.
 
-Not listed because the policy engine never blocks it: `make forward` (kubectl port-forward), kubelet probes and
-`kubectl exec`. Egress is not restricted.
+Not listed because the policy engine never blocks it: `make forward` (kubectl port-forward), kubelet probes,
+`kubectl exec` and the API server's calls to cert-manager's webhook (it runs on the node's network).
+Egress is not restricted.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ OWNER = "lakehouse/network-policy"
 WORKLOADS = {
     name: profile
     for profile, names in {
+        "cert-manager": "cert-manager webhook cainjector",
         "core": "postgres polaris polaris-bootstrap polaris-catalog-init seaweedfs trino",
         "etl": "spark dagster-daemon dagster-webserver shop-api redpanda jupyterlab clickstream-producer",
         "governance": "keycloakx oauth2-proxy-dagster oauth2-proxy-jupyter audit-writer opensearch openmetadata "

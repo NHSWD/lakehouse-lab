@@ -1,0 +1,41 @@
+# ADR-0015. Installed by every `make up`, before core. The CA objects are not part of the release: `make up` applies
+# ca.yaml once the webhook answers (scripts/kube/cluster.py). Images are index digests (arm64 and amd64).
+# Recreate everywhere: a surge pod would not fit the namespace quota.
+cert-manager:
+  crds: {enabled: true, keep: true} # kept on uninstall, and with them the Certificates
+  startupapicheck: {enabled: false}
+  prometheus: {enabled: false}
+  global:
+    leaderElection: {namespace: lakehouse-cert-manager} # the default is kube-system
+  strategy: {type: Recreate}
+  securityContext: {runAsUser: 1000}
+  image:
+    digest: sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802
+  resources:
+    requests: {memory: 64Mi}
+    limits: {memory: 128Mi}
+  acmesolver: # no ACME issuer here; the controller is still given this image name
+    image:
+      digest: sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb
+  webhook:
+    strategy: {type: Recreate}
+    securityContext: {runAsUser: 1000}
+    image:
+      digest: sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b
+    resources:
+      requests: {memory: 64Mi}
+      limits: {memory: 64Mi}
+  cainjector:
+    strategy: {type: Recreate}
+    securityContext: {runAsUser: 1000}
+    image:
+      digest: sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca
+    # it serves this webhook only (upstream "best practice"), which saves memory
+    extraArgs:
+      - --namespace=lakehouse-cert-manager
+      - --enable-customresourcedefinitions-injectable=false
+      - --enable-apiservices-injectable=false
+      - --enable-certificates-data-source=false
+    resources:
+      requests: {memory: 64Mi}
+      limits: {memory: 128Mi}

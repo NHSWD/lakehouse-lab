@@ -1,6 +1,6 @@
 # ADR-0015: TLS with cert-manager
 
-- Status: proposed (the open choices below are the executive's)
+- Status: accepted (2026-12-24, #401: 1a, 2a, 3a, 4a under "Choices")
 - Date: 2026-12-23
 - Issue: #399 (parent #398)
 - Research: `docs/research/0012-cert-manager-tls.md`
@@ -11,8 +11,8 @@ cert-manager to issue certificates, and a service gets TLS **only if that makes 
 (2026-12-23). #398 puts public certificates and mutual TLS out of scope.
 
 **Security.** Pods drop all capabilities, ingress is denied by default, traffic stays on one node and host ports are
-loopback forwards. Whoever could still read plaintext has root on the node and can read the keys too. TLS on more
-services therefore protects little here.
+loopback forwards. Reading plaintext that is left should take root on the node, which can read the keys too (reasoning,
+not tested: research 0012 "Exposure today"). TLS on more services would therefore protect little here.
 
 **Convenience.** `http://localhost` needs no setup, and browsers treat it as a secure context. HTTPS would first require
 trusting the lab's CA, and every client of that service would need the CA. TLS is a convenience gain only where TLS is
@@ -24,8 +24,8 @@ Install cert-manager and use it for **Trino only**. Everything else stays as it 
 ### CA setup
 | Object | Where | Setting |
 |---|---|---|
-| `Issuer` `selfsigned` | `cert-manager` | bootstraps the CA |
-| `Certificate` `lakehouse-ca` | `cert-manager` | `isCA`, ECDSA P-256, 10 years, `rotationPolicy: Never`; name constraints: DNS `localhost`, `trino`, `trino.lakehouse-core.svc`, `trino.lakehouse-core.svc.cluster.local`, IP 127.0.0.1 |
+| `Issuer` `selfsigned` | `lakehouse-cert-manager` | bootstraps the CA |
+| `Certificate` `lakehouse-ca` | `lakehouse-cert-manager` | `isCA`, ECDSA P-256, 10 years, `rotationPolicy: Never`; name constraints: DNS `localhost`, `trino`, `trino.lakehouse-core.svc`, `trino.lakehouse-core.svc.cluster.local`, IP 127.0.0.1 |
 | `ClusterIssuer` `lakehouse-ca` | cluster | signs from the CA Secret |
 | `Certificate` `trino` | `lakehouse-core`, Secret `trino-cert` | 90 days, renew 30 days before, ECDSA P-256, PKCS8, usages digital signature and server auth, `CombinedPEM`; SANs `localhost`, `trino`, `trino.lakehouse-core.svc`, `trino.lakehouse-core.svc.cluster.local`, 127.0.0.1 |
 
@@ -34,7 +34,9 @@ A service added later needs its names added to the constraints, which means a ne
 - **Install:** a chart of its own under `deploy/k8s/` with cert-manager v1.22.0 as a pinned dependency (`make deps`,
   `Chart.lock`, images by digest), installed before `core` and always selected. `crds.enabled` and `crds.keep` true,
   `startupapicheck` off (`make up` waits for the Certificates and retries while the webhook starts). Its namespace gets
-  the same quota and NetworkPolicy treatment as the others; the API server must reach the webhook.
+  the same quota and NetworkPolicy treatment as the others; the API server must reach the webhook (kindnet does not
+  block it under default deny, measured in #413). The namespace is `lakehouse-cert-manager`, like the profiles'; the CA
+  objects are `deploy/k8s/cert-manager/ca.yaml`, applied after the release, so `make down` leaves them.
 - **The CA survives `make up`:** its key exists only in the CA Secret. `make up` applies the same objects again and
   cert-manager keeps an existing, valid Secret. `make down` keeps namespaces and Secrets. Only `make reset` or
   `minikube delete` removes it; the next cluster gets a new CA. No checkout holds a key, so any checkout can run
@@ -50,7 +52,8 @@ A service added later needs its names added to the constraints, which means a ne
 
 ### Cost to security
 cert-manager's controller can read and write Secrets in every namespace. It is a new component with that power and is
-accepted only for what it gives here: issuance and renewal in the cluster.
+accepted only for what it gives here: issuance and renewal in the cluster. cainjector can read every Secret too, and
+the webhook those of its own namespace. All three mount an API token. `make smoke` allows these accounts and no other.
 
 ## Inventory
 "No" reasons: **L** = protects nothing beyond the Context above and costs a CA in every client; **B** = a browser UI,
@@ -95,23 +98,26 @@ closed to all pods. Setup Jobs and clients serve nothing.
 | all | Kubernetes API, kubelet 10250 (cAdvisor), metrics-server, cert-manager webhook | as today | the cluster's own TLS |
 
 ## RAM cost
-Estimates, not measurements (the chart sets none and upstream publishes none). Part 1 measures and corrects them.
+Measured in #413 (cgroup `memory.peak` on the node; the chart sets no requests or limits).
 
-| Pod | Request | Limit |
-|---|---|---|
-| controller | 64 Mi | 128 Mi |
-| webhook | 64 Mi | 64 Mi |
-| cainjector | 64 Mi | 128 Mi |
+| Pod | Peak | Request | Limit |
+|---|---|---|---|
+| controller | 35 Mi | 64 Mi | 128 Mi |
+| webhook | 18 Mi | 64 Mi | 64 Mi |
+| cainjector | 16 Mi | 64 Mi | 128 Mi |
 
-`deploy/budgets.toml`: requests +0.25 GiB and quota +0.5 GiB, in every combination. All profiles go from 14.75 to
-15.0 GiB of requests; with 1.0 for the control plane that is 16.0 against the guard's 19.4 (21.4 - 2.0).
+Requests are the floor of `request_min_mib`. `deploy/budgets.toml`: requests +0.25 GiB and quota +0.5 GiB, in every
+combination. All profiles go from 14.75 to 15.0 GiB of requests; with 1.0 for the control plane that is 16.0 against the
+guard's 19.4 (21.4 - 2.0).
 
-## Proposed plaintext exceptions (on the selected service)
-1. **Trino HTTP 8080 stays open.** Kubelet probes and the `wait-trino` init containers use it for `/v1/info`; Trino
-   refuses authentication over it. Options: (a) keep, as today; (b) close it and move probes and waiters to HTTPS with
-   the CA. **Recommended: a.** Closing it changes three charts and protects nothing.
+## Plaintext exceptions (on the selected service)
+1. **Trino HTTP 8080 stays open** (choice 4a). Kubelet probes and the `wait-trino` init containers use it for
+   `/v1/info`; Trino refuses authentication over it. It is also forwarded to host port 8090, which `make smoke` reads.
+   Closing it would change four charts (core, etl, governance, bi) and protect nothing.
 
-## Open choices for the executive
+## Choices (decided in #401)
+The executive chose the recommended option of 1 to 3, and 4a: keep exception 1.
+
 1. **Which services get TLS?**
    - (a) Trino only.
    - (b) Also Keycloak and Polaris, which carry client secrets (Keycloak also user passwords). Changes every SSO client,
@@ -131,8 +137,8 @@ Estimates, not measurements (the chart sets none and upstream publishes none). P
    - (c) `make up` changes the keychain itself.
    - **Recommended: a.** A project should not change the system's trust store unasked.
 
-## Parts (sub-issues, not created yet)
-In this order. Figures assume the recommended choices.
+## Parts
+In this order. Part 1 is #413.
 
 ### 1. `feat(k8s): install cert-manager and the lab CA`
 - [ ] `make up` installs cert-manager v1.22.0 from a locked chart with images by digest; `make down` removes the release

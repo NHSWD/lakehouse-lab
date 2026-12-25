@@ -6,9 +6,19 @@ import base64
 import json
 
 from .. import encryption
-from ..common import NODE, NS_PREFIX, ns
+from ..common import CERT_MANAGER, NODE, NS_PREFIX, ns
 from ..render import POD_SECURITY_LABELS
 from .base import SmokeBase, script
+
+# cert-manager issues into Secrets, so its accounts read them (ADR-0015 "Cost to security"): the controller and
+# cainjector in every namespace, the webhook only the one that holds its own certificate
+CA_HOME = ns(CERT_MANAGER)
+CA_CLUSTER_READERS = {(CA_HOME, "lh-cert-manager"), (CA_HOME, "lh-cert-manager-cainjector")}
+CA_OWN_READERS = {(CA_HOME, "lh-cert-manager-webhook")}
+
+
+def may_read_secrets(account: tuple[str, str], namespace: str) -> bool:
+    return account in CA_CLUSTER_READERS or (account in CA_OWN_READERS and account[0] == namespace)
 
 
 def secret_readers(can_i_list: str) -> list[str]:
@@ -153,6 +163,8 @@ class SecuritySmoke(SmokeBase):
             for p in self.items("pods")
             if p["metadata"]["namespace"] in ours
             and p["spec"].get("serviceAccountName") != "prometheus"  # its scrape discovery calls the API
+            and (p["metadata"]["namespace"], p["spec"].get("serviceAccountName")) not in CA_CLUSTER_READERS
+            and (p["metadata"]["namespace"], p["spec"].get("serviceAccountName")) not in CA_OWN_READERS
             and any(
                 "serviceAccountToken" in s
                 for v in p["spec"].get("volumes", [])
@@ -161,7 +173,7 @@ class SecuritySmoke(SmokeBase):
         ]
         if tokens:
             self.fail(f"ServiceAccount token mounted in {', '.join(tokens)}")
-        self.ok(f"{len(ours)} namespaces enforce baseline; only Prometheus mounts an API token")
+        self.ok(f"{len(ours)} namespaces enforce baseline; only Prometheus and cert-manager mount an API token")
 
     def secrets_encrypted_in_etcd(self) -> None:
         """Read our Secrets as etcd stores them: each must be ciphertext of the configured provider."""
@@ -212,6 +224,6 @@ class SecuritySmoke(SmokeBase):
                 rules = self.c.kubectl("auth", "can-i", "--list", *who, "-n", n)
                 if "selfsubject" not in rules:
                     self.fail(f"cannot list the permissions of {subject}")
-                if found := secret_readers(rules):
+                if (found := secret_readers(rules)) and not may_read_secrets((home, name), n):
                     self.fail(f"{subject} can read secrets in {n}: {found[0]}")
-        self.ok(f"none of the {len(accounts)} service accounts can get, list or watch secrets in any namespace")
+        self.ok(f"of {len(accounts)} service accounts only those of cert-manager can get, list or watch secrets")

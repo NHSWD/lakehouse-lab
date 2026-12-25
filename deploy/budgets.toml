@@ -4,7 +4,8 @@
 # with MemTotal taken from [k8s] mem_total_gib. [profiles] are the namespace quotas (limits.memory), [k8s.requests]
 # the request quotas; neither is a measurement. The comment on each line records later changes.
 
-[profiles] # per-profile limits.memory quota, ADR-0002 s2; `core` and `governance` are always selected
+[profiles] # per-profile limits.memory quota, ADR-0002 s2; `cert-manager`, `core` and `governance` are always selected
+cert-manager = 0.5 # ADR-0015: limits 320 MiB (controller 128, webhook 64, cainjector 128); peaks 35, 18, 16 MiB (#413)
 core = 6.75 # ADR-0002 amendments: 5.5 in M3 (2026-12-15), 6 after M4, 6.25 at M6 close (2026-12-20: Trino 3328 MiB); Trino 3520 MiB since #313, same quota; 6.5 since #403 (Polaris 1280 MiB); 6.75 since #409 (Trino 3776 MiB)
 etl = 7 # ADR-0002 amendments: 8 in M2 (2026-12-14), 7 in M3 (2026-12-15, trimmed from M2 measurements); Spark 3456 MiB since #313, same quota
 governance = 6 # ADR-0006: Keycloak, OpenMetadata + OpenSearch, one-shots, proxies, audit writer (no slack inside)
@@ -13,7 +14,7 @@ ai = 2 # ADR-0008 s8: chat 1024 + rag-index 768 = 1.75; Ollama is host-native an
 obs = 1.75 # ADR-0007 s7, was 1.5 in ADR-0002: limits sum to 1.59
 
 # ADR-0002 amendment 2026-12-18 and ADR-0010 s4, s7. Read by scripts/k8s.py.
-# Quota limits.memory per namespace = [profiles] above (they sum to 26); requests.memory = [k8s.requests] below.
+# Quota limits.memory per namespace = [profiles] above (they sum to 26.25); requests.memory = [k8s.requests] below.
 [k8s]
 vm_gib = 22 # Docker Desktop VM (executive, 2026-12-18)
 mem_total_gib = 21.4 # its MemTotal, measured; the static check in CI uses it where `make up` asks the node
@@ -25,6 +26,7 @@ min_free_disk_gb = 20 # images exist up to three times (host Docker, node, regis
 node_cpus = 8
 
 [k8s.requests] # GiB per namespace: R6 peaks x 1.25 plus chart extras, rounded up to 0.25
+cert-manager = 0.25 # three pods at request_min_mib; measured peaks x 1.25 are below it
 core = 5.0
 etl = 3.75
 governance = 3.5

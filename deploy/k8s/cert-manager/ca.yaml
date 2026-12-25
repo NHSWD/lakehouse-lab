@@ -1,0 +1,33 @@
+# The lab CA (ADR-0015 "CA setup"). Its key exists only in the Secret lakehouse-ca: cert-manager keeps a valid one, so
+# `make up` can apply these again. A new name needs a new CA, and trusting it again.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: {name: selfsigned, namespace: lakehouse-cert-manager}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: lakehouse-ca, namespace: lakehouse-cert-manager}
+spec:
+  isCA: true
+  commonName: lakehouse-ca
+  secretName: lakehouse-ca
+  duration: 87600h # 10 years
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Never}
+  nameConstraints:
+    critical: true
+    permitted:
+      dnsDomains:
+        - localhost
+        - trino
+        - trino.lakehouse-core.svc
+        - trino.lakehouse-core.svc.cluster.local
+      ipRanges: [127.0.0.1/32]
+  issuerRef: {name: selfsigned, kind: Issuer, group: cert-manager.io}
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: {name: lakehouse-ca}
+spec:
+  ca: {secretName: lakehouse-ca} # read from the namespace cert-manager runs in

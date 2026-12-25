@@ -66,7 +66,7 @@ MAP = {
     "postgres-exporter": ("obs", "Deployment", "postgres-exporter", None, ["postgres-exporter"]),
     "dagster-exporter": ("obs", "Deployment", "dagster-exporter", None, ["dagster-exporter"]),
 }
-CHARTS = ("core", "etl", "governance", "bi", "ai", "obs")
+CHARTS = ("cert-manager", "core", "etl", "governance", "bi", "ai", "obs")
 
 needs_charts = pytest.mark.skipif(
     not shutil.which("helm") or not all(list((K8S / c / "charts").glob("*.tgz")) for c in CHARTS),
@@ -89,7 +89,7 @@ def rendered():
         "core": render("core"),
         "etl": render("etl", "--set", "workloads.clickstream-producer.enabled=true"),
         "governance": render("governance", "--set", "workloads.openmetadata-ingestion.enabled=true"),
-        **{c: render(c) for c in CHARTS[3:]},
+        **{c: render(c) for c in ("cert-manager", "bi", "ai", "obs")},
     }
 
 
@@ -249,6 +249,7 @@ def test_no_container_declares_an_env_name_twice(rendered):
 def test_every_mounted_or_referenced_secret_belongs_to_the_workload_or_its_service(rendered):
     """Also the pods of upstream charts, which tests/unit/test_kube_objects.py cannot see without helm."""
     services = {
+        "cert-manager": set(),
         "core": {"polaris-persistence", "polaris-storage", "polaris-token-keys", "seaweedfs-s3-config", "trino-tls"},
         "etl": {"trino-ca"},
         "governance": {"trino-ca", "openmetadata-oidc", "openmetadata-jwt-keys"}

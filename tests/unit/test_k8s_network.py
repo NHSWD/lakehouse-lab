@@ -269,7 +269,7 @@ def in_pod_calls(monkeypatch) -> list[tuple[str, str]]:
     for name, fake in fakes.items():
         monkeypatch.setattr(Smoke, name, fake, raising=False)
     monkeypatch.setenv("SMOKE_AI_OLLAMA", "skip")
-    for profile in SUPPORTED:
+    for profile in SUPPORTED[1:]:  # cert-manager: ca() asks the API server only
         getattr(smoke, profile)()
     return ran
 

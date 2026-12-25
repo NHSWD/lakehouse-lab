@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import encryption, kubelet
 from .common import (
+    CERT_MANAGER,
     CONTEXT,
     KUBERNETES_VERSION,
     NODE,
@@ -228,6 +229,23 @@ class Cluster(Images, Metadata, Objects, Rollout):
             "-",
             stdin=json.dumps({"apiVersion": "v1", "kind": "List", "items": list(objs)}),
         )
+
+    def ensure_ca(self, attempts: int = 60) -> None:
+        """Apply the CA of ADR-0015 and wait until the ClusterIssuer can sign. The webhook refuses requests for a while
+        after its pod is ready, until it has a certificate and the API server knows its CA."""
+        path = self.root / "deploy" / "k8s" / CERT_MANAGER / "ca.yaml"
+        args = ("apply", "--server-side", "--force-conflicts", "--field-manager=lakehouse-k8s", "-f", str(path))
+        for left in reversed(range(attempts)):
+            try:
+                self.kubectl(*args)
+                break
+            except Refused:
+                if not left:
+                    raise
+                time.sleep(2)
+        wait = ("wait", "--for=condition=Ready", "--timeout=5m")
+        self.kubectl("-n", ns(CERT_MANAGER), *wait, "certificate/lakehouse-ca")
+        self.kubectl(*wait, "clusterissuer/lakehouse-ca")
 
     def mem_total(self) -> int:
         node = json.loads(self.kubectl("get", "node", NODE, "-o", "json"))
@@ -463,6 +481,8 @@ class Cluster(Images, Metadata, Objects, Rollout):
                 record["env"].setdefault(ns(p), {}).update(now)
                 record["images"].setdefault(ns(p), {}).update(built)
                 self.save_rollout(record)
+                if p == CERT_MANAGER:
+                    self.ensure_ca()
         with step("final wait"):
             self.kubectl(
                 "-n",

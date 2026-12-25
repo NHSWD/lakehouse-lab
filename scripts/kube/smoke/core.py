@@ -11,6 +11,11 @@ from .base import SmokeBase
 
 
 class CoreSmoke(SmokeBase):
+    def ca(self) -> None:
+        """The lab CA can sign (ADR-0015)."""
+        self.c.kubectl("wait", "--for=condition=Ready", "clusterissuer/lakehouse-ca", "--timeout=120s")
+        self.ok("ClusterIssuer lakehouse-ca is Ready")
+
     def core(self) -> None:
         self.c.kubectl("-n", ns("core"), "wait", "--for=condition=available", "deployment", "--all", "--timeout=300s")
         self.c.kubectl(

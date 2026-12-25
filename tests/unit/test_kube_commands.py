@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -131,7 +132,7 @@ def test_deps_updates_when_the_locked_build_fails(tmp_path, failing, raises):
     c, calls = cluster(tmp_path, lambda argv: (1 if argv[2] in failing else 0, "", "stale lock"))
     with mock.patch("kube.cluster.repo_config", return_value=""):
         if raises:
-            with pytest.raises(k8s.Refused, match="helm dependency core: stale lock"):
+            with pytest.raises(k8s.Refused, match="helm dependency cert-manager: stale lock"):
                 c.deps()
         else:
             c.deps()
@@ -170,7 +171,7 @@ def test_each_subcommand_calls_its_method(argv, method):
 def test_up_gets_normalised_profiles_with_governance_for_etl():
     c = mock.Mock()
     assert k8s.main(["up", "--profiles", "bi etl"], cluster=c) == 0
-    c.up.assert_called_once_with(["core", "etl", "governance", "bi"])
+    c.up.assert_called_once_with(["cert-manager", "core", "etl", "governance", "bi"])
 
 
 @pytest.mark.parametrize("problems,rc", [([], 0), (["helm is not installed"], 1)])
@@ -234,3 +235,41 @@ def test_listening_tells_an_open_port_from_a_closed_one():
         port = s.getsockname()[1]
         assert forward.listening(port)
     assert not forward.listening(port)
+
+
+def test_the_ca_is_applied_until_the_webhook_answers_and_then_waited_for(tmp_path):
+    answers = iter([1, 1])
+    c, calls = cluster(tmp_path, lambda argv: (next(answers, 0) if "apply" in argv else 0, "", "no endpoints"))
+    with mock.patch("kube.cluster.time.sleep"):
+        c.ensure_ca()
+    verbs = [argv[3] if argv[3] != "-n" else argv[5] for argv in calls]
+    assert verbs == ["apply", "apply", "apply", "wait", "wait"]
+    assert calls[0][-1].endswith("deploy/k8s/cert-manager/ca.yaml")
+    assert calls[-1][-1] == "clusterissuer/lakehouse-ca"
+
+
+def test_a_webhook_that_never_answers_fails_up(tmp_path):
+    c, calls = cluster(tmp_path, lambda argv: (1, "", "no endpoints"))
+    with mock.patch("kube.cluster.time.sleep"), pytest.raises(k8s.Refused, match="no endpoints"):
+        c.ensure_ca(attempts=2)
+    assert len(calls) == 2
+
+
+def test_the_ca_has_the_settings_of_adr_0015():
+    docs = list(yaml.safe_load_all((ROOT / "deploy/k8s/cert-manager/ca.yaml").read_text()))
+    assert [(d["kind"], d["metadata"]["name"]) for d in docs] == [
+        ("Issuer", "selfsigned"),
+        ("Certificate", "lakehouse-ca"),
+        ("ClusterIssuer", "lakehouse-ca"),
+    ]
+    spec = docs[1]["spec"]
+    assert spec["isCA"] is True and spec["duration"] == "87600h"
+    assert spec["privateKey"] == {"algorithm": "ECDSA", "size": 256, "rotationPolicy": "Never"}
+    trino = ["trino", "trino.lakehouse-core.svc", "trino.lakehouse-core.svc.cluster.local"]
+    permitted = {"dnsDomains": ["localhost", *trino], "ipRanges": ["127.0.0.1/32"]}
+    assert spec["nameConstraints"] == {"critical": True, "permitted": permitted}
+    assert docs[2]["spec"]["ca"]["secretName"] == spec["secretName"]
+    assert docs[0]["metadata"]["namespace"] == docs[1]["metadata"]["namespace"] == common.ns("cert-manager")
+    values = yaml.safe_load((ROOT / "deploy/k8s/cert-manager/values.yaml").read_text())["cert-manager"]
+    assert values["global"]["leaderElection"]["namespace"] == common.ns("cert-manager")
+    assert f"--namespace={common.ns('cert-manager')}" in values["cainjector"]["extraArgs"]
