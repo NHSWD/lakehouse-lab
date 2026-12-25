@@ -46,7 +46,6 @@ def catalogue(root: Path) -> dict:
         "groups": cat["group"],
         "services": [_entry(s, ports) for s in cat["service"]],
         "endpoints": [_entry(e, ports) for e in cat["endpoint"]],
-        "nodes": cat["node"],
         "links": cat["link"],
         "docs": cat["doc"],
         "demos": cat["demo"],

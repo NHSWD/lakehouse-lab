@@ -43,22 +43,23 @@ def test_every_forward_is_listed_or_has_a_reason_not_to_be():
 
 
 def test_ids_are_unique_and_every_service_has_a_group():
-    ids = [x["id"] for x in LISTED + CATALOGUE["node"]]
+    ids = [x["id"] for x in LISTED]
     assert len(ids) == len(set(ids))
     assert {s["group"] for s in CATALOGUE["service"]} == {g["id"] for g in CATALOGUE["group"]}
 
 
-def test_every_data_path_names_nodes_of_the_map_and_every_node_has_a_place():
-    on_map = [s["id"] for s in CATALOGUE["service"]] + [e["id"] for e in CATALOGUE["endpoint"] if e.get("map")]
-    on_map += [n["id"] for n in CATALOGUE["node"]]
+def test_the_map_shows_the_web_uis_only_and_every_one_has_a_place():
+    on_map = {s["id"] for s in CATALOGUE["service"]}
     for link in CATALOGUE["link"]:
-        assert {link["from"], link["to"]} <= set(on_map), link
+        assert {link["from"], link["to"]} <= on_map, link
     layout = (SRC / "scene.js").read_text().split("const LAYOUT = {")[1].split("};")[0]
-    assert set(re.findall(r'^\s+"?([a-z-]+)"?:', layout, re.M)) == set(on_map)
-    listed = {x["id"] for x in LISTED}
-    for node in CATALOGUE["node"]:
-        assert set(node.get("needs", [])) <= listed, node["id"]
-        assert node.get("follows", "spark") in listed, node["id"]
+    assert set(re.findall(r'^\s+"?([a-z-]+)"?:', layout, re.M)) == on_map
+
+
+def test_every_service_stands_on_a_ring_of_the_chart_that_runs_it():
+    rings = (SRC / "scene.js").read_text().split("const REALMS = {")[1].split("};")[0]
+    known = set(re.findall(r"^\s+([a-z]+):", rings, re.M))
+    assert {s["realm"] for s in CATALOGUE["service"]} == known
 
 
 def test_superset_dashboard_links_match_the_assets():

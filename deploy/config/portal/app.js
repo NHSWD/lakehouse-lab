@@ -25,17 +25,10 @@
     return urls.every((u) => results[u] === true) ? "up" : "checking";
   }
 
-  /* The state of every entry and map node, by id. */
+  /* The state of every entry, by id. */
   function states(data, results) {
     const out = {};
     for (const item of [...data.services, ...data.endpoints]) out[item.id] = stateOf(item, results);
-    for (const node of data.nodes) {
-      if (node.follows) out[node.id] = out[node.follows];
-      else {
-        const all = node.needs.map((id) => out[id]);
-        out[node.id] = all.includes("down") ? "down" : all.every((s) => s === "up") ? "up" : "checking";
-      }
-    }
     return out;
   }
 
@@ -94,6 +87,11 @@
       .filter(([r]) => r >= 0)
       .sort((a, b) => a[0] - b[0])
       .map(([, e]) => e);
+  }
+
+  /* The map nodes a category filter takes away. */
+  function hiddenIds(entries, off) {
+    return entries.filter((e) => off.includes(e.group)).map((e) => e.id);
   }
 
   function ago(ms) {
@@ -192,10 +190,6 @@
     $("endpoints").append(...data.endpoints.map(row));
     $("docs").append(...data.docs.map((d) => el("li", {}, external(docUrl(data, d), d.name))));
     $("demos").append(...data.demos.map((d) => el("li", {}, copyButton(d.command, d.text))));
-    $("legend").append(
-      ...data.groups.map((g) => el("li", { "data-group": g.id }, g.name)),
-      el("li", { "data-group": "down" }, "Not reachable"),
-    );
     // the edge light of a card follows the pointer
     $("services").addEventListener("pointermove", (e) => {
       const target = e.target.closest(".card");
@@ -208,11 +202,9 @@
 
   /* ---- the map: real links over the canvas, and the panel of the locked one ---- */
 
+  // the map shows the web UIs only
   function mapEntries(data) {
-    const entries = data.services.map((s) => ({ ...s, href: serviceUrl(s) }));
-    for (const e of data.endpoints.filter((x) => x.map)) entries.push({ ...e, href: "#endpoints-title", local: true });
-    for (const n of data.nodes) entries.push({ ...n, href: n.needs ? "#endpoints-title" : null, local: true });
-    return entries;
+    return data.services.map((s) => ({ ...s, href: serviceUrl(s) }));
   }
 
   function buildMap(data) {
@@ -231,7 +223,10 @@
       const deck = $("deck").getBoundingClientRect();
       reticle.style.transform = `translate(${p.x}px, ${p.y}px)`;
       const width = holo.offsetWidth, height = holo.offsetHeight;
-      const x = p.x + 44 + width < deck.width ? p.x + 44 : p.x - 44 - width;
+      // outwards, since the lines mostly run towards the middle; inwards when there is no room
+      const right = p.x + 44, left = p.x - 44 - width;
+      const outwards = p.x > deck.width / 2 ? right : left;
+      const x = outwards >= 8 && outwards + width <= deck.width - 8 ? outwards : outwards === right ? left : right;
       const y = Math.min(Math.max(8, p.y - height / 2), deck.height - height - 8);
       holo.style.transform = `translate(${Math.max(8, x)}px, ${y}px)`;
       holo.style.left = holo.style.top = "0";
@@ -279,16 +274,12 @@
     };
 
     for (const entry of entries) {
-      const state = el("span", { className: "state" }, entry.follows ? "files · API · stream" : LABELS.checking);
+      const state = el("span", { className: "state" }, LABELS.checking);
       const label = el("span", { className: "label" }, el("span", { className: "name" }, entry.name), state);
-      let node;
-      if (!entry.href) node = el("span", { className: "node", tabIndex: 0 }, label);
-      else if (entry.local) node = el("a", { className: "node", href: entry.href }, label);
-      else node = external(entry.href, label, { className: "node" });
+      const node = external(entry.href, label, { className: "node" });
       node.dataset.id = entry.id;
-      if (entry.follows) node.dataset.follows = entry.follows; // no check of its own, so no status text
       if (entry.group) node.dataset.group = entry.group;
-      node.addEventListener("pointerenter", () => open(entry));
+      node.addEventListener("pointerenter", () => $("deck").classList.contains("dragging") || open(entry));
       node.addEventListener("pointerleave", closeSoon);
       node.addEventListener("focus", () => open(entry));
       elements.set(entry.id, node);
@@ -303,6 +294,16 @@
       if (e.key === "Escape" && locked) close();
     });
 
+    // what the viewer arranged, kept in this browser only
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem("portal.map.4")) || {};
+    } catch {
+      // storage is blocked or holds something else: the default arrangement
+    }
+    const off = Array.isArray(saved.off) ? [...saved.off] : [];
+    const known = Object.entries(saved.angles || {}).filter(([, angle]) => Number.isFinite(angle));
+
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let boot = true;
     try {
@@ -313,22 +314,109 @@
     }
     scene = root.Scene.createScene($("map"), {
       nodes: entries.map((e) => e.id),
+      realms: Object.fromEntries(entries.map((e) => [e.id, e.realm])),
       links: data.links,
       groups: Object.fromEntries(entries.map((e) => [e.id, e.group])),
       reduced: reduced.matches,
+      angles: Object.fromEntries(known),
       boot,
       onPlace(id, p) {
         positions.set(id, p);
-        elements.get(id).style.transform = `translate(${p.x}px, ${p.y}px)`;
+        const node = elements.get(id);
+        node.style.transform = `translate(${p.x}px, ${p.y}px)`;
+        // nearer nodes lie over farther ones, with a larger name
+        node.style.zIndex = Math.max(1, Math.min(99, Math.round(50 - p.depth / 10)));
+        node.style.setProperty("--near", Math.max(0.85, Math.min(1.25, p.scale)).toFixed(2));
         if (locked && locked.id === id) place();
       },
     });
     reduced.addEventListener("change", () => location.reload());
 
+    const keep = () => {
+      try {
+        localStorage.setItem("portal.map.4", JSON.stringify({ off, angles: scene.angles() }));
+      } catch {
+        // storage is blocked: the arrangement lasts until the page is left
+      }
+    };
+
+    function filter() {
+      const gone = new Set(hiddenIds(entries, off));
+      for (const [id, node] of elements) node.hidden = gone.has(id);
+      scene.hide([...gone]);
+      for (const section of $("services").children) section.hidden = off.includes(section.dataset.group);
+      if (locked && gone.has(locked.id)) close();
+    }
+
+    for (const g of data.groups) {
+      const button = el("button", { type: "button", "data-group": g.id, "aria-pressed": String(!off.includes(g.id)) }, g.name);
+      button.addEventListener("click", () => {
+        const was = off.indexOf(g.id);
+        if (was < 0) off.push(g.id);
+        else off.splice(was, 1);
+        button.setAttribute("aria-pressed", String(was >= 0));
+        filter();
+        keep();
+      });
+      $("legend").append(el("li", {}, button));
+    }
+    filter();
+
+    $("zoom-in").addEventListener("click", () => scene.zoom(1.25));
+    $("zoom-out").addEventListener("click", () => scene.zoom(0.8));
+    $("reset").addEventListener("click", () => {
+      scene.reset();
+      keep();
+    });
+
+    // drag a node along its ring, the background to turn the scene, with Shift to slide it
+    const deck = $("deck");
+    let drag = null;
+    let dragged = false;
+    deck.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.pointerType === "touch" || e.target.closest("#holo")) return;
+      drag = { id: e.target.closest(".node")?.dataset.id, x: e.clientX, y: e.clientY, far: 0 };
+      dragged = false;
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      drag.far += Math.abs(dx) + Math.abs(dy);
+      if (drag.far < 5) return; // still a click
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      dragged = true;
+      if (locked) close();
+      deck.classList.add("dragging");
+      if (drag.id) scene.drag(drag.id, dx, dy);
+      else if (e.shiftKey) scene.pan(dx, dy);
+      else scene.turn(dx, dy);
+    });
+    const drop = () => {
+      if (!drag) return;
+      drag = null;
+      deck.classList.remove("dragging");
+      scene.release();
+      if (dragged) keep();
+    };
+    window.addEventListener("pointerup", drop);
+    window.addEventListener("pointercancel", drop);
+    // the click that ends a drag opens nothing
+    deck.addEventListener("click", (e) => {
+      if (dragged && e.target.closest(".node")) e.preventDefault();
+      dragged = false;
+    }, true);
+    deck.addEventListener("dragstart", (e) => e.preventDefault());
+    // pinch, or the wheel with Ctrl or Cmd; a plain wheel still scrolls the page
+    deck.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      scene.zoom(Math.exp(-e.deltaY / 200));
+    }, { passive: false });
+
     return {
       update(byId) {
         for (const [id, node] of elements) {
-          if (node.dataset.follows) continue;
           node.dataset.state = byId[id];
           node.querySelector(".state").textContent = LABELS[byId[id]];
         }
@@ -489,7 +577,7 @@
     }
   }
 
-  const api = { serviceUrl, probeUrls, stateOf, states, summary, grouped, fixCommands, docUrl, buildIndex, search, ago, LABELS };
+  const api = { serviceUrl, probeUrls, stateOf, states, summary, grouped, fixCommands, docUrl, buildIndex, search, hiddenIds, ago, LABELS };
   if (typeof module !== "undefined") module.exports = api;
   else main();
 })(this);

@@ -29,8 +29,24 @@
       <nav id="nodes" aria-label="Services on the map"></nav>
       <div id="reticle" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></div>
       <div id="holo" hidden></div>
-      <ul class="legend" id="legend"></ul>
     </section>
+    <div class="controls">
+      <ul class="legend" id="legend" aria-label="Categories shown"></ul>
+      <ul class="key" aria-label="What the map shows">
+        <li><i class="solid"></i>Data flows</li>
+        <li><i class="dotted"></i>Orchestrates or catalogs</li>
+        <li><i class="signin"></i>Keycloak sign-in (pink halo)</li>
+        <li><i class="metrics"></i>Prometheus collects metrics</li>
+        <li><i class="amber"></i>Not reachable</li>
+        <li>Rings: the profiles of <code>make up</code></li>
+      </ul>
+      <p class="tools">
+        <span>Point at a service to see its connections. Drag it along its ring, or the background to turn (Shift slides). Pinch or Ctrl-scroll zooms.</span>
+        <button type="button" id="zoom-out" aria-label="Zoom out">&minus;</button>
+        <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+        <button type="button" id="reset">Reset view</button>
+      </p>
+    </div>
 
     <noscript><p class="notice">This page needs JavaScript. The ports are listed in deploy/ports.toml.</p></noscript>
     <p class="notice" id="failure" role="alert" hidden></p>

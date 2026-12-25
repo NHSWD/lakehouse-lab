@@ -18,7 +18,6 @@ const data = {
     { id: "s3", name: "S3", port: 104, probe: "/", text: "storage", profiles: ["core"] },
     { id: "postgres", name: "Postgres", port: 105, scheme: "postgresql", text: "databases", profiles: ["core"] },
   ],
-  nodes: [{ id: "iceberg", needs: ["s3"] }, { id: "sources", follows: "spark" }],
   docs: [{ name: "Architecture", path: "docs/architecture.md" }],
   demos: [{ command: "make demo-m2", text: "ingestion" }],
 };
@@ -50,10 +49,9 @@ test("checking, reachable, not reachable and not checked", () => {
   assert.equal(app.stateOf(dagster, { [proxy]: true, [server]: false }), "down");
 });
 
-test("map nodes take their state from the services, and only checked entries are counted", () => {
+test("every entry has a state, and only checked entries are counted", () => {
   const byId = app.states(data, { ...up(spark, data.endpoints[0]), [app.probeUrls(data.services[2])[0]]: false });
-  assert.equal(byId.iceberg, "up");
-  assert.equal(byId.sources, "up");
+  assert.equal(byId.spark, "up");
   assert.equal(byId.superset, "down");
   assert.deepEqual(app.summary(data, byId), { up: 2, total: 4 });
 });
@@ -99,6 +97,27 @@ test("only paths between two reachable ends carry pulses, and their number is li
   const live = scene.livePaths(links, { sources: "up", spark: "up", iceberg: "up", trino: "down" });
   assert.deepEqual(live, links.slice(0, 2));
   assert.deepEqual(scene.livePaths(links, { sources: "checking" }), []);
+  // metadata and control lines carry no data
+  assert.deepEqual(scene.livePaths([{ ...links[0], kind: "meta" }], { sources: "up", spark: "up" }), []);
   assert.equal(scene.pulsesPerPath(0), 0);
   for (const paths of [1, 10, 30, 100]) assert.ok(scene.pulsesPerPath(paths) * paths <= scene.MAX_PULSES);
+});
+
+test("a category filter hides the nodes of its group", () => {
+  const entries = [{ id: "superset", group: "analyse" }, { id: "dagster", group: "build" }];
+  assert.deepEqual(app.hiddenIds(entries, ["analyse"]), ["superset"]);
+  assert.deepEqual(app.hiddenIds(entries, []), []);
+});
+
+test("a dragged service takes the place on its ring that shows closest to the pointer", () => {
+  const view = { width: 800, height: 400, zoom: 1 };
+  const camera = { yaw: 0.2, pitch: 0.3 };
+  const p = scene.project(scene.place("etl", 75), camera, view);
+  assert.equal(scene.nearestAngle("etl", { x: p.x + 1, y: p.y }, camera, view), 75);
+});
+
+test("a ring puts its services at its height, one of them in the middle", () => {
+  assert.deepEqual(scene.place("core", null), [0, scene.REALMS.core.y, 0]);
+  const [x, y, z] = scene.place("etl", 90);
+  assert.ok(Math.abs(x - scene.REALMS.etl.radius) < 1e-9 && y === scene.REALMS.etl.y && Math.abs(z) < 1e-9);
 });

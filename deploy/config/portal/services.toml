@@ -4,6 +4,7 @@
 # something answers; without it the entry shows "Not checked". `needs` adds a second check, for a sign-in proxy that
 # answers even when the server behind it is gone. `vars` are .env variable names: the page holds no secret.
 
+# `realm` is the ring of the map an entry stands on: the chart under deploy/k8s/ that runs it (`serve` is bi and ai).
 repo = "https://github.com/NHSWD/lakehouse-lab"
 
 [[group]]
@@ -26,6 +27,7 @@ name = "Observe"
 id = "superset"
 name = "Superset"
 group = "analyse"
+realm = "serve"
 port = "superset"
 profile = "bi"
 probe = "/health"
@@ -41,6 +43,7 @@ links = [
 id = "chat"
 name = "Chat"
 group = "analyse"
+realm = "serve"
 port = "chat"
 profile = "ai"
 probe = "/_stcore/health"
@@ -52,6 +55,7 @@ vars = ["KEYCLOAK_PERSONA_PASSWORD_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_REGIONAL
 id = "jupyter"
 name = "JupyterLab"
 group = "analyse"
+realm = "etl"
 port = "oauth2-proxy-jupyter"
 profile = "governance"
 probe = "/ping"
@@ -64,15 +68,16 @@ vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "JUPYTER_TOKEN"]
 id = "dagster"
 name = "Dagster"
 group = "build"
+realm = "etl"
 port = "oauth2-proxy-dagster"
 profile = "governance"
 probe = "/ping"
 needs = [{port = "dagster", probe = "/server_info"}]
-text = "Orchestration: assets, runs, schedules and checks."
+text = "Orchestration: assets, runs, schedules and checks. The dbt models and their lineage are assets here."
 hint = "Keycloak as data_engineer only."
 vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER"]
 links = [
-  {name = "Assets", path = "/assets"},
+  {name = "Assets and dbt lineage", path = "/assets"},
   {name = "Runs", path = "/runs"},
 ]
 
@@ -80,6 +85,7 @@ links = [
 id = "trino"
 name = "Trino"
 group = "build"
+realm = "core"
 port = "trino-https"
 profile = "core"
 scheme = "https"
@@ -94,6 +100,7 @@ command = "make trust-ca"
 id = "spark"
 name = "Spark UI"
 group = "build"
+realm = "etl"
 port = "spark-ui"
 profile = "etl"
 probe = "/"
@@ -104,6 +111,7 @@ hint = "No sign-in."
 id = "openmetadata"
 name = "OpenMetadata"
 group = "govern"
+realm = "governance"
 port = "openmetadata"
 profile = "governance"
 probe = "/api/v1/system/version"
@@ -115,10 +123,11 @@ vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_AN
 id = "keycloak"
 name = "Keycloak"
 group = "govern"
+realm = "governance"
 port = "keycloak"
 profile = "governance"
 probe = "/realms/master"
-text = "Single sign-on for every UI. Its ring shields the platform."
+text = "Single sign-on: it stands above the UIs it signs in. It says who you are; Trino and Polaris enforce what you may see."
 hint = "Admin console: the admin account. Account page: any persona."
 vars = ["KEYCLOAK_ADMIN_USER", "KEYCLOAK_ADMIN_PASSWORD"]
 links = [{name = "Account page (sign out, switch persona)", path = "/realms/lakehouse/account/"}]
@@ -127,6 +136,7 @@ links = [{name = "Account page (sign out, switch persona)", path = "/realms/lake
 id = "grafana"
 name = "Grafana"
 group = "observe"
+realm = "obs"
 port = "grafana"
 profile = "obs"
 probe = "/api/health"
@@ -144,10 +154,22 @@ links = [
 id = "prometheus"
 name = "Prometheus"
 group = "observe"
+realm = "obs"
 port = "prometheus"
 profile = "obs"
 probe = "/-/ready"
-text = "Metrics and scrape targets behind Grafana."
+text = "Collects CPU and memory of every pod, and the engines' own metrics, for Grafana."
+hint = "No sign-in."
+
+[[service]]
+id = "seaweedfs-master"
+name = "SeaweedFS"
+group = "build"
+realm = "core"
+port = "seaweedfs-master"
+profile = "core"
+probe = "/cluster/status"
+text = "The object store that holds the raw files and the tables. Its status page shows the cluster and volumes."
 hint = "No sign-in."
 
 # Endpoints for programs, listed in a table below the UIs.
@@ -189,15 +211,6 @@ text = "Object storage. This key reaches the raw-file and checkpoint buckets."
 vars = ["S3_ACCESS_KEY", "S3_SECRET_KEY"]
 
 [[endpoint]]
-id = "seaweedfs-master"
-name = "SeaweedFS master"
-port = "seaweedfs-master"
-profile = "core"
-probe = "/cluster/status"
-text = "Storage cluster status."
-hint = "No credential."
-
-[[endpoint]]
 id = "seaweedfs-filer"
 name = "SeaweedFS filer"
 port = "seaweedfs-filer"
@@ -212,7 +225,6 @@ name = "Cube API"
 port = "cube-api"
 profile = "bi"
 probe = "/readyz"
-map = true # also a node of the map: it is on the data path
 text = "The semantic layer's REST API: the governed metrics."
 vars = ["CUBE_API_SECRET"]
 
@@ -225,60 +237,107 @@ scheme = "postgresql"
 text = "Metadata databases. Not HTTP, so the page cannot check it."
 vars = ["POSTGRES_PASSWORD"]
 
-# Nodes of the map that are no service: the storage core (reachable when all it needs is) and the sources, lit with
-# the service that reads them.
-[[node]]
-id = "iceberg"
-name = "Iceberg"
-text = "Bronze, silver and gold tables: Polaris catalog on SeaweedFS storage."
-needs = ["polaris-api", "seaweedfs-s3"]
-
-[[node]]
-id = "sources"
-name = "Sources"
-text = "Order files, a shop REST API and a clickstream."
-follows = "spark"
-
-# The data paths of the map. A path carries pulses while both of its ends are reachable.
-[[link]]
-from = "sources"
-to = "spark"
-
+# The lines of the map join the web UIs, after docs/architecture.md and deploy/k8s/obs/prometheus.yml.tmpl. Without a
+# `kind`, data goes that way (pulses while both ends are reachable). `meta`: metadata and control. `metrics`: a service's
+# own metrics and Grafana's source; the page also draws a line from the selected service to Prometheus, which collects the
+# CPU and memory of every pod. `signin`: Keycloak signs the user in. Steps without a UI (the tables, Cube) are passed over.
 [[link]]
 from = "spark"
-to = "iceberg"
+to = "seaweedfs-master"
 
 [[link]]
-from = "iceberg"
+from = "seaweedfs-master"
 to = "trino"
 
 [[link]]
-from = "trino"
-to = "cube-api"
+from = "seaweedfs-master"
+to = "jupyter"
 
 [[link]]
-from = "cube-api"
+from = "spark"
+to = "jupyter"
+
+[[link]]
+from = "trino"
+to = "jupyter"
+
+[[link]]
+from = "trino"
 to = "superset"
 
 [[link]]
-from = "cube-api"
+from = "trino"
 to = "chat"
 
 [[link]]
 from = "dagster"
 to = "spark"
+kind = "meta"
 
 [[link]]
-from = "jupyter"
-to = "iceberg"
+from = "dagster"
+to = "trino"
+kind = "meta"
 
 [[link]]
 from = "openmetadata"
 to = "trino"
+kind = "meta"
+
+[[link]]
+from = "trino"
+to = "prometheus"
+kind = "metrics"
+
+[[link]]
+from = "seaweedfs-master"
+to = "prometheus"
+kind = "metrics"
+
+[[link]]
+from = "dagster"
+to = "prometheus"
+kind = "metrics"
 
 [[link]]
 from = "prometheus"
 to = "grafana"
+kind = "metrics"
+
+[[link]]
+from = "keycloak"
+to = "superset"
+kind = "signin"
+
+[[link]]
+from = "keycloak"
+to = "chat"
+kind = "signin"
+
+[[link]]
+from = "keycloak"
+to = "jupyter"
+kind = "signin"
+
+[[link]]
+from = "keycloak"
+to = "dagster"
+kind = "signin"
+
+[[link]]
+from = "keycloak"
+to = "trino"
+kind = "signin"
+
+[[link]]
+from = "keycloak"
+to = "openmetadata"
+kind = "signin"
+
+[[link]]
+from = "keycloak"
+to = "grafana"
+kind = "signin"
 
 [[doc]]
 name = "README"
