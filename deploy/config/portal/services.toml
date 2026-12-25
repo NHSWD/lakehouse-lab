@@ -5,71 +5,75 @@
 # answers even when the server behind it is gone. `vars` are .env variable names: the page holds no secret.
 
 # The page is a plant of `plant.width` by `plant.height` units. `x`, `y` place the middle of a machine and `shape` is
-# how plant.js draws it (a `sign` names an area). A `fixture` is a machine without a UI (a source, a tank), a `zone` a marked floor area (amber while
+# how plant.js draws it (a `sign` names an area). A `fixture` is a machine without a UI (a source, a tank), a `zone` a facility of the site (amber while
 # the UI in `of` does not answer). `short` and `who` head a UI's card; `text` and `hint` follow.
 repo = "https://github.com/NHSWD/lakehouse-lab"
 
 [plant]
 width = 1440
-height = 820
+height = 860
 
+# The facilities of the site. A `name` heads a zone, a `caption` is a plate at `cx`, `cy`.
 [[zone]]
-name = "Intakes"
+caption = "Goods in"
+cx = 98
+cy = 128
 x = 14
-y = 40
+y = 100
 w = 168
-h = 660
+h = 596
 tone = "intake"
 
 [[zone]]
-name = "Outlets"
+caption = "Dispatch"
+cx = 1325
+cy = 128
 x = 1225
-y = 40
+y = 100
 w = 200
-h = 660
+h = 596
 tone = "outlet"
 
 [[zone]]
-name = ""
+caption = "Governance: gatehouse and records"
+cx = 186
+cy = 728
 x = 14
-y = 722
-w = 1411
-h = 86
+y = 712
+w = 697
+h = 136
 tone = "govern"
 
 [[zone]]
-name = "Govern"
-x = 40
-y = 740
-w = 120
-h = 50
-tone = "govern"
-
-[[zone]]
-name = "Observe"
-x = 800
-y = 740
-w = 120
-h = 50
+caption = "Control room"
+cx = 805
+cy = 728
+x = 727
+y = 712
+w = 698
+h = 136
 tone = "observe"
 
 [[zone]]
-name = ""
-caption = "Orchestrated by Dagster: loads, dbt, maintenance"
+caption = "Production hall, scheduled by Dagster"
+cx = 386
+cy = 128
 of = "dagster"
-x = 196
-y = 130
-w = 804
-h = 460
+x = 198
+y = 100
+w = 1011
+h = 596
 tone = "process"
 
 [[zone]]
-name = ""
+caption = "Storage and inventory"
+cx = 990
+cy = 662
 of = "seaweedfs-master"
 x = 360
 y = 373
-w = 630
-h = 190
+w = 750
+h = 310
 tone = "farm"
 
 [[fixture]]
@@ -156,8 +160,8 @@ text = "Tables ready for questions."
 # Shown dashed: a UI that is wanted and not built yet.
 [[planned]]
 name = "Audit log"
-x = 630
-y = 770
+x = 552
+y = 790
 text = "Planned: issue #433"
 
 [[service]]
@@ -216,8 +220,8 @@ vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "JUPYTER_TOKEN"]
 [[service]]
 id = "dagster"
 name = "Dagster"
-x = 790
-y = 130
+x = 1100
+y = 128
 shape = "sign"
 tone = "process"
 short = "Runs pipelines, shows lineage"
@@ -289,9 +293,9 @@ hint = "No sign-in."
 [[service]]
 id = "openmetadata"
 name = "OpenMetadata"
-x = 440
-y = 770
-shape = "desk"
+x = 362
+y = 790
+shape = "archive"
 tone = "govern"
 short = "Catalog, lineage, quality"
 who = "any persona"
@@ -305,9 +309,9 @@ vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_AN
 [[service]]
 id = "keycloak"
 name = "Keycloak"
-x = 250
-y = 770
-shape = "desk"
+x = 172
+y = 790
+shape = "gate"
 tone = "govern"
 short = "Sign-in for the platform"
 who = "admin or own account"
@@ -322,9 +326,9 @@ links = [{name = "Account page (sign out, switch persona)", path = "/realms/lake
 [[service]]
 id = "grafana"
 name = "Grafana"
-x = 1000
-y = 770
-shape = "desk"
+x = 981
+y = 790
+shape = "screens"
 tone = "observe"
 short = "Platform health"
 who = "not business user"
@@ -344,9 +348,9 @@ links = [
 [[service]]
 id = "prometheus"
 name = "Prometheus"
-x = 1190
-y = 770
-shape = "desk"
+x = 1171
+y = 790
+shape = "radar"
 tone = "observe"
 short = "Raw metrics"
 who = "no sign-in"
@@ -375,8 +379,8 @@ hint = "No sign-in."
 id = "polaris"
 name = "Polaris"
 x = 790
-y = 625
-shape = "tower"
+y = 628
+shape = "registry"
 tone = "store"
 short = "Iceberg catalog: which files make a table"
 who = "API only, no web page"
@@ -435,112 +439,97 @@ scheme = "postgresql"
 text = "Metadata databases. Not HTTP, so the page cannot check it."
 vars = ["POSTGRES_PASSWORD"]
 
-# The lines that carry data, after docs/architecture.md: a `belt` (files and events) or a `pipe` (tables) along its
-# `path`, in the `tone` given.
+# The belts that carry data, after docs/architecture.md, each along its `path`. The `tone` picks what rides it: raw
+# material, bronze, silver, gold or, for a query and an outlet, packed goods.
 [[link]]
 from = "gen"
 to = "raw"
-kind = "belt"
 tone = "intake"
 path = [[90, 230], [390, 230], [390, 450]]
 
 [[link]]
 from = "api"
 to = "dlt"
-kind = "belt"
-tone = "signin"
+tone = "intake"
 path = [[90, 420], [250, 420]]
 
 [[link]]
 from = "dlt"
 to = "raw"
-kind = "belt"
 tone = "process"
 path = [[250, 420], [330, 420], [330, 450], [420, 450]]
 
 [[link]]
 from = "clicks"
 to = "rp"
-kind = "belt"
 tone = "stream"
 path = [[90, 640], [290, 640]]
 
 [[link]]
 from = "rp"
 to = "spark"
-kind = "belt"
 tone = "stream"
 path = [[290, 640], [500, 640], [500, 290]]
 
 [[link]]
 from = "raw"
 to = "spark"
-kind = "pipe"
 tone = "raw"
 path = [[450, 450], [545, 450], [545, 290]]
 
 [[link]]
 from = "spark"
 to = "bronze"
-kind = "pipe"
 tone = "bronze"
 path = [[565, 290], [650, 290], [650, 450]]
 
 [[link]]
 from = "bronze"
 to = "trino"
-kind = "pipe"
 tone = "bronze"
 path = [[680, 450], [730, 450], [730, 275]]
 
 [[link]]
 from = "trino"
 to = "silver"
-kind = "pipe"
 tone = "silver"
 path = [[790, 275], [790, 450]]
 
 [[link]]
 from = "silver"
 to = "gold"
-kind = "pipe"
 tone = "silver"
 path = [[790, 450], [930, 450]]
 
 [[link]]
 from = "gold"
 to = "trino"
-kind = "pipe"
 tone = "gold"
 path = [[930, 450], [930, 330], [850, 330], [850, 275]]
 
 [[link]]
 from = "trino"
 to = "cube"
-kind = "pipe"
 tone = "query"
 path = [[790, 258], [1070, 258]]
 
 [[link]]
 from = "cube"
 to = "superset"
-kind = "belt"
 tone = "outlet"
 path = [[1070, 275], [1190, 275], [1190, 190], [1310, 190]]
 
 [[link]]
 from = "cube"
 to = "chat"
-kind = "belt"
 tone = "outlet"
 path = [[1070, 275], [1190, 275], [1190, 350], [1310, 350]]
 
 [[link]]
 from = "trino"
 to = "jupyter"
-kind = "belt"
 tone = "query"
-path = [[820, 300], [1010, 300], [1010, 530], [1310, 530]]
+path = [[820, 300], [994, 300], [994, 530], [1310, 530]]
 
 [[doc]]
 name = "README"

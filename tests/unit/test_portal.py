@@ -55,7 +55,10 @@ def test_every_line_carries_data_between_known_machines():
     known = {m["id"] for m in CATALOGUE["service"] + CATALOGUE["fixture"]}
     for link in CATALOGUE["link"]:
         assert {link["from"], link["to"]} <= known, link
-        assert link["kind"] in ("belt", "pipe") and len(link["path"]) > 1, link
+        assert len(link["path"]) > 1, link
+    tones = (ROOT / "deploy/config/portal/plant.js").read_text().split("const TONES = {")[1].split("}")[0]
+    for part in [*CATALOGUE["link"], *CATALOGUE["zone"], *CATALOGUE["service"], *CATALOGUE["fixture"]]:
+        assert f'{part["tone"]}: "#' in tones, part
     services = {s["id"] for s in CATALOGUE["service"]}
     assert {z["of"] for z in CATALOGUE["zone"] if "of" in z} <= services
 

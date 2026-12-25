@@ -43,7 +43,7 @@ main { flex: 1; min-width: 0; align-self: center; width: 100%; }
 .tone-observe { --tone: #b5a075; }
 
 /* the plant: the canvas draws, the nodes over it are the links; plant.js places them in percent of the canvas */
-#plant { position: relative; }
+#plant { position: relative; max-width: calc((100vh - 140px) * 1440 / 860); margin: 0 auto; }
 #plant canvas { display: block; width: 100%; aspect-ratio: var(--ratio, 1440 / 820); }
 .node { position: absolute; left: var(--x); top: var(--y); width: var(--w); height: var(--h); }
 .node:hover, .node:focus-within { z-index: 5; }
@@ -89,16 +89,6 @@ button.open { cursor: copy; }
 .fix { display: none; }
 [data-state="down"] .fix { display: flex; flex-direction: column; align-items: flex-start; }
 .fix .copy { color: var(--amber); background: none; border: 1px dashed var(--amber); }
-.body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 22px; }
-aside { display: flex; flex-direction: column; gap: 8px; border-left: 1px solid var(--line); padding-left: 18px; }
-aside h2 { font: 400 12px var(--display); letter-spacing: 0.4em; text-transform: uppercase; color: var(--cyan); text-shadow: 0 0 12px var(--cyan); }
-aside > p { font-size: 11px; color: var(--mute); }
-#ports { display: flex; flex-direction: column; gap: 8px; list-style: none; }
-#ports li { border: 1px solid var(--line); background: rgba(8, 10, 26, 0.85); padding: 8px 11px 9px; font-size: 11.5px; }
-#ports li:hover { border-color: var(--cyan); }
-#ports h3 { display: flex; align-items: center; gap: 8px; font: 400 12px var(--display); color: var(--ice); }
-#ports .role { margin: 1px 0 0; font-size: 11px; }
-#ports .copy { display: flex; justify-content: space-between; width: 100%; margin-top: 5px; overflow-wrap: anywhere; }
 footer { font-size: 11px; color: var(--mute); }
 
 dialog { width: min(640px, calc(100vw - 24px)); margin-top: 12vh; padding: 0; color: var(--text); background: rgba(14, 12, 38, 0.97); border: 1px solid rgba(200, 235, 255, 0.45); border-radius: 4px 20px 4px 20px; box-shadow: 0 0 60px -10px rgba(120, 190, 255, 0.6); }
@@ -114,11 +104,11 @@ dialog::backdrop { background: rgba(3, 2, 10, 0.7); backdrop-filter: blur(3px); 
 #toast:not(:empty) { padding: 8px 16px; background: #14123a; border: 1px solid var(--ice); border-radius: 6px; color: var(--ice); }
 
 @media (max-width: 1250px) {
-  .body { grid-template-columns: minmax(0, 1fr); }
   aside { border: 0; padding: 0; }
   #ports { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 }
 @media (max-width: 1000px) {
+  #plant { max-width: none; }
   header { flex-wrap: wrap; }
   .readiness { margin-left: 0; }
   /* too narrow for the plant: the machines with a UI as a list, their cards open */

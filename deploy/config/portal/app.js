@@ -28,13 +28,13 @@
   /* The state of every entry, by id. */
   function states(data, results) {
     const out = {};
-    for (const item of [...data.services, ...data.endpoints]) out[item.id] = stateOf(item, results);
+    for (const item of data.services) out[item.id] = stateOf(item, results);
     return out;
   }
 
-  /* "N of M reachable" over every entry that is checked. */
+  /* "N of M reachable" over every UI that is checked. */
   function summary(data, byId) {
-    const checked = [...data.services, ...data.endpoints].filter((i) => i.probe);
+    const checked = data.services.filter((i) => i.probe);
     return { up: checked.filter((i) => byId[i.id] === "up").length, total: checked.length };
   }
 
@@ -186,26 +186,8 @@
     );
   }
 
-  function endpointCard(endpoint) {
-    const address = serviceUrl(endpoint);
-    const state = endpoint.probe ? "checking" : "unchecked";
-    const button = el("button", { type: "button", className: "copy" }, el("code", {}, address), el("span", {}, "copy"));
-    button.addEventListener("click", () => copy(address));
-    return el(
-      "li",
-      { "data-id": endpoint.id, "data-state": state },
-      el("h3", {}, el("i", { className: "led" }), endpoint.name, el("span", { className: "timing" }, LABELS[state])),
-      el("p", {}, endpoint.text),
-      endpoint.hint ? el("p", { className: "role" }, endpoint.hint) : null,
-      button,
-      varList(endpoint),
-      endpoint.probe ? fix(endpoint) : null,
-    );
-  }
-
   function render(data) {
     $("nodes").append(...data.services.map(node));
-    $("ports").append(...data.endpoints.map(endpointCard));
   }
 
   /* ---- the command bar ---- */
@@ -291,7 +273,7 @@
     const results = {};
     const times = {}; // probe URL -> ms, null without an answer
     const history = {};
-    const items = [...data.services, ...data.endpoints];
+    const items = data.services;
     const urls = [...new Set(items.flatMap(probeUrls))];
     let running = false;
 
@@ -327,7 +309,6 @@
         const node = document.querySelector(`[data-id="${item.id}"]`);
         node.querySelector(".timing").textContent = ms === null ? "offline" : `${ms} ms`;
         const line = node.querySelector("polyline");
-        if (!line) continue; // an endpoint has no reply-time line
         history[item.id] = [...(history[item.id] || []), ms ?? 0].slice(-20);
         line.setAttribute("points", sparkline(history[item.id], 74, 14));
       }

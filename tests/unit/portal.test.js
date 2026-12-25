@@ -43,11 +43,11 @@ test("checking, reachable, not reachable and not checked", () => {
   assert.equal(app.stateOf(dagster, { [proxy]: true, [server]: false }), "down");
 });
 
-test("every entry has a state, and only checked entries are counted", () => {
-  const byId = app.states(data, { ...up(spark, data.endpoints[0]), [app.probeUrls(data.services[2])[0]]: false });
+test("every UI has a state; endpoints are not on the page, so not counted", () => {
+  const byId = app.states(data, { ...up(spark), [app.probeUrls(data.services[2])[0]]: false });
   assert.equal(byId.spark, "up");
   assert.equal(byId.superset, "down");
-  assert.deepEqual(app.summary(data, byId), { up: 2, total: 4 });
+  assert.deepEqual(app.summary(data, byId), { up: 1, total: 3 });
 });
 
 test("a card that is not reachable names the commands of its profiles", () => {
