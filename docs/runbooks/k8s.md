@@ -50,6 +50,18 @@ kubectl --context minikube get clusterissuer lakehouse-ca
 kubectl --context minikube -n lakehouse-cert-manager get secret lakehouse-ca -o 'jsonpath={.data.tls\.crt}' \
   | base64 -d | openssl x509 -noout -fingerprint -sha256
 ```
+### Trust the CA in a browser
+Without this, a browser warns on Trino's web UI (https://localhost:8443/ui/, with `make forward` running). On macOS:
+```sh
+make trust-ca    # adds deploy/config/tls/ca.pem to your login keychain, for TLS only; macOS may ask for your password
+```
+Nothing runs it for you. The CA's name constraints limit what its key could sign to `localhost`, `127.0.0.1` and Trino's
+in-cluster names. A new cluster has a new CA: remove the old one, then run it again. To remove every lab CA:
+```sh
+security find-certificate -a -c lakehouse-ca -Z ~/Library/Keychains/login.keychain-db | awk '/SHA-1/ {print $NF}' \
+  | while read -r sha; do security delete-certificate -Z "$sha" -t ~/Library/Keychains/login.keychain-db; done
+```
+
 `make down` removes the release and keeps the CRDs, the CA objects, Trino's Certificate and the Secrets.
 
 The first `make up` after the move to cert-manager changes Trino's CA and deletes the old Secret `trino-tls`. Pass every

@@ -123,6 +123,33 @@ def test_generic_recipes_do_not_export_the_env_file_of_a_removed_stack(tmp_path)
     assert "LAKEHOUSE_ENV_FILE" in names  # the one deliberate export (secrets path override)
 
 
+def _trust_ca(tmp_path, ca):
+    """Runs the real recipe with a fake `security` on PATH: the test never touches a keychain."""
+    log = tmp_path / "security.log"
+    fake = tmp_path / "security"
+    fake.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{log}"\n')
+    fake.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "HOME": str(tmp_path)}
+    cmd = ["make", "-f", str(ROOT / "Makefile"), "trust-ca", f"CA_PEM={ca}"]
+    r = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    return r, log.read_text().splitlines() if log.exists() else []
+
+
+def test_trust_ca_adds_the_ca_to_the_login_keychain_for_tls_only(tmp_path):
+    ca = tmp_path / "ca.pem"
+    ca.write_text("public certificate\n")
+    r, argv = _trust_ca(tmp_path, ca)
+    assert r.returncode == 0, r.stderr
+    keychain = f"{tmp_path}/Library/Keychains/login.keychain-db"
+    assert argv == ["add-trusted-cert", "-r", "trustRoot", "-p", "ssl", "-k", keychain, str(ca)]
+
+
+def test_trust_ca_without_a_ca_file_changes_nothing(tmp_path):
+    r, argv = _trust_ca(tmp_path, tmp_path / "ca.pem")
+    assert r.returncode != 0 and "make up" in r.stdout
+    assert not argv
+
+
 def test_reset_refuses_without_confirmation(tmp_path):
     env = tmp_path / ".env"
     env.write_text("X=1\n")
