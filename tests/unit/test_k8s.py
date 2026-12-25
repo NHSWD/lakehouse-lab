@@ -675,6 +675,9 @@ def test_up_replaces_the_pods_after_a_failed_up_of_other_env(tmp_path, monkeypat
         "secrets    []    [lakehouse-secrets]    [get]",
         "secrets.*    []    []    [watch]",
         "*.*    []    []    [*]",
+        "secrets    []    [lakehouse-ca]    [patch]",
+        "secrets    []    []    [update]",
+        "secrets    []    []    [deletecollection]",
     ],
 )
 def test_a_rule_that_reads_secrets_is_found(row):
@@ -704,19 +707,31 @@ def smoke(tmp_path, monkeypatch, answers):
     return k8s.Smoke(k8s.Cluster(runner=fake), ["core"])
 
 
+OWN_ROW = "secrets    []    [lh-cert-manager-webhook-ca]    [get list watch update]"
+
+
 @pytest.mark.parametrize(
-    "account,namespace,allowed",
+    "account,namespace,row,allowed",
     [
-        ("lh-cert-manager", "kube-system", True),
-        ("lh-cert-manager-cainjector", "lakehouse-core", True),
-        ("lh-cert-manager-webhook", "lakehouse-cert-manager", True),
-        ("lh-cert-manager-webhook", "lakehouse-core", False),
-        ("default", "lakehouse-cert-manager", False),
+        ("lh-cert-manager", "kube-system", "secrets    []    []    [get]", True),
+        ("lh-cert-manager-cainjector", "lakehouse-core", "secrets    []    []    [get]", True),
+        ("lh-cert-manager-webhook", "lakehouse-cert-manager", OWN_ROW, True),
+        ("lh-cert-manager-webhook", "lakehouse-core", OWN_ROW, False),
+        ("lh-cert-manager-webhook", "lakehouse-cert-manager", "secrets    []    []    [get]", False),
+        ("lh-cert-manager-webhook", "lakehouse-cert-manager", "secrets    []    [lakehouse-ca]    [get]", False),
+        (
+            "lh-cert-manager-webhook",
+            "lakehouse-cert-manager",
+            "secrets    []    [lh-cert-manager-webhook-ca lakehouse-ca]    [get]",
+            False,
+        ),
+        ("lh-cert-manager-webhook", "lakehouse-cert-manager", "*.*    []    []    [*]", False),
+        ("default", "lakehouse-cert-manager", OWN_ROW, False),
     ],
 )
-def test_only_cert_manager_may_read_secrets(account, namespace, allowed):
-    assert may_read_secrets(("lakehouse-cert-manager", account), namespace) is allowed
-    assert not may_read_secrets(("lakehouse-core", account), namespace)
+def test_only_cert_manager_may_read_secrets(account, namespace, row, allowed):
+    assert may_read_secrets(("lakehouse-cert-manager", account), namespace, row) is allowed
+    assert not may_read_secrets(("lakehouse-core", account), namespace, row)
 
 
 def test_smoke_checks_that_the_cluster_issuer_is_ready(tmp_path, monkeypatch, capsys):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 
 from .. import encryption
 from ..common import CERT_MANAGER, NODE, NS_PREFIX, ns
@@ -11,24 +12,30 @@ from ..render import POD_SECURITY_LABELS
 from .base import SmokeBase, script
 
 # cert-manager issues into Secrets, so its accounts read them (ADR-0015 "Cost to security"): the controller and
-# cainjector in every namespace, the webhook only the one that holds its own certificate
+# cainjector all of them, the webhook only the Secret with the CA of its own certificate, not the lab CA's key
 CA_HOME = ns(CERT_MANAGER)
 CA_CLUSTER_READERS = {(CA_HOME, "lh-cert-manager"), (CA_HOME, "lh-cert-manager-cainjector")}
-CA_OWN_READERS = {(CA_HOME, "lh-cert-manager-webhook")}
+CA_WEBHOOK = (CA_HOME, "lh-cert-manager-webhook")
+CA_WEBHOOK_SECRET = "lh-cert-manager-webhook-ca"
 
 
-def may_read_secrets(account: tuple[str, str], namespace: str) -> bool:
-    return account in CA_CLUSTER_READERS or (account in CA_OWN_READERS and account[0] == namespace)
+def may_read_secrets(account: tuple[str, str], namespace: str, row: str) -> bool:
+    """Whether `account` may hold `row`, one of `secret_readers`, in `namespace`."""
+    if account in CA_CLUSTER_READERS:
+        return True
+    names = re.findall(r"\[(.*?)\]", row)[-2].split()  # the columns end with [resource names] [verbs]
+    return account == CA_WEBHOOK and namespace == CA_HOME and names == [CA_WEBHOOK_SECRET]
 
 
 def secret_readers(can_i_list: str) -> list[str]:
-    """Rows of `kubectl auth can-i --list` that let the subject read Secrets, also by resource name or wildcard."""
+    """Rows of `kubectl auth can-i --list` that let the subject read Secrets, also by resource name or wildcard.
+    `update`, `patch` and `deletecollection` count: the API server answers them with the Secrets' data."""
     out = []
     for line in can_i_list.splitlines():
         words = line.split()
         if words and words[0] in ("secrets", "secrets.*", "*", "*.*"):
             verbs = line[line.rfind("[") + 1 :].rstrip("] ").split()
-            if {"get", "list", "watch", "*"} & set(verbs):
+            if {"get", "list", "watch", "update", "patch", "deletecollection", "*"} & set(verbs):
                 out.append(line.strip())
     return out
 
@@ -164,7 +171,7 @@ class SecuritySmoke(SmokeBase):
             if p["metadata"]["namespace"] in ours
             and p["spec"].get("serviceAccountName") != "prometheus"  # its scrape discovery calls the API
             and (p["metadata"]["namespace"], p["spec"].get("serviceAccountName")) not in CA_CLUSTER_READERS
-            and (p["metadata"]["namespace"], p["spec"].get("serviceAccountName")) not in CA_OWN_READERS
+            and (p["metadata"]["namespace"], p["spec"].get("serviceAccountName")) != CA_WEBHOOK
             and any(
                 "serviceAccountToken" in s
                 for v in p["spec"].get("volumes", [])
@@ -224,6 +231,6 @@ class SecuritySmoke(SmokeBase):
                 rules = self.c.kubectl("auth", "can-i", "--list", *who, "-n", n)
                 if "selfsubject" not in rules:
                     self.fail(f"cannot list the permissions of {subject}")
-                if (found := secret_readers(rules)) and not may_read_secrets((home, name), n):
+                if found := [r for r in secret_readers(rules) if not may_read_secrets((home, name), n, r)]:
                     self.fail(f"{subject} can read secrets in {n}: {found[0]}")
-        self.ok(f"of {len(accounts)} service accounts only those of cert-manager can get, list or watch secrets")
+        self.ok(f"of {len(accounts)} service accounts only those of cert-manager can read secrets")
