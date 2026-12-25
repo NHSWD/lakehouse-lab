@@ -247,6 +247,13 @@ class Cluster(Images, Metadata, Objects, Rollout):
         self.kubectl("-n", ns(CERT_MANAGER), *wait, "certificate/lakehouse-ca")
         self.kubectl(*wait, "clusterissuer/lakehouse-ca")
 
+    def ensure_trino_certificate(self) -> str:
+        """Apply Trino's Certificate, wait for it and give the host the CA; returns the CA certificate."""
+        path = self.root / "deploy" / "k8s" / CERT_MANAGER / "trino.yaml"
+        self.kubectl("apply", "--server-side", "--force-conflicts", "--field-manager=lakehouse-k8s", "-f", str(path))
+        self.kubectl("-n", ns("core"), "wait", "--for=condition=Ready", "--timeout=5m", "certificate/trino")
+        return self.write_host_ca()
+
     def mem_total(self) -> int:
         node = json.loads(self.kubectl("get", "node", NODE, "-o", "json"))
         v = node["status"]["capacity"]["memory"]
@@ -399,7 +406,6 @@ class Cluster(Images, Metadata, Objects, Rollout):
             self.check_chart_dependencies(profiles)
             self.start_minikube()
             self.guard()
-            self.check_trino_tls()  # before ensure_env_file, whose gen_env would create a new pair
             self.ensure_env_file()  # before anything in the cluster changes
             self.enable_metrics()
         if not self.secrets_encrypted():
@@ -483,6 +489,14 @@ class Cluster(Images, Metadata, Objects, Rollout):
                 self.save_rollout(record)
                 if p == CERT_MANAGER:
                     self.ensure_ca()
+                    trust = self.trust_objects(profiles, self.ensure_trino_certificate())
+                    # as above: forget first, so that a failed `up` still replaces the clients of a changed CA
+                    for namespace, new in env_digests(trust).items():
+                        started = record["env"].get(namespace, {})
+                        record["env"][namespace] = {n: d for n, d in started.items() if new.get(n, d) == d}
+                        digests.setdefault(namespace, {}).update(new)
+                    self.save_rollout(record)
+                    self.apply(*trust)
         with step("final wait"):
             self.kubectl(
                 "-n",
@@ -523,13 +537,12 @@ class Cluster(Images, Metadata, Objects, Rollout):
                 self.kubectl("-n", namespace, "delete", "networkpolicy", name, "--ignore-not-found")
 
     def remove_shared_secrets(self, profiles: Sequence[str]) -> None:
-        """Delete what clusters from before per-workload Secrets still hold: the all-keys `lakehouse-secrets`, and the
-        Trino key pair outside core. A release this `up` did not upgrade still reads them, so it keeps them."""
+        """Delete what earlier installs still hold: the all-keys `lakehouse-secrets`, and `trino-tls`, the Trino key
+        pair from before cert-manager. A release this `up` did not upgrade still reads them, so it keeps them."""
         for p in SUPPORTED:
             if p not in profiles and self.helm("list", "-n", ns(p), "-q").strip():
                 continue
-            names = ["lakehouse-secrets"] + (["trino-tls"] if p != "core" else [])
-            self.kubectl("-n", ns(p), "delete", "secret", *names, "--ignore-not-found")
+            self.kubectl("-n", ns(p), "delete", "secret", "lakehouse-secrets", "trino-tls", "--ignore-not-found")
 
     def refresh_lib(self, chart: Path) -> None:
         """Package deploy/k8s/lib into `chart` again: helm renders that copy, not the source, and the version of the

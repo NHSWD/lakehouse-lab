@@ -34,7 +34,7 @@ from tests.e2e import stack
 
 ROOT = Path(__file__).resolve().parents[2]
 DASHBOARDS = ROOT / "deploy" / "config" / "grafana" / "dashboards"
-PEM = ROOT / "deploy" / "config" / "trino" / "tls" / "ca.pem"
+PEM = ROOT / "deploy" / "config" / "tls" / "ca.pem"
 PERSONAS = ("data_engineer", "analyst", "regional_analyst", "data_scientist", "business_user")
 PARTS = ("parity", "rest", "audit", "grafana", "ram")
 # cube -> (governed measures, the same numbers written by hand on gold)

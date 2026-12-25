@@ -15,6 +15,9 @@ class CoreSmoke(SmokeBase):
         """The lab CA can sign (ADR-0015)."""
         self.c.kubectl("wait", "--for=condition=Ready", "clusterissuer/lakehouse-ca", "--timeout=120s")
         self.ok("ClusterIssuer lakehouse-ca is Ready")
+        wait = ("wait", "--for=condition=Ready", "certificate/trino", "--timeout=120s")
+        self.c.kubectl("-n", ns("core"), *wait)
+        self.ok("Certificate trino is Ready")
 
     def core(self) -> None:
         self.c.kubectl("-n", ns("core"), "wait", "--for=condition=available", "deployment", "--all", "--timeout=300s")

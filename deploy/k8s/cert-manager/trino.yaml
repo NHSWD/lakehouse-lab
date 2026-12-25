@@ -1,0 +1,15 @@
+# Trino's certificate (ADR-0015 "CA setup"), signed by the lab CA of ca.yaml; the names must be inside its constraints.
+# Trino rereads the Secret's files, so a renewal needs no restart. `make down` leaves it and its Secret.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: trino, namespace: lakehouse-core}
+spec:
+  secretName: trino-cert
+  duration: 2160h # 90 days
+  renewBefore: 720h # 30 days
+  privateKey: {algorithm: ECDSA, size: 256, encoding: PKCS8} # Trino reads PKCS8 only
+  usages: [digital signature, server auth]
+  additionalOutputFormats: [{type: CombinedPEM}] # tls-combined.pem, Trino's keystore
+  dnsNames: [localhost, trino, trino.lakehouse-core.svc, trino.lakehouse-core.svc.cluster.local]
+  ipAddresses: [127.0.0.1]
+  issuerRef: {name: lakehouse-ca, kind: ClusterIssuer, group: cert-manager.io}

@@ -1,7 +1,7 @@
 """Trino access for the code-location container (ADR-0006 s3, issue #148).
 
 Every client logs in to Keycloak with its own service account (client credentials, secret from `.env`) and talks HTTPS
-with the generated certificate, verified. Stdlib plus `trino`.
+with its certificate verified. Stdlib plus `trino`.
 """
 
 from __future__ import annotations

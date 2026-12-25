@@ -408,10 +408,11 @@ def test_up_removes_the_shared_secrets_except_where_an_old_release_still_runs(tm
     def removed(calls):
         return {a[a.index("-n") + 1]: a[a.index("secret") + 1 : -1] for a in calls if "delete" in a and "secret" in a}
 
-    assert removed(up_calls(tmp_path, monkeypatch, "lh-x\n")) == {"lakehouse-core": ["lakehouse-secrets"]}
+    old = ["lakehouse-secrets", "trino-tls"]  # the latter: Trino's key pair from before cert-manager
+    assert removed(up_calls(tmp_path, monkeypatch, "lh-x\n")) == {"lakehouse-core": old}
     gone = removed(up_calls(tmp_path, monkeypatch, ""))
     assert set(gone) == {k8s.ns(p) for p in k8s.SUPPORTED}
-    assert gone["lakehouse-ai"] == ["lakehouse-secrets", "trino-tls"]
+    assert gone["lakehouse-ai"] == gone["lakehouse-core"] == old
 
 
 def test_up_replaces_no_pod_of_a_new_release(tmp_path, monkeypatch):
@@ -547,6 +548,62 @@ def test_up_replaces_the_pods_that_read_changed_env(tmp_path, monkeypatch):
     assert up_with_env(tmp_path, monkeypatch, "oauth2") == []
 
 
+def test_up_gives_the_clients_the_clusters_ca_before_their_releases_and_replaces_them_when_it_changes(
+    tmp_path, monkeypatch
+):
+    events, ca = [], ["-----BEGIN CERTIFICATE-----\nold\n"]
+    volume = {"name": "trino-ca", "secret": {"secretName": "trino-ca"}}
+    owner = {"ownerReferences": [{"kind": "ReplicaSet"}]}
+    client = {"metadata": {"name": "client-1"} | owner, "spec": {"volumes": [volume], "containers": [{"image": "x"}]}}
+
+    def fake(argv, stdin, timeout):
+        if argv[0] == "helm" and "list" in argv:
+            return 0, "lh-x\n", ""
+        if argv[0] == "helm" and "upgrade" in argv:
+            events.append(("release", argv[argv.index("upgrade") + 2]))
+        if "trino-cert" in argv:
+            return 0, base64.b64encode(ca[0].encode()).decode(), ""
+        if "pods" in argv:
+            return 0, json.dumps({"items": [client]}), ""
+        if "delete" in argv and "pod" in argv:
+            events.append(("delete", argv[argv.index("pod") + 1]))
+        return 0, "Running" if "status" in argv else "", ""
+
+    env = tmp_path / ".env"
+    env.write_text("POLARIS_CATALOG=lakehouse\n")
+    monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
+    c = k8s.Cluster(runner=fake)
+    c.root = tmp_path  # up writes the host's CA there
+    for name in ("guard", "pin_recreate", "ensure_env_file", "ensure_ca", "refresh_lib", "check_chart_dependencies"):
+        monkeypatch.setattr(c, name, lambda *a: None)
+    for name in ("start_minikube", "enable_metrics", "ensure_om_jwt_keys", "ensure_polaris_token_keys"):
+        monkeypatch.setattr(c, name, lambda *a: None)
+    monkeypatch.setattr(c, "secrets_encrypted", lambda: True)
+    monkeypatch.setattr(c, "mem_total", lambda: 64 * GIB)
+    monkeypatch.setattr(c, "sync_images", lambda *a: {})
+    monkeypatch.setattr(c, "config_objects", lambda profiles: [])
+
+    def apply(*objs):
+        events.extend(("ca", o["metadata"]["namespace"]) for o in objs if o["metadata"].get("name") == "trino-ca")
+
+    monkeypatch.setattr(c, "apply", apply)
+    record = {"env": {}, "images": {}}
+    monkeypatch.setattr(c, "read_rollout", lambda: json.loads(json.dumps(record)))
+    monkeypatch.setattr(c, "save_rollout", lambda r: record.update(json.loads(json.dumps(r))))
+
+    def up():
+        events.clear()
+        c.up(["cert-manager", "etl"])
+        return events
+
+    first = up()
+    assert first.index(("ca", "lakehouse-etl")) < first.index(("release", "lh-etl"))
+    assert ("delete", "client-1") in first
+    assert ("delete", "client-1") not in up()
+    ca[0] = "-----BEGIN CERTIFICATE-----\nnew\n"
+    assert ("delete", "client-1") in up()
+
+
 def test_up_replaces_the_audit_writer_only_after_a_change_to_its_code(tmp_path, monkeypatch):
     up_with_env(tmp_path, monkeypatch, "none", releases="")
     assert up_with_env(tmp_path, monkeypatch, "none") == []
@@ -663,8 +720,13 @@ def test_only_cert_manager_may_read_secrets(account, namespace, allowed):
 
 
 def test_smoke_checks_that_the_cluster_issuer_is_ready(tmp_path, monkeypatch, capsys):
-    smoke(tmp_path, monkeypatch, {"wait --for=condition=Ready clusterissuer/lakehouse-ca": ""}).ca()
-    assert "ok: ClusterIssuer lakehouse-ca is Ready" in capsys.readouterr().out
+    answers = {
+        "wait --for=condition=Ready clusterissuer/lakehouse-ca": "",
+        "wait --for=condition=Ready certificate/trino": "",
+    }
+    smoke(tmp_path, monkeypatch, answers).ca()
+    out = capsys.readouterr().out
+    assert "ok: ClusterIssuer lakehouse-ca is Ready" in out and "ok: Certificate trino is Ready" in out
 
 
 def objects(*items):
@@ -1063,51 +1125,3 @@ def test_a_cluster_is_not_upgraded_without_the_env_file(tmp_path, monkeypatch):
     with pytest.raises(k8s.Refused, match="gone.env"):
         c.start_minikube()
     assert not [a for a in calls if "start" in a or "stop" in a]
-
-
-def tls_cluster(tmp_path, monkeypatch, installed: str, files: dict[str, str]) -> tuple[k8s.Cluster, list]:
-    """A cluster whose `trino-tls` Secret holds `installed`, seen from a checkout with these TLS files."""
-    (tmp_path / "deploy/k8s/core/charts").mkdir(parents=True)
-    tls = tmp_path / "deploy/config/trino/tls"
-    tls.mkdir(parents=True)
-    for name, text in files.items():
-        (tls / name).write_text(text)
-    env = tmp_path / ".env"
-    env.write_text("")
-    c, calls = cluster_with_charts(tmp_path, monkeypatch, "namespace/lakehouse-core\n", env)
-    answer = c.run
-
-    def run(argv, stdin, timeout):
-        rc, out, err = answer(argv, stdin, timeout)
-        return rc, base64.b64encode(installed.encode()).decode() if "trino-tls" in argv else out, err
-
-    c.run = run
-    return c, calls
-
-
-INSTALLED_TLS = {"trino.pem": "CERT\nKEY\n", "ca.pem": "CERT\n"}
-
-
-@pytest.mark.parametrize(
-    "files",
-    [
-        {},
-        {"trino.pem": "OTHER\nKEY\n", "ca.pem": "OTHER\n"},
-        {"trino.pem": INSTALLED_TLS["trino.pem"]},  # gen_env would make both anew
-        INSTALLED_TLS | {"ca.pem": "OTHER\n"},
-    ],
-)
-def test_up_refuses_to_replace_the_installed_trino_certificate(tmp_path, monkeypatch, files):
-    c, calls = tls_cluster(tmp_path, monkeypatch, INSTALLED_TLS["trino.pem"], files)
-    with pytest.raises(k8s.Refused) as e:
-        c.up(["core"])
-    assert "deploy/config/trino/tls" in str(e.value) and "LAKEHOUSE_ENV_FILE" in str(e.value)
-    assert "KEY\n" not in str(e.value)
-    changing = {"apply", "create", "delete", "patch", "upgrade", "enable", "build"}
-    assert not [a for a in calls if changing & set(a) or is_gen_env(a)]
-
-
-@pytest.mark.parametrize(("installed", "files"), [(INSTALLED_TLS["trino.pem"], INSTALLED_TLS), ("", {})])
-def test_up_goes_on_with_the_installed_trino_certificate_or_none_installed(tmp_path, monkeypatch, installed, files):
-    c, _ = tls_cluster(tmp_path, monkeypatch, installed, files)
-    c.check_trino_tls()

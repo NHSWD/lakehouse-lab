@@ -1,5 +1,6 @@
 """Images, port forwards, the command runner and the smaller commands of the K8s driver (scripts/kube/)."""
 
+import base64
 import json
 import socket
 import sys
@@ -201,8 +202,16 @@ def procs(monkeypatch):
     return started
 
 
+CA = "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----\n"
+
+
+def with_ca(argv, pem=CA):
+    """The answer of a cluster whose Secret trino-cert holds `pem` as ca.crt."""
+    return 0, base64.b64encode(pem.encode()).decode() if "trino-cert" in argv else "", ""
+
+
 def test_forwarding_binds_loopback_and_stops_every_process(tmp_path, monkeypatch, procs):
-    c, _ = cluster(tmp_path)
+    c, _ = cluster(tmp_path, with_ca)
     monkeypatch.setattr(forward, "listening", lambda port: bool(procs))  # free before the start, open after it
     with forward.forwarding(c, ["core"]):
         assert procs and not any(p.terminated for p in procs)
@@ -211,7 +220,7 @@ def test_forwarding_binds_loopback_and_stops_every_process(tmp_path, monkeypatch
 
 
 def test_a_forward_that_never_opens_is_refused_and_stopped(tmp_path, monkeypatch, procs):
-    c, _ = cluster(tmp_path)
+    c, _ = cluster(tmp_path, with_ca)
     monkeypatch.setattr(forward, "listening", lambda port: False)
     with pytest.raises(k8s.Refused, match="did not open port"):
         with forward.forwarding(c, ["core"], timeout=0):
@@ -220,12 +229,31 @@ def test_a_forward_that_never_opens_is_refused_and_stopped(tmp_path, monkeypatch
 
 
 def test_the_forward_command_stops_every_process_on_ctrl_c(tmp_path, monkeypatch, procs, capsys):
-    c, _ = cluster(tmp_path)
+    c, _ = cluster(tmp_path, with_ca)
     monkeypatch.setattr(c, "guard", lambda: None)
     monkeypatch.setattr(Proc, "wait", mock.Mock(side_effect=KeyboardInterrupt))
     assert forward.forward(c, ["core"]) == 0
     assert procs and all(p.terminated for p in procs)
     assert "http://127.0.0.1:" in capsys.readouterr().out
+    assert (tmp_path / "deploy/config/tls/ca.pem").read_text() == CA
+
+
+@pytest.mark.parametrize("pem", ["", CA + "-----BEGIN PRIVATE KEY-----\n"])
+def test_forwarding_without_a_ca_certificate_is_refused_and_writes_nothing(tmp_path, procs, pem):
+    c, _ = cluster(tmp_path, lambda argv: with_ca(argv, pem))
+    with pytest.raises(k8s.Refused, match="run make up"):
+        forward.start(c, ["core"])
+    assert not procs and not (tmp_path / "deploy/config/tls/ca.pem").exists()
+
+
+def test_trinos_certificate_is_applied_waited_for_and_its_ca_replaces_the_hosts(tmp_path):
+    c, calls = cluster(tmp_path, with_ca)
+    out = tmp_path / "deploy/config/tls/ca.pem"
+    out.parent.mkdir(parents=True)
+    out.write_text("of an earlier cluster")
+    assert c.ensure_trino_certificate() == out.read_text() == CA
+    assert calls[0][-1].endswith("deploy/k8s/cert-manager/trino.yaml")
+    assert calls[1][-1] == "certificate/trino"
 
 
 def test_listening_tells_an_open_port_from_a_closed_one():
@@ -273,3 +301,22 @@ def test_the_ca_has_the_settings_of_adr_0015():
     values = yaml.safe_load((ROOT / "deploy/k8s/cert-manager/values.yaml").read_text())["cert-manager"]
     assert values["global"]["leaderElection"]["namespace"] == common.ns("cert-manager")
     assert f"--namespace={common.ns('cert-manager')}" in values["cainjector"]["extraArgs"]
+
+
+def test_trinos_certificate_has_the_settings_of_adr_0015():
+    docs = yaml.safe_load_all((ROOT / "deploy/k8s/cert-manager/ca.yaml").read_text())
+    ca = next(d for d in docs if d["kind"] == "Certificate")
+    permitted = ca["spec"]["nameConstraints"]["permitted"]
+    cert = yaml.safe_load((ROOT / "deploy/k8s/cert-manager/trino.yaml").read_text())
+    assert cert["metadata"] == {"name": "trino", "namespace": common.ns("core")}
+    spec = cert["spec"]
+    assert spec["secretName"] == "trino-cert" and spec["issuerRef"]["name"] == "lakehouse-ca"
+    assert (spec["duration"], spec["renewBefore"]) == ("2160h", "720h")
+    assert spec["privateKey"] == {"algorithm": "ECDSA", "size": 256, "encoding": "PKCS8"}
+    assert spec["usages"] == ["digital signature", "server auth"]
+    assert spec["additionalOutputFormats"] == [{"type": "CombinedPEM"}]
+    assert spec["dnsNames"] == permitted["dnsDomains"] and spec["ipAddresses"] == ["127.0.0.1"]
+    config = (ROOT / "deploy/config/trino/config.properties").read_text()
+    for key in ("http-server.https.keystore", "internal-communication.https.keystore"):
+        assert f"{key}.path=/etc/trino/tls/tls-combined.pem\n" in config
+    assert "internal-communication.https.truststore.path=/etc/trino/tls/ca.crt\n" in config

@@ -100,11 +100,6 @@ NON_SECRET = {
 }
 
 
-@pytest.fixture(autouse=True)
-def _no_repo_tls(tmp_path, monkeypatch):
-    monkeypatch.setattr(gen_env, "TLS_DIR", tmp_path / "tls")
-
-
 def test_example_names_are_the_adr_contract():
     names = re.findall(r"^([A-Z][A-Z0-9_]*)=", (ROOT / ".env.example").read_text(), re.M)
     assert names == NAMES + list(NON_SECRET)  # the ADR secrets (0003 s4, 0005 s7), then the non-secret settings
@@ -149,28 +144,9 @@ def test_the_openmetadata_fernet_key_is_32_random_bytes_in_base64url():
     assert len(base64.urlsafe_b64decode(a)) == 32
 
 
-def test_tls_pem_is_created_once_with_the_sans(tmp_path):
-    openssl = pytest.importorskip("shutil").which("openssl")
-    if not openssl:
-        pytest.skip("needs openssl")
-    tls = tmp_path / "tls"
-    assert gen_env.main(["--env", str(tmp_path / ".env"), "--tls-dir", str(tls)]) == 0
-    pem = tls / "trino.pem"
-    text = pem.read_text()
-    assert "BEGIN CERTIFICATE" in text and "PRIVATE KEY" in text
-    ca = (tls / "ca.pem").read_text()
-    assert "PRIVATE KEY" not in ca and text.startswith(ca)  # the same certificate, without the key
-    assert sorted(p.name for p in tls.iterdir()) == ["ca.pem", "trino.pem"]  # temp files removed
-    assert gen_env.main(["--env", str(tmp_path / ".env"), "--tls-dir", str(tls)]) == 0
-    assert pem.read_text() == text  # never replaced
-    (tls / "ca.pem").unlink()  # a setup from before the split gave the key to clients: a new pair
-    assert gen_env.main(["--env", str(tmp_path / ".env"), "--tls-dir", str(tls)]) == 0
-    assert pem.read_text() != text and pem.read_text().startswith((tls / "ca.pem").read_text())
-
-
 def test_gitignore_covers_env():
     assert re.search(r"^\.env$", (ROOT / ".gitignore").read_text(), re.M)
-    assert re.search(r"^deploy/config/trino/tls/$", (ROOT / ".gitignore").read_text(), re.M)
+    assert re.search(r"^deploy/config/tls/$", (ROOT / ".gitignore").read_text(), re.M)
 
 
 HARD_CODED = re.compile(
@@ -251,22 +227,5 @@ def test_an_unreadable_template_is_a_usage_error_and_writes_no_env(tmp_path, cap
 def test_an_env_that_cannot_be_decoded_is_a_usage_error_and_stays(tmp_path, capsys):
     env = tmp_path / ".env"
     env.write_bytes(b"\xff\xfe")
-    assert gen_env.main(["--env", str(env), "--tls-dir", str(tmp_path / "tls")]) == 2
+    assert gen_env.main(["--env", str(env)]) == 2
     assert env.read_bytes() == b"\xff\xfe" and "cannot update" in capsys.readouterr().err
-
-
-def test_without_openssl_no_certificate_is_written(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(gen_env.shutil, "which", lambda name: None)
-    gen_env.ensure_tls(tmp_path / "tls")
-    assert not (tmp_path / "tls").exists() and "openssl not found" in capsys.readouterr().err
-
-
-def test_a_failing_openssl_leaves_no_key_behind(tmp_path, monkeypatch, capsys):
-    def fail(args, **_):
-        Path(args[args.index("-keyout") + 1]).write_text("partial key")
-        raise gen_env.subprocess.CalledProcessError(1, args)
-
-    monkeypatch.setattr(gen_env.shutil, "which", lambda name: "/usr/bin/openssl")
-    monkeypatch.setattr(gen_env.subprocess, "run", fail)
-    gen_env.ensure_tls(tmp_path)
-    assert not list(tmp_path.iterdir()) and "cannot create" in capsys.readouterr().err

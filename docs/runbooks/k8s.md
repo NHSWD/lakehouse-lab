@@ -23,10 +23,7 @@ On a cluster that already has an install, `make up` does not create a missing en
 looked for. Another checkout or worktree has its own default `.env`, so point it at the one that installed the cluster:
 `make up LAKEHOUSE_ENV_FILE=<that checkout>/.env`.
 
-Trino's certificate is in the git-ignored `deploy/config/trino/tls/` of each checkout. When the cluster holds one and
-this checkout's `trino.pem` and `ca.pem` are missing or differ, `make up` stops: copy both files from the checkout
-that last ran `make up` on the cluster. If they are lost, `kubectl --context minikube -n lakehouse-core delete secret trino-tls`, `make down`, then
-`make up` installs a new certificate.
+No TLS files travel between checkouts: the cluster issues and keeps them (see "cert-manager and the lab CA").
 
 Run `make deps` once per checkout or worktree, and again when a pinned chart version in `deploy/k8s/*/Chart.yaml` changes: `make up` does not
 fetch upstream charts. Changes to the own library chart `deploy/k8s/lib` need no `make deps` for the cluster, because
@@ -39,7 +36,13 @@ With `bi`, the verify scripts run against the forwarded ports: `uv run python -m
 
 ## cert-manager and the lab CA
 Every `make up` installs cert-manager into `lakehouse-cert-manager` before `core` and applies the CA of
-`deploy/k8s/cert-manager/ca.yaml` (ADR-0015). It issues no service certificate yet: Trino's is still the file above.
+`deploy/k8s/cert-manager/ca.yaml` (ADR-0015). From that CA it issues one service certificate, Trino's
+(`deploy/k8s/cert-manager/trino.yaml`, Secret `trino-cert`, 90 days, renewed 30 days before). Trino rereads it within
+about a minute of a renewal, without a restart.
+
+Clients get only the CA certificate: in the cluster as Secret `trino-ca`, on the host as the git-ignored
+`deploy/config/tls/ca.pem`, which `make up`, `make forward` and `make smoke` overwrite. Any checkout can run them.
+
 The CA key exists only in the Secret `lakehouse-ca`, which `make up` and `make down` keep; only `make reset` or
 `minikube delete` removes it, and the next cluster gets a new CA. Check it with:
 ```sh
@@ -47,7 +50,17 @@ kubectl --context minikube get clusterissuer lakehouse-ca
 kubectl --context minikube -n lakehouse-cert-manager get secret lakehouse-ca -o 'jsonpath={.data.tls\.crt}' \
   | base64 -d | openssl x509 -noout -fingerprint -sha256
 ```
-`make down` removes the release and keeps the CRDs, the CA objects and the Secrets.
+`make down` removes the release and keeps the CRDs, the CA objects, Trino's Certificate and the Secrets.
+
+The first `make up` after the move to cert-manager changes Trino's CA and deletes the old Secret `trino-tls`. Pass every
+installed profile, so that all clients get the new CA and are restarted. A checkout may still hold
+`deploy/config/trino/tls/` from before: nothing reads it, and it contains a private key, so delete it.
+
+To renew Trino's certificate now (the CA stays), ask cert-manager as `cmctl renew trino -n lakehouse-core` does:
+```sh
+kubectl --context minikube -n lakehouse-core patch certificate trino --subresource=status --type=merge -p \
+  '{"status":{"conditions":[{"type":"Issuing","status":"True","reason":"ManuallyTriggered","message":"manual","lastTransitionTime":"'"$(date -u +%FT%TZ)"'"}]}}'
+```
 
 ## Kubernetes version
 `KUBERNETES_VERSION` in `scripts/kube/common.py` (v1.37.0, ADR-0012). A new cluster gets it. An existing cluster is upgraded
@@ -89,13 +102,10 @@ the stored Secrets are ciphertext.
 
 ## Which workload holds which secret
 Each workload reads its own Secret `lakehouse-<workload>`; the key lists are in `scripts/kube/scoping.py`. A workload that
-needs a new value from `.env` gets it there. Only Trino holds its TLS key (`trino.pem`, Secret `trino-tls`, core); clients
-get the certificate (`ca.pem`, Secret `trino-ca`), on the host too.
+needs a new value from `.env` gets it there. Only Trino holds its TLS key (Secret `trino-cert`, core); clients
+get the CA certificate (`ca.pem`, Secret `trino-ca`), on the host too.
 
-A setup from before this split is moved by the next `make up`: it makes a new Trino key pair (a `trino.pem` without a
-`ca.pem` beside it was handed to clients) and deletes the old shared Secrets. Pass every installed profile, so that all
-clients get the new certificate. A second checkout that has only the old `trino.pem` needs both files from the checkout
-that started the stack.
+A setup from before this split is moved by the next `make up`, which deletes the old shared Secrets.
 
 ## Connections between pods
 Ingress is denied by default; `scripts/kube/network.py` lists who may call whom (ADR-0010, #328). A blocked connection
