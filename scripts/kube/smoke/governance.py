@@ -82,11 +82,15 @@ class GovernanceSmoke(SmokeBase):
         self.ok(f"OpenMetadata API answers on the host: {version}")
         self.openmetadata_sso("data_engineer")
 
-    def keycloak_sign_in(self, start: str, persona: str) -> tuple[int, str]:
-        """Signs a persona in the way the browser does; (status, URL) of the page the redirects end on."""
+    def keycloak_sign_in(
+        self, start: str, persona: str, jar: http.cookiejar.CookieJar | None = None
+    ) -> tuple[int, str]:
+        """Signs a persona in the way the browser does; (status, URL) of the page the redirects end on. A given `jar`
+        keeps the session's cookies."""
         # Keycloak marks its cookies Secure; a browser sends them to http://localhost, so this jar does too
-        policy = http.cookiejar.DefaultCookiePolicy(secure_protocols=("http", "https"))
-        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar(policy)))
+        jar = http.cookiejar.CookieJar() if jar is None else jar
+        jar.set_policy(http.cookiejar.DefaultCookiePolicy(secure_protocols=("http", "https")))
+        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
         try:
             with browser.open(start, timeout=30) as r:
                 page, login_url = r.read().decode(errors="replace"), r.url
@@ -106,17 +110,29 @@ class GovernanceSmoke(SmokeBase):
     def proxy_admits_only(self, proxy: str, admitted: str) -> None:
         """`admitted` reaches the upstream through the proxy; every other persona gets 403 (issue #355)."""
         start = self.url(proxy, "/oauth2/start?rd=/")
-        status, url = self.keycloak_sign_in(start, admitted)
+        jar = http.cookiejar.CookieJar()
+        status, url = self.keycloak_sign_in(start, admitted, jar)
         if status != 200 or not url.startswith(self.url(proxy, "/")):
             self.fail(
                 f"{proxy}: {admitted} got HTTP {status} at {url.split('?')[0]}, want to be admitted "
                 "(a stack installed before #355 needs `python3 governance/apply_realm.py`)"
             )
+        self.accepts_other_cookies(proxy, jar)
         for persona in OTHER_PERSONAS:
             status, url = self.keycloak_sign_in(start, persona)
             if status != 403 or not url.startswith(self.url(proxy, "/oauth2/callback")):
                 self.fail(f"{proxy}: {persona} got HTTP {status} at {url.split('?')[0]}, want 403")
         self.ok(f"{proxy} admits {admitted} and refuses {', '.join(OTHER_PERSONAS)}")
+
+    def accepts_other_cookies(self, proxy: str, jar: http.cookiejar.CookieJar) -> None:
+        """Cookies ignore the port, so a browser sends those of every UI on localhost to each of them (#424)."""
+        url = self.url(proxy, "/")
+        request = urllib.request.Request(url)
+        jar.add_cookie_header(request)
+        others = [f"other{i}={'x' * 3900}" for i in range(3)]  # about what the other UIs add
+        status, _, _ = self.http(url, headers={"Cookie": "; ".join([request.get_header("Cookie", ""), *others])})
+        if status != 200:
+            self.fail(f"{proxy}: HTTP {status} with the cookies of the other UIs, want 200")
 
     def openmetadata_sso(self, persona: str) -> None:
         """A persona signs in to OpenMetadata the way the browser does (issue #260); password login is off."""
