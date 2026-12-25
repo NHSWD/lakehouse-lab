@@ -162,6 +162,12 @@ supersedes the #341 amendment's `etl` condition. Other profiles may depend on it
 so the smallest set is `core+governance` (requests 9.5 GiB, control plane included, of 19.4; quotas 12.25 GiB). The
 budgets are unchanged and every allowed set fits: all six profiles request 15.75 GiB.
 
+**Amendment (2026-12-25, M8; tag: executive, #430):** `core` gains the `portal` pod, the overview page: static files served by
+nginx-unprivileged, memory request and limit **64 MiB**, host port **8070** (`[profiles.core]` of `deploy/ports.toml`, container
+port 8080). `core`'s limits filled the 6.75 GiB quota exactly on a fresh install (6912 MiB), so the `core` budget goes to
+**6.875 GiB**. The six profile quotas now sum to **26.125 GiB**, **26.625 GiB** with cert-manager. The `core` request quota
+stays at 5.0 GiB, so what `make up` requires of the VM and the allowed profile sets do not change.
+
 ## Alternatives considered
 - **Sum observed usage instead of limits**: reflects reality, but is not reproducible and cannot run before the stack is up.
 - **One flat profile set (everything or nothing)**: simpler, but exceeds the 20 GiB budget by 6.5 GiB.

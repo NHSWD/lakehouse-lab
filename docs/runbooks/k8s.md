@@ -30,6 +30,11 @@ fetch upstream charts. Changes to the own library chart `deploy/k8s/lib` need no
 `make up` and `make metadata-ingest` package it again. The chart render tests of `make check` do not: they use the
 packaged copy, so run `make deps` before them after such a change.
 
+With `make forward` running, **http://localhost:8070** is the overview page (pod `portal` in `core`): every UI and endpoint
+with its link, sign-in hint and deep links. It has no login and holds no secret. Your browser checks each service every 10
+seconds: "Reachable" means that something answers on the port, not that it is healthy, and Trino shows as not reachable
+until the browser trusts the lab CA (below). Its files are `deploy/config/portal/`; rerun `make up` after changing them.
+
 `core` and `governance` are part of every profile set (#345): Trino, Superset and Grafana log in through Keycloak.
 With `bi`, the verify scripts run against the forwarded ports: `uv run python -m tests.e2e.verify_m4` (and `verify_m5`,
 `verify_m6`).

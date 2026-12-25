@@ -74,6 +74,26 @@ workloads:
 
 # Aliases keep the short service names (ADR-0010 s4): the chart Services are renamed, so same-namespace aliases select
 # the chart pods. Selector labels are the charts' own (app.kubernetes.io/name, instance, component).
+  portal: # the overview page, http://localhost:8070: static files of the ConfigMap, no backend, secret or login (#430)
+    kind: Deployment
+    image: nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+    command: [nginx, -c, /etc/portal/nginx.conf, -g, "daemon off;"]
+    ports: {portal: 8080}
+    resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
+    podSecurityContext: {runAsUser: 101, runAsGroup: 101}
+    securityContext: {readOnlyRootFilesystem: true}
+    volumeMounts:
+      - {name: portal-files, mountPath: /etc/portal, readOnly: true}
+      - {name: portal-tmp, mountPath: /tmp}
+    volumes:
+      - {name: portal-files, configMap: {name: portal}}
+      - {name: portal-tmp, emptyDir: {}}
+    readinessProbe:
+      httpGet: {path: /, port: portal}
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
+
 aliases:
   seaweedfs: &sw
     selector: {app.kubernetes.io/name: seaweedfs, app.kubernetes.io/instance: lh-core, app.kubernetes.io/component: seaweedfs-all-in-one}

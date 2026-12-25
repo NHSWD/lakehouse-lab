@@ -1,0 +1,345 @@
+# The catalogue of the overview page. scripts/kube/portal.py joins it with the host ports of
+# deploy/ports.toml into services.json, so no port number is written here or in the page.
+# `port` is a name of deploy/ports.toml and `profile` its profile. `probe` is the path the browser asks to see that
+# something answers; without it the entry shows "Not checked". `needs` adds a second check, for a sign-in proxy that
+# answers even when the server behind it is gone. `vars` are .env variable names: the page holds no secret.
+
+repo = "https://github.com/NHSWD/lakehouse-lab"
+
+[[group]]
+id = "analyse"
+name = "Analyse"
+
+[[group]]
+id = "build"
+name = "Build"
+
+[[group]]
+id = "govern"
+name = "Govern"
+
+[[group]]
+id = "observe"
+name = "Observe"
+
+[[service]]
+id = "superset"
+name = "Superset"
+group = "analyse"
+port = "superset"
+profile = "bi"
+probe = "/health"
+text = "Dashboards over the governed metrics of the gold tables."
+hint = "Sign in with Keycloak as any persona except auditor."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_REGIONAL_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_DATA_SCIENTIST", "KEYCLOAK_PERSONA_PASSWORD_BUSINESS_USER"]
+links = [
+  {name = "Sales dashboard", path = "/superset/dashboard/sales/"},
+  {name = "Funnel dashboard", path = "/superset/dashboard/funnel/"},
+]
+
+[[service]]
+id = "chat"
+name = "Chat"
+group = "analyse"
+port = "chat"
+profile = "ai"
+probe = "/_stcore/health"
+text = "Questions in plain language, answered within the asker's permissions."
+hint = "Keycloak persona, except auditor and data_engineer."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_REGIONAL_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_DATA_SCIENTIST", "KEYCLOAK_PERSONA_PASSWORD_BUSINESS_USER"]
+
+[[service]]
+id = "jupyter"
+name = "JupyterLab"
+group = "analyse"
+port = "oauth2-proxy-jupyter"
+profile = "governance"
+probe = "/ping"
+needs = [{port = "jupyterlab", probe = "/api"}]
+text = "Notebooks with DuckDB, Spark Connect and Trino."
+hint = "Keycloak as data_engineer only, then the Jupyter token."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "JUPYTER_TOKEN"]
+
+[[service]]
+id = "dagster"
+name = "Dagster"
+group = "build"
+port = "oauth2-proxy-dagster"
+profile = "governance"
+probe = "/ping"
+needs = [{port = "dagster", probe = "/server_info"}]
+text = "Orchestration: assets, runs, schedules and checks."
+hint = "Keycloak as data_engineer only."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER"]
+links = [
+  {name = "Assets", path = "/assets"},
+  {name = "Runs", path = "/runs"},
+]
+
+[[service]]
+id = "trino"
+name = "Trino"
+group = "build"
+port = "trino-https"
+profile = "core"
+scheme = "https"
+path = "/ui/"
+probe = "/v1/info"
+text = "The SQL engine over the tables: queries, nodes and load."
+hint = "Keycloak persona; business_user cannot sign in directly. The browser must trust the lab CA: make trust-ca."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER"]
+command = "make trust-ca"
+
+[[service]]
+id = "spark"
+name = "Spark UI"
+group = "build"
+port = "spark-ui"
+profile = "etl"
+probe = "/"
+text = "Jobs, stages and streaming queries of the running Spark session."
+hint = "No sign-in."
+
+[[service]]
+id = "openmetadata"
+name = "OpenMetadata"
+group = "govern"
+port = "openmetadata"
+profile = "governance"
+probe = "/api/v1/system/version"
+text = "Catalog, lineage, PII classification and data contracts."
+hint = "Sign in with Keycloak as any persona."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_ANALYST"]
+
+[[service]]
+id = "keycloak"
+name = "Keycloak"
+group = "govern"
+port = "keycloak"
+profile = "governance"
+probe = "/realms/master"
+text = "Single sign-on for every UI. Its ring shields the platform."
+hint = "Admin console: the admin account. Account page: any persona."
+vars = ["KEYCLOAK_ADMIN_USER", "KEYCLOAK_ADMIN_PASSWORD"]
+links = [{name = "Account page (sign out, switch persona)", path = "/realms/lakehouse/account/"}]
+
+[[service]]
+id = "grafana"
+name = "Grafana"
+group = "observe"
+port = "grafana"
+profile = "obs"
+probe = "/api/health"
+text = "Dashboards of the running stack."
+hint = "Sign in with Keycloak as any persona except business_user."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_ANALYST"]
+links = [
+  {name = "Containers: RAM and CPU", path = "/d/containers"},
+  {name = "Query engines", path = "/d/query-engines"},
+  {name = "Storage and catalog", path = "/d/storage-catalog"},
+  {name = "Dagster health", path = "/d/dagster-health"},
+]
+
+[[service]]
+id = "prometheus"
+name = "Prometheus"
+group = "observe"
+port = "prometheus"
+profile = "obs"
+probe = "/-/ready"
+text = "Metrics and scrape targets behind Grafana."
+hint = "No sign-in."
+
+# Endpoints for programs, listed in a table below the UIs.
+[[endpoint]]
+id = "trino-api"
+name = "Trino HTTPS"
+port = "trino-https"
+profile = "core"
+scheme = "https"
+probe = "/v1/info"
+text = "SQL over TLS with the lab CA."
+hint = "Keycloak token."
+
+[[endpoint]]
+id = "polaris-api"
+name = "Polaris API"
+port = "polaris-api"
+profile = "core"
+probe = "/api/catalog/v1/config"
+text = "Iceberg REST catalog."
+vars = ["POLARIS_PIPELINE_CLIENT_ID", "POLARIS_PIPELINE_CLIENT_SECRET"]
+
+[[endpoint]]
+id = "polaris-mgmt"
+name = "Polaris management"
+port = "polaris-mgmt"
+profile = "core"
+probe = "/q/health"
+text = "Health and metrics of the catalog."
+hint = "No credential."
+
+[[endpoint]]
+id = "seaweedfs-s3"
+name = "S3"
+port = "seaweedfs-s3"
+profile = "core"
+probe = "/"
+text = "Object storage. This key reaches the raw-file and checkpoint buckets."
+vars = ["S3_ACCESS_KEY", "S3_SECRET_KEY"]
+
+[[endpoint]]
+id = "seaweedfs-master"
+name = "SeaweedFS master"
+port = "seaweedfs-master"
+profile = "core"
+probe = "/cluster/status"
+text = "Storage cluster status."
+hint = "No credential."
+
+[[endpoint]]
+id = "seaweedfs-filer"
+name = "SeaweedFS filer"
+port = "seaweedfs-filer"
+profile = "core"
+probe = "/"
+text = "File view of the object store."
+hint = "Signed requests only; no .env credential."
+
+[[endpoint]]
+id = "cube-api"
+name = "Cube API"
+port = "cube-api"
+profile = "bi"
+probe = "/readyz"
+map = true # also a node of the map: it is on the data path
+text = "The semantic layer's REST API: the governed metrics."
+vars = ["CUBE_API_SECRET"]
+
+[[endpoint]]
+id = "postgres"
+name = "Postgres"
+port = "postgres"
+profile = "core"
+scheme = "postgresql"
+text = "Metadata databases. Not HTTP, so the page cannot check it."
+vars = ["POSTGRES_PASSWORD"]
+
+# Nodes of the map that are no service: the storage core (reachable when all it needs is) and the sources, lit with
+# the service that reads them.
+[[node]]
+id = "iceberg"
+name = "Iceberg"
+text = "Bronze, silver and gold tables: Polaris catalog on SeaweedFS storage."
+needs = ["polaris-api", "seaweedfs-s3"]
+
+[[node]]
+id = "sources"
+name = "Sources"
+text = "Order files, a shop REST API and a clickstream."
+follows = "spark"
+
+# The data paths of the map. A path carries pulses while both of its ends are reachable.
+[[link]]
+from = "sources"
+to = "spark"
+
+[[link]]
+from = "spark"
+to = "iceberg"
+
+[[link]]
+from = "iceberg"
+to = "trino"
+
+[[link]]
+from = "trino"
+to = "cube-api"
+
+[[link]]
+from = "cube-api"
+to = "superset"
+
+[[link]]
+from = "cube-api"
+to = "chat"
+
+[[link]]
+from = "dagster"
+to = "spark"
+
+[[link]]
+from = "jupyter"
+to = "iceberg"
+
+[[link]]
+from = "openmetadata"
+to = "trino"
+
+[[link]]
+from = "prometheus"
+to = "grafana"
+
+[[doc]]
+name = "README"
+path = "README.md"
+
+[[doc]]
+name = "Architecture"
+path = "docs/architecture.md"
+
+[[doc]]
+name = "Walkthrough"
+path = "docs/walkthrough.md"
+
+[[doc]]
+name = "Runbook: Kubernetes"
+path = "docs/runbooks/k8s.md"
+
+[[doc]]
+name = "Runbook: operations"
+path = "docs/runbooks/operations.md"
+
+[[doc]]
+name = "Runbook: M2 ingestion"
+path = "docs/runbooks/m2.md"
+
+[[doc]]
+name = "Runbook: M3 governance"
+path = "docs/runbooks/m3.md"
+
+[[doc]]
+name = "Runbook: M4 BI and observability"
+path = "docs/runbooks/m4.md"
+
+[[doc]]
+name = "Runbook: M5 AI"
+path = "docs/runbooks/m5.md"
+
+[[demo]]
+command = "make demo-m2"
+text = "Batch, REST and streaming ingestion, a star schema and maintenance."
+
+[[demo]]
+command = "make demo-m3"
+text = "The same query gives each persona different data; lineage and audit."
+
+[[demo]]
+command = "make demo-m4"
+text = "Governed metrics in Superset and the stack in Grafana."
+
+[[demo]]
+command = "make demo-m5"
+text = "Plain-language questions within the asker's permissions."
+
+[[demo]]
+command = "make demo-m7"
+text = "All profiles together on a new cluster."
+
+# Forwarded ports (scripts/kube/forward.py) the page does not list, and why. A test fails when a port is in neither.
+[not_shown]
+dagster = "The browser is refused; the sign-in proxy (oauth2-proxy-dagster) is the address to use."
+jupyterlab = "Without the sign-in; the proxy (oauth2-proxy-jupyter) is the address to use."
+trino = "Plain HTTP, which refuses queries; trino-https is the address to use."
+portal = "This page."
+seaweedfs-volume = "Internal data server of SeaweedFS; nobody calls it from the host."

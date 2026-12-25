@@ -15,6 +15,7 @@ polaris-mgmt = 8182
 trino = 8090
 trino-https = 8443 # ADR-0006 s3: TLS listener (self-signed, make env); queries on plain-HTTP 8090 are refused
 postgres = 5432
+portal = 8070 # the overview page of every UI and endpoint (ADR-0002 amendment)
 
 [profiles.etl]
 dagster = 3010
@@ -79,6 +80,7 @@ postgres-exporter = 9187 # internal only
 seaweedfs-metrics = 9327 # internal only (`weed server -metricsPort`)
 dagster-exporter = 9400 # internal only
 chat = 8501 # ADR-0008 s6
+portal = 8080 # nginx-unprivileged, static files
 
 # Ports of the images that cannot be changed (or that no other service chooses): they stay literal in the chart files
 # and configs, are not generated into `.env`,.

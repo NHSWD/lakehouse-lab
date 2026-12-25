@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>lakehouse-lab | command deck</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="scene.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#services">Skip to services</a>
+  <header class="top">
+    <h1><span class="mark" aria-hidden="true"></span>lakehouse-lab</h1>
+    <dl class="telemetry">
+      <div><dt>Reachable</dt><dd id="count">checking</dd></div>
+      <div><dt>Last check</dt><dd id="age">none yet</dd></div>
+      <div><dt>Round trip</dt><dd id="rtt">none yet</dd></div>
+    </dl>
+    <button type="button" id="open-bar" class="bar-button">Search <kbd>/</kbd></button>
+  </header>
+
+  <main>
+    <section class="deck" id="deck" aria-label="Map of the platform">
+      <canvas id="map" aria-hidden="true"></canvas>
+      <nav id="nodes" aria-label="Services on the map"></nav>
+      <div id="reticle" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></div>
+      <div id="holo" hidden></div>
+      <ul class="legend" id="legend"></ul>
+    </section>
+
+    <noscript><p class="notice">This page needs JavaScript. The ports are listed in deploy/ports.toml.</p></noscript>
+    <p class="notice" id="failure" role="alert" hidden></p>
+
+    <div id="services" tabindex="-1"></div>
+
+    <section class="block" aria-labelledby="endpoints-title">
+      <h2 id="endpoints-title">Endpoints</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th scope="col">Endpoint</th><th scope="col">Address</th><th scope="col">Purpose</th><th scope="col">Credential</th><th scope="col">Status</th></tr>
+          </thead>
+          <tbody id="endpoints"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="columns">
+      <section class="block" aria-labelledby="docs-title">
+        <h2 id="docs-title">Documents</h2>
+        <ul class="docs" id="docs"></ul>
+      </section>
+      <section class="block" aria-labelledby="demos-title">
+        <h2 id="demos-title">Demos</h2>
+        <ul class="demos" id="demos"></ul>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <p>Reachable means that something answers on the forwarded port, not that it is healthy. This page holds no secret:
+      passwords are the named variables of your <code>.env</code>.</p>
+  </footer>
+
+  <dialog id="bar" aria-label="Command bar">
+    <input id="query" type="text" role="combobox" aria-expanded="true" aria-controls="results" aria-autocomplete="list"
+           autocomplete="off" spellcheck="false" placeholder="Search services, dashboards, documents, make commands">
+    <ul id="results" role="listbox" aria-label="Results"></ul>
+    <p class="keys"><kbd>Up</kbd><kbd>Down</kbd> choose <kbd>Enter</kbd> open or copy <kbd>Esc</kbd> close</p>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

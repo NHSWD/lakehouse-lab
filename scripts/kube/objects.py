@@ -9,6 +9,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from .common import Refused, ns
+from .portal import portal_files
 from .render import (
     DB_SCRIPTS,
     db_bootstrap,
@@ -143,6 +144,7 @@ class Objects:
                 },
             ),
             render_configmap("postgres-init", n, {"init.sh": txt(conf / "postgres/init.sh")}),
+            render_configmap("portal", n, portal_files(self.root)),
             render_secret(
                 "polaris-persistence",
                 n,

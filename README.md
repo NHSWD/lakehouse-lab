@@ -68,6 +68,9 @@ make smoke PROFILES=etl,bi   # check that it works
 make forward PROFILES=etl,bi # open the ports; runs until Ctrl-C
 ```
 
+Then open **http://localhost:8070**, the overview page: every UI and endpoint with its link, whether it is reachable, its
+sign-in hint and deep links, plus the documents and demos.
+
 Superset is then on port 8088 and Dagster, behind its sign-in, on 8150. The persona passwords are in `.env`.
 
 Every port is in [`deploy/ports.toml`](deploy/ports.toml). Preflight results, stopping, resetting and the demos are covered in
