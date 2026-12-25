@@ -1,0 +1,596 @@
+# The catalogue of the overview page. scripts/kube/portal.py joins it with the host ports of
+# deploy/ports.toml into services.json, so no port number is written here or in the page.
+# `port` is a name of deploy/ports.toml and `profile` its profile. `probe` is the path the browser asks to see that
+# something answers; without it the entry shows "Not checked". `needs` adds a second check, for a sign-in proxy that
+# answers even when the server behind it is gone. `vars` are .env variable names: the page holds no secret.
+
+# The page is a plant of `plant.width` by `plant.height` units. `x`, `y` place the middle of a machine and `shape` is
+# how plant.js draws it (a `sign` names an area). A `fixture` is a machine without a UI (a source, a tank), a `zone` a facility of the site (amber while
+# the UI in `of` does not answer). `short` and `who` head a UI's card; `text` and `hint` follow.
+repo = "https://github.com/NHSWD/lakehouse-lab"
+
+[plant]
+width = 1440
+height = 860
+
+# The facilities of the site. A `name` heads a zone, a `caption` is a plate at `cx`, `cy`.
+[[zone]]
+caption = "Goods in"
+cx = 98
+cy = 128
+x = 14
+y = 100
+w = 168
+h = 596
+tone = "intake"
+
+[[zone]]
+caption = "Dispatch"
+cx = 1325
+cy = 128
+x = 1225
+y = 100
+w = 200
+h = 596
+tone = "outlet"
+
+[[zone]]
+caption = "Governance: gatehouse and records"
+cx = 186
+cy = 728
+x = 14
+y = 712
+w = 697
+h = 136
+tone = "govern"
+
+[[zone]]
+caption = "Control room"
+cx = 805
+cy = 728
+x = 727
+y = 712
+w = 698
+h = 136
+tone = "observe"
+
+[[zone]]
+caption = "Production hall, scheduled by Dagster"
+cx = 386
+cy = 128
+of = "dagster"
+x = 198
+y = 100
+w = 1011
+h = 596
+tone = "process"
+
+[[zone]]
+caption = "Storage and inventory"
+cx = 990
+cy = 662
+of = "seaweedfs-master"
+x = 360
+y = 373
+w = 750
+h = 310
+tone = "farm"
+
+[[fixture]]
+id = "gen"
+name = "Order generator"
+x = 90
+y = 230
+shape = "intake"
+tone = "intake"
+text = "Simulated source of order files (CSV)."
+
+[[fixture]]
+id = "api"
+name = "Shop REST API"
+x = 90
+y = 420
+shape = "intake"
+tone = "intake"
+text = "Simulated source of customers and products."
+
+[[fixture]]
+id = "clicks"
+name = "Clickstream"
+x = 90
+y = 640
+shape = "intake"
+tone = "intake"
+text = "Simulated source of click events."
+
+[[fixture]]
+id = "dlt"
+name = "dlt loader"
+x = 250
+y = 420
+shape = "press"
+tone = "process"
+text = "Loads the REST API into the raw-file bucket."
+
+[[fixture]]
+id = "rp"
+name = "Redpanda"
+x = 290
+y = 640
+shape = "hopper"
+tone = "stream"
+text = "Buffers the click events."
+
+[[fixture]]
+id = "raw"
+name = "raw files"
+x = 420
+y = 450
+shape = "tank"
+tone = "raw"
+text = "Bucket for raw files."
+
+[[fixture]]
+id = "bronze"
+name = "bronze"
+x = 650
+y = 450
+shape = "tank"
+tone = "bronze"
+text = "Iceberg tables as loaded."
+
+[[fixture]]
+id = "silver"
+name = "silver"
+x = 790
+y = 450
+shape = "tank"
+tone = "silver"
+text = "Cleaned tables."
+
+[[fixture]]
+id = "gold"
+name = "gold"
+x = 930
+y = 450
+shape = "tank"
+tone = "gold"
+text = "Tables ready for questions."
+
+# Shown dashed: a UI that is wanted and not built yet.
+[[planned]]
+name = "Audit log"
+x = 552
+y = 790
+text = "Planned: issue #433"
+
+[[service]]
+id = "superset"
+name = "Superset"
+x = 1310
+y = 190
+shape = "outlet"
+tone = "outlet"
+short = "Dashboards"
+who = "any persona but auditor"
+port = "superset"
+profile = "bi"
+probe = "/health"
+text = "Dashboards over the governed metrics of the gold tables."
+hint = "Sign in with Keycloak as any persona except auditor."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_REGIONAL_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_DATA_SCIENTIST", "KEYCLOAK_PERSONA_PASSWORD_BUSINESS_USER"]
+links = [
+  {name = "Sales dashboard", path = "/superset/dashboard/sales/"},
+  {name = "Funnel dashboard", path = "/superset/dashboard/funnel/"},
+]
+
+[[service]]
+id = "chat"
+name = "Chat"
+x = 1310
+y = 350
+shape = "outlet"
+tone = "outlet"
+short = "Ask the data in plain language"
+who = "not auditor or engineer"
+port = "chat"
+profile = "ai"
+probe = "/_stcore/health"
+text = "Questions in plain language, answered within the asker's permissions."
+hint = "Keycloak persona, except auditor and data_engineer."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_REGIONAL_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_DATA_SCIENTIST", "KEYCLOAK_PERSONA_PASSWORD_BUSINESS_USER"]
+
+[[service]]
+id = "jupyter"
+name = "JupyterLab"
+x = 1310
+y = 530
+shape = "outlet"
+tone = "outlet"
+short = "Notebooks"
+who = "data engineer"
+port = "oauth2-proxy-jupyter"
+profile = "governance"
+probe = "/ping"
+needs = [{port = "jupyterlab", probe = "/api"}]
+text = "Notebooks with DuckDB, Spark Connect and Trino."
+hint = "Keycloak as data_engineer only, then the Jupyter token."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "JUPYTER_TOKEN"]
+
+[[service]]
+id = "dagster"
+name = "Dagster"
+x = 1100
+y = 128
+shape = "sign"
+tone = "process"
+short = "Runs pipelines, shows lineage"
+who = "data engineer"
+port = "oauth2-proxy-dagster"
+profile = "governance"
+probe = "/ping"
+needs = [{port = "dagster", probe = "/server_info"}]
+text = "Orchestration: assets, runs, schedules and checks. The dbt models and their lineage are assets here."
+hint = "Keycloak as data_engineer only."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER"]
+links = [
+  {name = "Assets and dbt lineage", path = "/assets"},
+  {name = "Runs", path = "/runs"},
+]
+
+# `ui = false`: no web page, so the search copies the address and does not open it.
+[[service]]
+id = "cube"
+name = "Cube"
+x = 1070
+y = 275
+shape = "mixer"
+tone = "query"
+short = "Semantic layer: the governed metrics"
+who = "API only, no web page"
+ui = false
+port = "cube-api"
+profile = "bi"
+probe = "/readyz"
+text = "Defines the metrics once. Superset and Chat ask Cube, and Cube asks Trino as the signed-in persona."
+hint = "REST API with a token. Cube's playground runs only in development mode, which is off."
+vars = ["CUBE_API_SECRET"]
+
+[[service]]
+id = "trino"
+name = "Trino"
+x = 790
+y = 275
+shape = "refinery"
+tone = "query"
+short = "SQL engine over every table"
+who = "Keycloak persona"
+port = "trino-https"
+profile = "core"
+scheme = "https"
+path = "/ui/"
+probe = "/v1/info"
+text = "The SQL engine over the tables: queries, nodes and load."
+hint = "Keycloak persona; business_user cannot sign in directly. The browser must trust the lab CA: make trust-ca."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER"]
+command = "make trust-ca"
+
+[[service]]
+id = "spark"
+name = "Spark UI"
+x = 535
+y = 290
+shape = "furnace"
+tone = "process"
+short = "Live view of Spark jobs"
+who = "no sign-in"
+port = "spark-ui"
+profile = "etl"
+probe = "/"
+text = "Jobs, stages and streaming queries of the running Spark session."
+hint = "No sign-in."
+
+[[service]]
+id = "openmetadata"
+name = "OpenMetadata"
+x = 362
+y = 790
+shape = "archive"
+tone = "govern"
+short = "Catalog, lineage, quality"
+who = "any persona"
+port = "openmetadata"
+profile = "governance"
+probe = "/api/v1/system/version"
+text = "Catalog, lineage, PII classification and data contracts."
+hint = "Sign in with Keycloak as any persona."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_ANALYST"]
+
+[[service]]
+id = "keycloak"
+name = "Keycloak"
+x = 172
+y = 790
+shape = "gate"
+tone = "govern"
+short = "Sign-in for the platform"
+who = "admin or own account"
+port = "keycloak"
+profile = "governance"
+probe = "/realms/master"
+text = "Single sign-on: the gatehouse for the UIs it signs in. It says who you are; Trino and Polaris enforce what you may see."
+hint = "Admin console: the admin account. Account page: any persona."
+vars = ["KEYCLOAK_ADMIN_USER", "KEYCLOAK_ADMIN_PASSWORD"]
+links = [{name = "Account page (sign out, switch persona)", path = "/realms/lakehouse/account/"}]
+
+[[service]]
+id = "grafana"
+name = "Grafana"
+x = 981
+y = 790
+shape = "screens"
+tone = "observe"
+short = "Platform health"
+who = "not business user"
+port = "grafana"
+profile = "obs"
+probe = "/api/health"
+text = "Dashboards of the running stack."
+hint = "Sign in with Keycloak as any persona except business_user."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_ANALYST"]
+links = [
+  {name = "Containers: RAM and CPU", path = "/d/containers"},
+  {name = "Query engines", path = "/d/query-engines"},
+  {name = "Storage and catalog", path = "/d/storage-catalog"},
+  {name = "Dagster health", path = "/d/dagster-health"},
+]
+
+[[service]]
+id = "prometheus"
+name = "Prometheus"
+x = 1171
+y = 790
+shape = "radar"
+tone = "observe"
+short = "Raw metrics"
+who = "no sign-in"
+port = "prometheus"
+profile = "obs"
+probe = "/-/ready"
+text = "Collects CPU and memory of every pod, and the engines' own metrics, for Grafana."
+hint = "No sign-in."
+
+[[service]]
+id = "seaweedfs-master"
+name = "SeaweedFS"
+x = 795
+y = 546
+shape = "sign"
+tone = "farm"
+short = "Object storage for the Iceberg files"
+who = "no sign-in"
+port = "seaweedfs-master"
+profile = "core"
+probe = "/cluster/status"
+text = "The object store that holds the raw files and the tables. Its status page shows the cluster and volumes."
+hint = "No sign-in."
+
+[[service]]
+id = "polaris"
+name = "Polaris"
+x = 790
+y = 628
+shape = "registry"
+tone = "store"
+short = "Iceberg catalog: which files make a table"
+who = "API only, no web page"
+ui = false
+port = "polaris-api"
+profile = "core"
+probe = "/api/catalog/v1/config"
+text = "The Iceberg REST catalog. Spark, Trino and the pipelines ask it where a table's files are and may write them."
+hint = "REST API with a token. A web console is a follow-up, issue #432."
+vars = ["POLARIS_PIPELINE_CLIENT_ID", "POLARIS_PIPELINE_CLIENT_SECRET"]
+
+# Endpoints for programs, found through the search only.
+[[endpoint]]
+id = "trino-api"
+name = "Trino HTTPS"
+port = "trino-https"
+profile = "core"
+scheme = "https"
+probe = "/v1/info"
+text = "SQL over TLS with the lab CA."
+hint = "Keycloak token."
+
+[[endpoint]]
+id = "polaris-mgmt"
+name = "Polaris management"
+port = "polaris-mgmt"
+profile = "core"
+probe = "/q/health"
+text = "Health and metrics of the catalog."
+hint = "No credential."
+
+[[endpoint]]
+id = "seaweedfs-s3"
+name = "S3"
+port = "seaweedfs-s3"
+profile = "core"
+probe = "/"
+text = "Object storage. This key reaches the raw-file and checkpoint buckets."
+vars = ["S3_ACCESS_KEY", "S3_SECRET_KEY"]
+
+[[endpoint]]
+id = "seaweedfs-filer"
+name = "SeaweedFS filer"
+port = "seaweedfs-filer"
+profile = "core"
+probe = "/"
+text = "File view of the object store."
+hint = "Signed requests only; no .env credential."
+
+[[endpoint]]
+id = "postgres"
+name = "Postgres"
+port = "postgres"
+profile = "core"
+scheme = "postgresql"
+text = "Metadata databases. Not HTTP, so the page cannot check it."
+vars = ["POSTGRES_PASSWORD"]
+
+# The belts that carry data, after docs/architecture.md, each along its `path`. The `tone` picks what rides it: raw
+# material, bronze, silver, gold or, for a query and an outlet, packed goods.
+[[link]]
+from = "gen"
+to = "raw"
+tone = "intake"
+path = [[90, 230], [390, 230], [390, 450]]
+
+[[link]]
+from = "api"
+to = "dlt"
+tone = "intake"
+path = [[90, 420], [250, 420]]
+
+[[link]]
+from = "dlt"
+to = "raw"
+tone = "process"
+path = [[250, 420], [330, 420], [330, 450], [420, 450]]
+
+[[link]]
+from = "clicks"
+to = "rp"
+tone = "stream"
+path = [[90, 640], [290, 640]]
+
+[[link]]
+from = "rp"
+to = "spark"
+tone = "stream"
+path = [[290, 640], [500, 640], [500, 290]]
+
+[[link]]
+from = "raw"
+to = "spark"
+tone = "raw"
+path = [[450, 450], [545, 450], [545, 290]]
+
+[[link]]
+from = "spark"
+to = "bronze"
+tone = "bronze"
+path = [[565, 290], [650, 290], [650, 450]]
+
+[[link]]
+from = "bronze"
+to = "trino"
+tone = "bronze"
+path = [[680, 450], [730, 450], [730, 275]]
+
+[[link]]
+from = "trino"
+to = "silver"
+tone = "silver"
+path = [[790, 275], [790, 450]]
+
+[[link]]
+from = "silver"
+to = "gold"
+tone = "silver"
+path = [[790, 450], [930, 450]]
+
+[[link]]
+from = "gold"
+to = "trino"
+tone = "gold"
+path = [[930, 450], [930, 330], [850, 330], [850, 275]]
+
+[[link]]
+from = "trino"
+to = "cube"
+tone = "query"
+path = [[790, 258], [1070, 258]]
+
+[[link]]
+from = "cube"
+to = "superset"
+tone = "outlet"
+path = [[1070, 275], [1190, 275], [1190, 190], [1310, 190]]
+
+[[link]]
+from = "cube"
+to = "chat"
+tone = "outlet"
+path = [[1070, 275], [1190, 275], [1190, 350], [1310, 350]]
+
+[[link]]
+from = "trino"
+to = "jupyter"
+tone = "query"
+path = [[820, 300], [994, 300], [994, 530], [1310, 530]]
+
+[[doc]]
+name = "README"
+path = "README.md"
+
+[[doc]]
+name = "Architecture"
+path = "docs/architecture.md"
+
+[[doc]]
+name = "Walkthrough"
+path = "docs/walkthrough.md"
+
+[[doc]]
+name = "Runbook: Kubernetes"
+path = "docs/runbooks/k8s.md"
+
+[[doc]]
+name = "Runbook: operations"
+path = "docs/runbooks/operations.md"
+
+[[doc]]
+name = "Runbook: M2 ingestion"
+path = "docs/runbooks/m2.md"
+
+[[doc]]
+name = "Runbook: M3 governance"
+path = "docs/runbooks/m3.md"
+
+[[doc]]
+name = "Runbook: M4 BI and observability"
+path = "docs/runbooks/m4.md"
+
+[[doc]]
+name = "Runbook: M5 AI"
+path = "docs/runbooks/m5.md"
+
+[[demo]]
+command = "make demo-m2"
+text = "Batch, REST and streaming ingestion, a star schema and maintenance."
+
+[[demo]]
+command = "make demo-m3"
+text = "The same query gives each persona different data; lineage and audit."
+
+[[demo]]
+command = "make demo-m4"
+text = "Governed metrics in Superset and the stack in Grafana."
+
+[[demo]]
+command = "make demo-m5"
+text = "Plain-language questions within the asker's permissions."
+
+[[demo]]
+command = "make demo-m7"
+text = "All profiles together on a new cluster."
+
+# Forwarded ports (scripts/kube/forward.py) the page does not list, and why. A test fails when a port is in neither.
+[not_shown]
+dagster = "The browser is refused; the sign-in proxy (oauth2-proxy-dagster) is the address to use."
+jupyterlab = "Without the sign-in; the proxy (oauth2-proxy-jupyter) is the address to use."
+trino = "Plain HTTP, which refuses queries; trino-https is the address to use."
+portal = "This page."
+seaweedfs-volume = "Internal data server of SeaweedFS; nobody calls it from the host."

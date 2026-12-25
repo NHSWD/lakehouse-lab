@@ -18,7 +18,7 @@ RENAMED = {
 SERVICES = {
     name: profile
     for profile, names in {
-        "core": "postgres polaris polaris-bootstrap polaris-catalog-init seaweedfs trino",
+        "core": "postgres polaris polaris-bootstrap polaris-catalog-init seaweedfs trino portal",
         "etl": "spark dagster-daemon dagster-webserver shop-api redpanda jupyterlab clickstream-producer",
         "governance": "keycloak oauth2-proxy-dagster oauth2-proxy-jupyter audit-writer opensearch openmetadata-server",
         "bi": "cube superset superset-init",

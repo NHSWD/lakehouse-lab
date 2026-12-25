@@ -35,6 +35,7 @@ MAP = {
         ["seaweedfs-master", "seaweedfs-volume", "seaweedfs-filer", "seaweedfs-s3"],
     ),
     "trino": ("core", "Deployment", "trino-coordinator", "trino-coordinator", ["trino"]),
+    "portal": ("core", "Deployment", "portal", None, ["portal"]),
     "polaris-bootstrap": ("core", "Job", "polaris-bootstrap", None, []),
     "polaris-catalog-init": ("core", "Job", "polaris-catalog-init", None, []),
     "spark": ("etl", "Deployment", "spark", None, ["spark-ui", "spark-connect"]),

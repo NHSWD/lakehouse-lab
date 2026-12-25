@@ -7,6 +7,7 @@ import os
 import urllib.parse
 
 from ..common import ns
+from ..portal import catalogue
 from .base import SmokeBase
 
 
@@ -57,6 +58,15 @@ class CoreSmoke(SmokeBase):
                 self.fail(f"namespace {s} missing")
         self.ok("namespaces bronze, silver, gold; table dropped with purge")
         self.vending()
+        self.portal()
+
+    def portal(self) -> None:
+        """The overview page answers and its catalogue has the host ports of deploy/ports.toml."""
+        self.get(self.url("portal", "/"))
+        served = json.loads(self.get(self.url("portal", "/services.json")))
+        if served != catalogue(self.c.root):
+            self.fail("portal: services.json is not the catalogue with the ports of deploy/ports.toml (rerun make up)")
+        self.ok("overview page: / answers 200 and services.json has the ports of deploy/ports.toml")
 
     def s3(self, path: str, key: str, secret: str, *, token: str = "", service: str = "s3", args=()) -> str:
         """HTTP status of a signed request to SeaweedFS from the host (curl signs; the keys go over stdin)."""

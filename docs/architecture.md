@@ -143,7 +143,7 @@ request and limit quota in GiB.
 ```mermaid
 flowchart TB
     subgraph always[Always installed]
-        core["lakehouse-core<br/>request 5.0, limit 6.25<br/>Postgres, Polaris, Trino, SeaweedFS"]
+        core["lakehouse-core<br/>request 5.0, limit 6.875<br/>Postgres, Polaris, Trino, SeaweedFS, overview page"]
         gov["lakehouse-governance<br/>request 3.5, limit 6<br/>Keycloak, OpenMetadata, OpenSearch, login proxies, audit writer"]
     end
     subgraph chosen[Chosen per install]

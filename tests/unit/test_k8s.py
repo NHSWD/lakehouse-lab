@@ -162,6 +162,7 @@ def test_alias_map_covers_other_profiles_only():
         "seaweedfs": "core",
         "seaweedfs-s3": "core",
         "trino": "core",
+        "portal": "core",
     }
     assert set(m["core"]) == {"dagster-daemon", "dagster-webserver", "jupyterlab", "redpanda", "shop-api", "spark"}
     a = k8s.render_alias("trino", "core", "etl")

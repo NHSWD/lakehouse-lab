@@ -23,6 +23,7 @@ FORWARDS = {
     "trino": ("core", "trino"),
     "trino-https": ("core", "trino"),
     "postgres": ("core", "postgres"),
+    "portal": ("core", "portal"),
     "dagster": ("etl", "dagster-webserver"),
     "spark-ui": ("etl", "spark"),
     "jupyterlab": ("etl", "jupyterlab"),
@@ -126,6 +127,9 @@ def forward(c: Cluster, profiles: Sequence[str]) -> int:
         procs = start(c, profiles)
         for n, svc, hp, cp, _ in procs:
             print(f"http://127.0.0.1:{hp} -> {n}/{svc}:{cp}")
+        for _, svc, hp, _, _ in procs:
+            if svc == "portal":  # last, so that it is the line to click
+                print(f"Overview: http://localhost:{hp}")
         keep_up(procs)
     except KeyboardInterrupt:
         pass
