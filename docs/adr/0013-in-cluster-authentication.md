@@ -94,6 +94,12 @@ the stream's options.
   covers them: no other pod may reach them.
 - Before the change, the Dagster daemon pod created, wrote and deleted a topic and an admin API user without a login.
 
+### Behind `make forward`
+A forwarded request reaches the pod from 127.0.0.1, so what a service allows its own pod it also allows whoever runs the
+forward. The SeaweedFS admin routes, `/vol/vacuum` among them, answer there without a login; from another pod they
+answer 401 (checked 2026-12-25, #426). Prometheus (9090) has no login anywhere: only NetworkPolicy limits which pods
+reach it. All forwards bind 127.0.0.1 and take cluster access.
+
 ## Consequences
 - Traffic stays plaintext inside the cluster, as before.
 - The Spark UI is protected by the network only. Spark and the code it runs still reach it on localhost.

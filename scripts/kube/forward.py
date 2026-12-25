@@ -36,6 +36,9 @@ FORWARDS = {
     "prometheus": ("obs", "prometheus"),
     "grafana": ("obs", "grafana"),
 }
+RETRY_SECONDS = 5
+MAX_FAILURES = 24  # in a row, so about 2 minutes: long enough for a replaced pod to become ready
+
 CONTAINER_KEY = {
     "oauth2-proxy-dagster": "oauth2-proxy",
     "oauth2-proxy-jupyter": "oauth2-proxy",
@@ -58,12 +61,33 @@ def start(c: Cluster, profiles: Sequence[str]) -> list[tuple[str, str, int, int,
     ports = tomllib.loads((c.root / "deploy" / "ports.toml").read_text())
     if "core" in profiles:
         c.write_host_ca()  # any checkout can forward: its host scripts verify Trino with this cluster's CA
-    out = []
-    for n, svc, hp, cp in forward_plan(ports, profiles):
-        cmd = ["kubectl", "--context", CONTEXT, "-n", n, "port-forward", "--address", "127.0.0.1"]
-        proc = subprocess.Popen([*cmd, f"svc/{svc}", f"{hp}:{cp}"], stdout=subprocess.DEVNULL)
-        out.append((n, svc, hp, cp, proc))
-    return out
+    return [(n, svc, hp, cp, _spawn(n, svc, hp, cp)) for n, svc, hp, cp in forward_plan(ports, profiles)]
+
+
+def _spawn(namespace: str, svc: str, host_port: int, container_port: int) -> subprocess.Popen:
+    cmd = ["kubectl", "--context", CONTEXT, "-n", namespace, "port-forward", "--address", "127.0.0.1"]
+    return subprocess.Popen([*cmd, f"svc/{svc}", f"{host_port}:{container_port}"], stdout=subprocess.DEVNULL)
+
+
+def keep_up(procs: list[tuple[str, str, int, int, subprocess.Popen]]) -> None:
+    """Restarts a forward that ended (kubectl exits once its pod is replaced) until every one has given up.
+    `procs` is updated in place, so the caller can stop what is running."""
+    failures = [0] * len(procs)
+    while any(f < MAX_FAILURES for f in failures):
+        time.sleep(RETRY_SECONDS)
+        for i, (n, svc, hp, cp, proc) in enumerate(procs):
+            if failures[i] >= MAX_FAILURES:
+                continue
+            if proc.poll() is None:
+                failures[i] = 0
+                continue
+            failures[i] += 1
+            if failures[i] == MAX_FAILURES:
+                print(f"port {hp} ({n}/{svc}): gave up; rerun make forward", flush=True)
+                continue
+            if failures[i] == 1:
+                print(f"port {hp} ({n}/{svc}): forward ended, restarting", flush=True)
+            procs[i] = (n, svc, hp, cp, _spawn(n, svc, hp, cp))
 
 
 def listening(port: int) -> bool:
@@ -102,8 +126,7 @@ def forward(c: Cluster, profiles: Sequence[str]) -> int:
         procs = start(c, profiles)
         for n, svc, hp, cp, _ in procs:
             print(f"http://127.0.0.1:{hp} -> {n}/{svc}:{cp}")
-        for *_, p in procs:
-            p.wait()
+        keep_up(procs)
     except KeyboardInterrupt:
         pass
     finally:
