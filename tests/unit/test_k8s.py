@@ -1125,3 +1125,9 @@ def test_a_cluster_is_not_upgraded_without_the_env_file(tmp_path, monkeypatch):
     with pytest.raises(k8s.Refused, match="gone.env"):
         c.start_minikube()
     assert not [a for a in calls if "start" in a or "stop" in a]
+
+
+def test_polaris_keeps_vended_credentials_for_a_minute_at_most():
+    """Its cache clock stops while the VM is suspended, so a long entry outlives the credential (#420)."""
+    values = yaml.safe_load((k8s.ROOT / "deploy/k8s/core/values.yaml").read_text())
+    assert values["polaris"]["features"]["STORAGE_CREDENTIAL_CACHE_DURATION_SECONDS"] <= 60

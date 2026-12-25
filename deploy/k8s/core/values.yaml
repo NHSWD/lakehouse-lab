@@ -138,6 +138,10 @@ polaris: # apache/polaris 1.9.1 (the chart default tag is 1.9.0)
   authentication: # tokens stay valid across a restart (#403); scripts/k8s.py makes the key pair once per cluster
     tokenBroker:
       secret: {name: polaris-token-keys}
+  features:
+    # Polaris times its credential cache with a clock that stops while the VM is suspended, so after the host sleeps it
+    # can serve expired S3 credentials for up to this many seconds of awake time (default 1800, #420)
+    STORAGE_CREDENTIAL_CACHE_DURATION_SECONDS: 60
   extraEnv:
     # heap + about 450 MiB outside it must fit the limit (#403). The heap goes to concurrent table loads: audit.events has
     # about 10 MiB of metadata and grows with every commit
