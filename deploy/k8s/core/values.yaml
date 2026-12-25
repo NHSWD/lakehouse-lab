@@ -2,7 +2,7 @@
 # limits and ports against scripts/k8s.py, the Dockerfiles, deploy/ports.toml and deploy/budgets.toml. Requests are the measured
 # peak (docs/runbooks/m5.md) x 1.25, at least 64Mi, rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
 # Secrets and service config files never appear here: scripts/k8s.py creates the Secrets lakehouse-<workload>, polaris-persistence,
-# polaris-storage, seaweedfs-s3-config and trino-tls, and the ConfigMaps lakehouse-env, trino-config, polaris-scripts and
+# polaris-storage, seaweedfs-s3-config and trino-cert (cert-manager's), and the ConfigMaps lakehouse-env, trino-config, polaris-scripts and
 # postgres-init (ADR-0010 s5). Two values are set at install time: trino.catalogs.<POLARIS_CATALOG> (--set-file).
 
 waitImages: # init containers that wait for a dependency (ADR-0010 s5); the curl image is also catalog-init's
@@ -173,7 +173,7 @@ trino: # trinodb/trino 484, coordinator only; /etc/trino comes from deploy/confi
     - {name: TRINO_HTTP_PORT, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: CPORT_TRINO}}}
     - {name: TRINO_HTTPS_PORT, valueFrom: {configMapKeyRef: {name: lakehouse-env, key: CPORT_TRINO_HTTPS}}}
   secretMounts:
-    - {name: trino-tls, secretName: trino-tls, path: /etc/trino/tls}
+    - {name: trino-cert, secretName: trino-cert, path: /etc/trino/tls}
   coordinator:
     additionalExposedPorts: # the HTTPS listener (CPORT_TRINO_HTTPS): the only one that accepts tokens (ADR-0006 s3)
       https: {servicePort: 8443, name: https, port: 8443, protocol: TCP}

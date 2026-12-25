@@ -112,7 +112,7 @@ WORKLOAD_SECRETS: dict[str, dict[str, tuple[str, ...]]] = {
     },
 }
 
-# profiles with a pod that verifies Trino's certificate; core holds the server's key pair (Secret trino-tls) instead
+# profiles with a pod that verifies Trino's certificate; core holds the server's key pair (Secret trino-cert) instead
 TRINO_CLIENTS = ("etl", "governance", "bi", "obs")
 
 

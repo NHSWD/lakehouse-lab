@@ -5,4 +5,4 @@ f=$(mktemp /dev/shm/trino-XXXXXX)
 trap 'rm -f "$f"' EXIT
 cat >"$f"
 TRINO_CONFIG="$f" trino --server "https://trino:${TRINO_HTTPS_PORT}" \
-  --truststore-path /etc/trino/tls/trino.pem --user service-account-svc-e2e --execute "$1"
+  --truststore-path /etc/trino/tls/ca.crt --user service-account-svc-e2e --execute "$1"

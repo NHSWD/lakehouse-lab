@@ -137,7 +137,7 @@ class GovernanceSmoke(SmokeBase):
         self.ok(f"persona {persona} signs in to OpenMetadata through Keycloak; password login is refused")
 
     def trino_logins(self) -> None:
-        pem = str(self.c.root / "deploy/config/trino/tls/ca.pem")
+        pem = str(self.c.root / "deploy/config/tls/ca.pem")
         tls = self.url("trino-https", scheme="https")
         info = json.loads(self.get(f"{tls}/v1/info", cafile=pem))
         if info.get("starting") is not False:
@@ -149,7 +149,7 @@ class GovernanceSmoke(SmokeBase):
 
     def trino_refuses(self) -> None:
         """Without a token neither listener runs a query."""
-        pem = str(self.c.root / "deploy/config/trino/tls/ca.pem")
+        pem = str(self.c.root / "deploy/config/tls/ca.pem")
         tls = self.url("trino-https", scheme="https")
         plain = self.http(self.url("trino", "/v1/statement"), data=b"SELECT 1", headers={"X-Trino-User": "anybody"})[0]
         secure = self.http(f"{tls}/v1/statement", data=b"SELECT 1", cafile=pem)[0]

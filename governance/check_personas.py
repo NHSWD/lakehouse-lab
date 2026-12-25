@@ -3,7 +3,7 @@
 
 Needs the stack up with `core` and `governance` and the M2 pipeline run (silver.customers and gold.dim_customer filled).
 Tokens come from Keycloak (the `lakehouse-cli` password grant for personas, client credentials for `ai-agent`);
-queries go to Trino over HTTPS with the generated certificate (verified, not skipped). Then Polaris is asked
+queries go to Trino over HTTPS with the lab CA's certificate (verified, not skipped). Then Polaris is asked
 directly as the `data_scientist` principal. Reads the same variables as the stack (`.env`).
 Exit 0 = every expectation held.
 Usage: check_personas.py [--env PATH]
@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     realm = env["KEYCLOAK_REALM"]
     keycloak = f"http://localhost:{env['PORT_KEYCLOAK']}"
     trino = f"https://localhost:{env['PORT_TRINO_HTTPS']}"
-    pem = str(ROOT / "deploy" / "config" / "trino" / "tls" / "ca.pem")
+    pem = str(ROOT / "deploy" / "config" / "tls" / "ca.pem")
     failures: list[str] = []
 
     def expect(label: str, ok: bool, detail: object = "") -> None:

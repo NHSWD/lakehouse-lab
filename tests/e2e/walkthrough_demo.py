@@ -16,7 +16,7 @@ from scripts import gen_env
 from tests.e2e import demo_m2, stack
 
 ROOT = Path(__file__).resolve().parents[2]
-CA = ROOT / "deploy" / "config" / "trino" / "tls" / "ca.pem"
+CA = ROOT / "deploy" / "config" / "tls" / "ca.pem"
 COLUMNS = ("customer_id", "name", "email", "phone")
 SILVER = f"SELECT {', '.join(COLUMNS)} FROM lakehouse.silver.customers ORDER BY customer_id LIMIT 3"
 GOLD = "SELECT name, email FROM lakehouse.gold.dim_customer ORDER BY dbt_scd_id LIMIT 3"

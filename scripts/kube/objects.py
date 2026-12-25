@@ -8,7 +8,7 @@ import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from .common import CONTEXT, Refused, ns
+from .common import Refused, ns
 from .render import (
     DB_SCRIPTS,
     db_bootstrap,
@@ -83,35 +83,31 @@ class Objects:
             raise Refused(f"no certificate in {KUBELET_CERT} on the node")
         return pem + "\n"
 
-    def check_trino_tls(self) -> None:
-        """Refuse to replace an installed Trino certificate: trino.pem and ca.pem are git-ignored files of one checkout,
-        and another one has none, or a pair of its own. Runs before gen_env, which would create them."""
-        n = ns("core")
-        jsonpath = "jsonpath={.data.trino\\.pem}"
-        installed = self.kubectl("-n", n, "get", "secret", "trino-tls", "--ignore-not-found", "-o", jsonpath).strip()
-        if not installed:
-            return
-        tls = self.root / "deploy" / "config" / "trino" / "tls"
-        pem, ca = tls / "trino.pem", tls / "ca.pem"
-        # without ca.pem, gen_env makes both anew
-        if pem.exists() and ca.exists():
-            server = pem.read_text()
-            if base64.b64encode(server.encode()).decode() == installed and server.startswith(ca.read_text()):
-                return
-        raise Refused(
-            f"trino.pem and ca.pem in {tls} are missing or are not the certificate installed in this cluster (Secret "
-            f"{n}/trino-tls), which make up would replace. The installed certificate was not changed. Copy both files "
-            "from deploy/config/trino/tls of the checkout that last ran make up on this cluster (and set "
-            "LAKEHOUSE_ENV_FILE to the env file that installed it), then run make up again. If they are lost: "
-            f"`kubectl --context {CONTEXT} -n {n} delete secret "
-            "trino-tls`, `make down`, then make up installs a new certificate."
-        )
+    def trino_ca(self) -> str:
+        """The lab CA's certificate, from the Secret cert-manager keeps Trino's certificate in (ADR-0015)."""
+        jsonpath = "jsonpath={.data.ca\\.crt}"
+        data = self.kubectl("-n", ns("core"), "get", "secret", "trino-cert", "--ignore-not-found", "-o", jsonpath)
+        pem = base64.b64decode(data.strip()).decode()
+        if not pem.startswith("-----BEGIN CERTIFICATE-----") or "PRIVATE KEY" in pem:
+            raise Refused(f"no CA certificate in Secret {ns('core')}/trino-cert: run make up")
+        return pem
+
+    def write_host_ca(self) -> str:
+        """Write the CA certificate where host scripts read it, over one of an earlier cluster; returns it."""
+        pem = self.trino_ca()
+        out = self.root / "deploy" / "config" / "tls" / "ca.pem"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(pem)
+        return pem
+
+    def trust_objects(self, profiles: Sequence[str], ca: str) -> list[dict]:
+        """The CA certificate, and nothing else, for the namespaces whose pods verify Trino's certificate."""
+        return [render_secret("trino-ca", ns(p), {"ca.pem": ca}) for p in profiles if p in TRINO_CLIENTS]
 
     def config_objects(self, profiles: Sequence[str]) -> list[dict]:
         values = read_env(Path(self.env_file()))
         plain, secret = split_env(values)
         conf = self.root / "deploy" / "config"
-        tls, ca = (conf / "trino" / "tls" / f for f in ("trino.pem", "ca.pem"))
         objs: list[dict] = []
         for p in profiles:
             if not WORKLOAD_SECRETS[p]:
@@ -122,10 +118,6 @@ class Objects:
                 render_secret(secret_name(w), n, {k: secret[k] for k in keys if k in secret})
                 for w, keys in WORKLOAD_SECRETS[p].items()
             ]
-            if p == "core" and tls.exists():
-                objs.append(render_secret("trino-tls", n, {"trino.pem": tls.read_text()}))
-            if p in TRINO_CLIENTS and ca.exists():
-                objs.append(render_secret("trino-ca", n, {"ca.pem": ca.read_text()}))
         n = ns("core")
         txt = lambda path: path.read_text()  # noqa: E731
         t = conf / "trino"

@@ -65,7 +65,7 @@ def trino_connection():
         port=int(env["PORT_TRINO_HTTPS"]),
         http_scheme="https",
         auth=JWTAuthentication(service_token()),
-        verify=str(ROOT / "deploy" / "config" / "trino" / "tls" / "ca.pem"),
+        verify=str(ROOT / "deploy" / "config" / "tls" / "ca.pem"),
         user="service-account-svc-e2e",  # Trino takes the user from the token
         catalog=env["POLARIS_CATALOG"],
         schema="gold",

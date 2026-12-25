@@ -22,7 +22,7 @@ from kube.scoping import WORKLOAD_SECRETS, secret_name  # noqa: E402
 @pytest.fixture(scope="module")
 def env_file(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("env")
-    assert gen_env.main(["--env", str(tmp / ".env"), "--tls-dir", str(tmp / "tls")]) == 0
+    assert gen_env.main(["--env", str(tmp / ".env")]) == 0
     return tmp / ".env"
 
 
@@ -194,19 +194,17 @@ def test_charts_read_only_the_secrets_of_the_workload(profile):
                 assert ref["key"] in WORKLOAD_SECRETS[profile][name]
 
 
-def test_only_trino_holds_the_private_key_and_clients_get_the_certificate(env_file, monkeypatch):
-    tls = ROOT / "deploy/config/trino/tls"
-    contents = {tls / "trino.pem": "CERTIFICATE\nPRIVATE KEY\n", tls / "ca.pem": "CERTIFICATE\n"}
-    exists, read_text = Path.exists, Path.read_text
-    monkeypatch.setattr(Path, "exists", lambda p: p in contents or exists(p))
-    monkeypatch.setattr(Path, "read_text", lambda p, *a, **k: contents[p] if p in contents else read_text(p, *a, **k))
+def test_up_renders_no_key_and_clients_get_the_ca_certificate_only(env_file, monkeypatch):
     objs = render(env_file, monkeypatch, list(k8s.SUPPORTED))
-    with_key = [k for k, o in objs.items() if k[0] == "Secret" and "PRIVATE KEY" in decoded(o)]
-    assert with_key == [("Secret", "lakehouse-core", "trino-tls")]
-    assert {ns for _, ns, n in objs if n == "trino-ca"} == {k8s.ns(p) for p in ("etl", "governance", "bi", "obs")}
+    assert not [k for k, o in objs.items() if k[0] == "Secret" and "PRIVATE KEY" in decoded(o)]
+    assert not [n for _, _, n in objs if n.startswith("trino-") and n != "trino-config"]  # cert-manager's, or later
+    trust = k8s.Cluster().trust_objects(list(k8s.SUPPORTED), "-----BEGIN CERTIFICATE-----\n")
+    assert [set(o["data"]) for o in trust] == [{"ca.pem"}] * len(trust)
+    trusted = {o["metadata"]["namespace"] for o in trust}
+    assert trusted == {k8s.ns(p) for p in ("etl", "governance", "bi", "obs")}
     for profile in k8s.SUPPORTED:  # a namespace holds the certificate exactly when a chart mounts it
         chart = (ROOT / "deploy/k8s" / profile / "values.yaml").read_text()
-        assert ("secretName: trino-ca" in chart) == (("Secret", k8s.ns(profile), "trino-ca") in objs), profile
+        assert ("secretName: trino-ca" in chart) == (k8s.ns(profile) in trusted), profile
 
 
 def test_each_oauth2_proxy_gets_its_own_client_and_cookie_secret(env_file, monkeypatch):

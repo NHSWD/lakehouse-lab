@@ -56,6 +56,8 @@ def forward_plan(ports: dict, running: Sequence[str]) -> list[tuple[str, str, in
 def start(c: Cluster, profiles: Sequence[str]) -> list[tuple[str, str, int, int, subprocess.Popen]]:
     """One `kubectl port-forward` on 127.0.0.1 per entry of the plan."""
     ports = tomllib.loads((c.root / "deploy" / "ports.toml").read_text())
+    if "core" in profiles:
+        c.write_host_ca()  # any checkout can forward: its host scripts verify Trino with this cluster's CA
     out = []
     for n, svc, hp, cp in forward_plan(ports, profiles):
         cmd = ["kubectl", "--context", CONTEXT, "-n", n, "port-forward", "--address", "127.0.0.1"]

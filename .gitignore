@@ -226,7 +226,9 @@ __marimo__/
 .claude/settings.local.json
 .claude/worktrees/
 
-# Trino self-signed TLS material (make env)
+# the lab CA's certificate, for host scripts (make up, make forward)
+deploy/config/tls/
+# left in older checkouts from before ADR-0015; it holds a private key
 deploy/config/trino/tls/
 
 # dbt run logs
