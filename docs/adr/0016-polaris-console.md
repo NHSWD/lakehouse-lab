@@ -12,8 +12,8 @@ how Polaris authenticates.
 ## Decision
 - **Image:** `lakehouse/polaris-console`, built from one upstream commit (checksum pinned) with our lockfile, served by
   nginx-unprivileged in `core`, on loopback port 8183. Request and limit 64 MiB; no quota change.
-- **Same origin:** the console's nginx proxies `/api/` to Polaris, so Polaris needs no CORS. It answers 404 for the token
-  endpoint, and a patch removes the client ID and secret form from the login page.
+- **Same origin:** the console's nginx proxies `/api/` to Polaris, so Polaris needs no CORS. It answers 404 for every path with
+  an `oauth` segment, so no token is issued through it, and a patch removes the client ID and secret form from the login page.
 - **Polaris authentication `mixed`:** its own tokens (pipelines, Trino, jobs) keep working; it also accepts Keycloak's.
   A Keycloak token is accepted only with the audience `polaris`, which only the public client `polaris-console`
   (authorization code with PKCE) adds. Access tokens live 30 minutes; a page reload signs out.
@@ -31,6 +31,8 @@ how Polaris authenticates.
 ## Consequences
 - The password of `data_engineer` now administers Polaris, including resetting the credentials that `.env` holds (the
   next `make up` sets the pipeline and `data_scientist` pairs again; `root` cannot be repaired that way).
+- `data_engineer` can also create principals with their own credentials, which keep working after that password changes;
+  delete them in Polaris.
 - Polaris reads Keycloak's signing keys over the Service; Keycloak is in every profile set (ADR-0002, #345). Polaris
   starts without it and accepts only its own tokens until Keycloak answers.
 - Removing a role or logging out in Keycloak takes effect when the access token expires.

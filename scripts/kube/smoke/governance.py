@@ -147,9 +147,20 @@ class GovernanceSmoke(SmokeBase):
         self.get(f"{console}/")
         if '"VITE_OIDC_CLIENT_ID": "polaris-console"' not in self.get(f"{console}/config.js"):
             self.fail("polaris console: config.js has no OIDC client (rerun make up)")
-        status, _, _ = self.http(f"{console}/api/catalog/v1/oauth/tokens", data=b"grant_type=client_credentials")
-        if status != 404:
-            self.fail(f"polaris console: client credential sign-in answers HTTP {status}, want 404")
+        # no spelling of the token endpoint may reach Polaris, which answers 401 to these credentials
+        for path in (
+            "oauth/tokens",
+            "oauth/tokens/",
+            "oauth/tokens;a=b",
+            "oauth;a=b/tokens",
+            "%6Fauth/tokens",
+            "oauth%3Ba=b/tokens",
+            "/oauth//tokens",
+        ):
+            form = b"grant_type=client_credentials&client_id=nobody&client_secret=wrong"
+            status, _, _ = self.http(f"{console}/api/catalog/v1/{path}", data=form)
+            if status != 404:
+                self.fail(f"polaris console: client credential sign-in at {path} answers HTTP {status}, want 404")
         catalogs = "/api/management/v1/catalogs"
         principals = "/api/management/v1/principals"
         gold = f"/api/catalog/v1/{self.env['POLARIS_CATALOG']}/namespaces/gold/tables"

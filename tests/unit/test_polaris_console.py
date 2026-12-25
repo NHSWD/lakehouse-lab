@@ -27,13 +27,19 @@ def test_the_configmap_points_the_browser_at_keycloak_and_nginx_at_polaris():
     assert config["VITE_OIDC_ISSUER_URL"] == "http://localhost:1/realms/realm"
     assert config["VITE_OIDC_REDIRECT_URI"] == "http://localhost:2/auth/callback"
     assert "VITE_POLARIS_API_URL" not in config  # the console asks its own origin, so Polaris needs no CORS
-    assert "proxy_pass http://catalog:3;" in files["nginx.conf"]
+    assert "proxy_pass http://catalog:3/api/;" in files["nginx.conf"]
+    assert "connect-src 'self' http://localhost:1;" in files["nginx.conf"]
     assert f"listen {PORTS['container']['polaris-console']};" in files["nginx.conf"]
 
 
 def test_the_console_proxy_refuses_client_credential_sign_in():
     conf = console_files(ROOT, VALUES)["nginx.conf"]
-    assert "location = /api/catalog/v1/oauth/tokens { return 404; }" in conf
+    (blocked,) = re.findall(r"location ~ (\S+) \{ return 404; \}", conf)
+    # nginx matches the decoded path with repeated slashes merged, so these are what the spellings become there
+    for path in ("oauth/tokens", "oauth/tokens/", "oauth/tokens;a=b", "oauth;a=b/tokens", "oauth"):
+        assert re.search(blocked, f"/api/catalog/v1/{path}"), path
+    assert not re.search(blocked, "/api/catalog/v1/lakehouse/namespaces/gold/tables/oauth_events")
+    assert "proxy_pass http://catalog:3/api/;" in conf  # forwards the path it matched, not the client's spelling
 
 
 def test_only_the_console_client_carries_the_audience_polaris_accepts():

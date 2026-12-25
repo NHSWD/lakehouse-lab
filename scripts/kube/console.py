@@ -18,5 +18,6 @@ def console_files(root: Path, values: dict[str, str]) -> dict[str, str]:
         "VITE_OIDC_SCOPE": "openid",
     }
     nginx = (root / "deploy" / "config" / "polaris-console" / "nginx.conf").read_text()
-    nginx = nginx.replace("${POLARIS_URL}", values["POLARIS_URL"])
+    for name in ("POLARIS_URL", "PORT_KEYCLOAK"):
+        nginx = nginx.replace(f"${{{name}}}", values[name])
     return {"nginx.conf": nginx, "config.js": f"window.APP_CONFIG = {json.dumps(config)};\n"}

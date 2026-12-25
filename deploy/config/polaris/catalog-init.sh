@@ -91,7 +91,8 @@ HEADER
   ok_or_exists "namespace $ns" "$code"
 done
 # --- persona principals (ADR-0006 s3, G1). Native principals, mapped one to one to the personas that need direct table access:
-#   data_engineer -> the `pipeline` principal above (full catalog access, the engineering path for Spark, DuckDB, dbt)
+#   data_engineer -> the `pipeline` principal above (full catalog access, the engineering path for Spark, DuckDB, dbt);
+#                    in the Polaris Console, the principal `data_engineer` below
 #   data_scientist -> principal `data_scientist`, catalog role gold_reader (read on the gold namespace only): the denial demo
 # analyst, regional_analyst and auditor get NO Polaris principal: they are served by Trino, where masks and filters apply.
 # A direct load outside the grants is refused by Polaris (403), whatever Trino would have allowed.
