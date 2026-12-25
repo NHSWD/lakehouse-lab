@@ -1,6 +1,6 @@
 # Runbook: the stack on Kubernetes
 
-The six profiles as Helm releases on a one-node minikube cluster.
+The six profiles, and cert-manager, as Helm releases on a one-node minikube cluster.
 Design: `docs/adr/0010-m6-kubernetes-architecture.md`; plans: `docs/milestones/M6.md` and `M7.md`.
 
 ## Prerequisites
@@ -36,6 +36,18 @@ packaged copy, so run `make deps` before them after such a change.
 `core` and `governance` are part of every profile set (#345): Trino, Superset and Grafana log in through Keycloak.
 With `bi`, the verify scripts run against the forwarded ports: `uv run python -m tests.e2e.verify_m4` (and `verify_m5`,
 `verify_m6`).
+
+## cert-manager and the lab CA
+Every `make up` installs cert-manager into `lakehouse-cert-manager` before `core` and applies the CA of
+`deploy/k8s/cert-manager/ca.yaml` (ADR-0015). It issues no service certificate yet: Trino's is still the file above.
+The CA key exists only in the Secret `lakehouse-ca`, which `make up` and `make down` keep; only `make reset` or
+`minikube delete` removes it, and the next cluster gets a new CA. Check it with:
+```sh
+kubectl --context minikube get clusterissuer lakehouse-ca
+kubectl --context minikube -n lakehouse-cert-manager get secret lakehouse-ca -o 'jsonpath={.data.tls\.crt}' \
+  | base64 -d | openssl x509 -noout -fingerprint -sha256
+```
+`make down` removes the release and keeps the CRDs, the CA objects and the Secrets.
 
 ## Kubernetes version
 `KUBERNETES_VERSION` in `scripts/kube/common.py` (v1.37.0, ADR-0012). A new cluster gets it. An existing cluster is upgraded
@@ -111,7 +123,7 @@ An install from before this rule has a SeaweedFS volume written by root, which S
 minikube's hostPath volumes ignore `fsGroup`. Volumes are disposable at this stage, so recreate the stack with
 `make reset CONFIRM=yes` (deletes the cluster, the data volumes and `.env`).
 
-Only Prometheus mounts a ServiceAccount token. A new workload sets `podSecurityContext.runAsUser` to its image's UID.
+Only Prometheus and cert-manager mount a ServiceAccount token. A new workload sets `podSecurityContext.runAsUser` to its image's UID.
 `make deps` removes the `helm test` hooks from the fetched charts (two run an unpinned `busybox`); run it again on an
 existing checkout. `tests/unit/test_k8s_security.py` checks all this and lists the exceptions.
 
