@@ -126,11 +126,14 @@ class GovernanceSmoke(SmokeBase):
 
     def accepts_other_cookies(self, proxy: str, jar: http.cookiejar.CookieJar) -> None:
         """Cookies ignore the port, so a browser sends those of every UI on localhost to each of them (#424)."""
-        url = self.url(proxy, "/")
+        # a page the upstream answers 200 itself: JupyterLab redirects "/"
+        url = self.url(proxy, "/api" if proxy.endswith("jupyter") else "/")
         request = urllib.request.Request(url)
         jar.add_cookie_header(request)
         others = [f"other{i}={'x' * 3900}" for i in range(3)]  # about what the other UIs add
-        status, _, _ = self.http(url, headers={"Cookie": "; ".join([request.get_header("Cookie", ""), *others])})
+        cookies = "; ".join([request.get_header("Cookie", ""), *others])
+        # a redirect is not followed: a lost session would end on the login page, which also answers 200
+        status, _, _ = self.http(url, headers={"Cookie": cookies}, follow=False)
         if status != 200:
             self.fail(f"{proxy}: HTTP {status} with the cookies of the other UIs, want 200")
 
