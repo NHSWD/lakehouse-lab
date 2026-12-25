@@ -168,6 +168,10 @@ port 8080). `core`'s limits filled the 6.75 GiB quota exactly on a fresh install
 **6.875 GiB**. The six profile quotas now sum to **26.125 GiB**, **26.625 GiB** with cert-manager. The `core` request quota
 stays at 5.0 GiB, so what `make up` requires of the VM and the allowed profile sets do not change.
 
+**Amendment (2026-12-26, M8; tag: executive, #437):** `core` gains the `polaris-console` pod (ADR-0016): memory request and
+limit **64 MiB**, host port **8183**, container port 8080. It fits the existing quotas; on a fresh install `core`'s limits
+then fill 6.875 GiB exactly.
+
 ## Alternatives considered
 - **Sum observed usage instead of limits**: reflects reality, but is not reproducible and cannot run before the stack is up.
 - **One flat profile set (everything or nothing)**: simpler, but exceeds the 20 GiB budget by 6.5 GiB.

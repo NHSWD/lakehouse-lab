@@ -39,6 +39,15 @@ until the browser trusts the lab CA (below). Its files are `deploy/config/portal
 With `bi`, the verify scripts run against the forwarded ports: `uv run python -m tests.e2e.verify_m4` (and `verify_m5`,
 `verify_m6`).
 
+## Polaris Console
+http://localhost:8183 (with `make forward`) is the web UI of the catalog (pod `polaris-console` in `core`, ADR-0016). Choose
+"Sign in with Keycloak": `data_engineer` administers the whole catalog (`service_admin`), `data_scientist` reads `gold`,
+the other personas are refused. There is no client ID and secret sign-in. A page reload, or 30 minutes, signs you out.
+
+On a stack installed before #432 the running realm lacks the client `polaris-console` and its two roles. After `make up`,
+run `python3 governance/apply_realm.py` once with `make forward` running in another terminal; until then the sign-in and
+`make smoke` fail. The note on the audit writer under "OpenMetadata sign-in" applies.
+
 ## cert-manager and the lab CA
 Every `make up` installs cert-manager into `lakehouse-cert-manager` before `core` and applies the CA of
 `deploy/k8s/cert-manager/ca.yaml` (ADR-0015). From that CA it issues one service certificate, Trino's

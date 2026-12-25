@@ -39,3 +39,13 @@ index dfbdf4d..74b3a91 100644
                      </Button>
                    </>
                  )}
+--- a/console/src/lib/utils.ts	2026-12-26 00:24:31
++++ b/console/src/lib/utils.ts	2026-12-26 00:24:31
+@@ -57,6 +57,7 @@
+   }
+   // Try common JWT claim names for the principal/subject
+   return (
++    (decoded.preferred_username as string) ||
+     (decoded.sub as string) ||
+     (decoded.principal as string) ||
+     (decoded.principal_name as string) ||

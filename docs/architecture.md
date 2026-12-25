@@ -88,15 +88,17 @@ flowchart LR
         proxyD[oauth2-proxy] --> dagster[Dagster]
         proxyJ[oauth2-proxy] --> jupyter[JupyterLab, plus its own token]
         trinoUI[Trino]
+        console[Polaris Console]
     end
 
-    user --> superset & chat & grafana & om & proxyD & proxyJ & trinoUI
+    user --> superset & chat & grafana & om & proxyD & proxyJ & trinoUI & console
     uis -.->|OIDC| kc
 ```
 
 | UI | What limits a persona after sign-in |
 |---|---|
 | Superset | Realm role to Superset role; data is limited by Trino |
+| Polaris Console | `data_engineer` administers the catalog, `data_scientist` reads `gold`, others are refused; Trino masks do not apply |
 | Chat | `data_engineer` and `auditor` are refused; data is limited by Trino |
 | Grafana | Realm role to Grafana role; `business_user` is refused |
 | OpenMetadata | No persona is an admin |
@@ -131,7 +133,8 @@ flowchart LR
   Trino or Spark that runs longer than the hour fails.
 - **Two static S3 keys remain.** The admin key is held by SeaweedFS, Polaris and the catalog-init job. The client key
   reaches the `landing` and `checkpoints` buckets only, and is held by Spark and the Dagster daemon.
-- Polaris has its own principals and does not use Keycloak.
+- Polaris has its own principals. Programs sign in with client credentials; people sign in to the Polaris Console with
+  Keycloak, as the principal of their user name (ADR-0016).
 - Spark and DuckDB reads are not in the audit log.
 
 ## Kubernetes profiles and RAM
@@ -143,7 +146,7 @@ request and limit quota in GiB.
 ```mermaid
 flowchart TB
     subgraph always[Always installed]
-        core["lakehouse-core<br/>request 5.0, limit 6.875<br/>Postgres, Polaris, Trino, SeaweedFS, overview page"]
+        core["lakehouse-core<br/>request 5.0, limit 6.875<br/>Postgres, Polaris and its console, Trino, SeaweedFS, overview page"]
         gov["lakehouse-governance<br/>request 3.5, limit 6<br/>Keycloak, OpenMetadata, OpenSearch, login proxies, audit writer"]
     end
     subgraph chosen[Chosen per install]
