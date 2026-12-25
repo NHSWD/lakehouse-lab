@@ -204,6 +204,8 @@ class Objects:
             "OAUTH2_PROXY_ALLOWED_ROLES": "data_engineer",  # the realm role; every other user gets 403 (#355)
             "OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL": "true",
             "OAUTH2_PROXY_COOKIE_SECURE": "false",
+            # a Keycloak logout or a removed role does not end a proxy session, so it is kept short (#428)
+            "OAUTH2_PROXY_COOKIE_EXPIRE": "10h",
             "OAUTH2_PROXY_SKIP_PROVIDER_BUTTON": "true",
             "OAUTH2_PROXY_CODE_CHALLENGE_METHOD": "S256",
             "OAUTH2_PROXY_WHITELIST_DOMAINS": "localhost",

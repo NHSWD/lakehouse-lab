@@ -181,3 +181,5 @@ Tag: **team** (inside M8 as added by the executive; no new port, dependency or R
 - A running realm is not re-imported: add the role with `python3 governance/apply_realm.py` (runbook `k8s.md`). Until then
   both proxies refuse everyone.
 - The direct ports of Dagster and JupyterLab are unchanged (s2), and in-cluster callers still skip the proxies (#333).
+- A proxy session ends 10 hours after sign-in (#428; oauth2-proxy's default is 7 days). The proxy does not ask Keycloak
+  again, so until then a logout or a removed role does not end it.
