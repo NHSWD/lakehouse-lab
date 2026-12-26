@@ -1,6 +1,8 @@
 """Flipt (ADR-0018): the flags `make up` creates, the config of the server and of its sign-in proxy."""
 
 import json
+import shutil
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -9,6 +11,7 @@ import yaml
 
 from scripts.kube import flipt
 from scripts.kube.common import Refused
+from scripts.kube.config import labconfig
 
 ROOT = Path(__file__).resolve().parents[2]
 BOOL = {"about": "b", "default": "false", "allowed": ["false", "true"]}
@@ -24,26 +27,61 @@ def test_a_false_true_flag_is_boolean_and_any_other_a_variant():
     assert [v["key"] for v in variant["variants"]] == ["ollama", "fake"]
 
 
-def test_missing_flags_are_created_and_existing_ones_left_alone():
-    sent = []
+def test_all_of_settings_and_budgets_is_declared_in_a_group_with_the_warning():
+    groups = {group["key"]: found for group, found in flipt.declared(ROOT)}
+    settings, flags = labconfig.read_settings(ROOT)
+    budgets = tomllib.loads((ROOT / "deploy/budgets.toml").read_text())
+    names = [name for found in groups.values() for name in found]
+    sizing = len(budgets["k8s"]) - 1  # requests is a table of its own
+    assert len(names) == len(settings) + len(flags) + len(budgets["profiles"]) + sizing + len(
+        budgets["k8s"]["requests"]
+    ) + len(budgets["combination"])
+    assert all(
+        f["about"].startswith("WARNING: changing this can break the running stack")
+        and "nothing reads Flipt" in f["about"]
+        for found in groups.values()
+        for f in found.values()
+    )
+    assert groups["memory-limits"]["core"]["default"] == str(budgets["profiles"]["core"])
+    assert groups["storage"]["S3_ENDPOINT"]["default"] == "http://seaweedfs-s3:8333"  # the port resolved
+    assert groups["combinations"]["m4-full"]["default"] == "core,etl,governance,bi,obs"
+    assert not set(names) & set(labconfig.secret_names(ROOT))
+
+
+def test_a_name_without_a_group_stops_make_up(tmp_path):
+    shutil.copytree(ROOT / "deploy", tmp_path / "deploy")
+    shutil.copy(ROOT / ".env.example", tmp_path)
+    path = tmp_path / "deploy/settings.toml"
+    path.write_text(path.read_text().replace("[settings]\n", '[settings]\nNEW_ONE = "x"\n'))
+    with pytest.raises(Refused, match="NEW_ONE"):
+        flipt.declared(tmp_path)
+
+
+def test_namespaces_come_first_and_only_new_flags_are_reported():
+    sent = {}
 
     def kubectl(*args, stdin):
-        sent.append((args, json.loads(stdin)["key"]))
-        if json.loads(stdin)["key"] == "OLD":
-            raise Refused("kubectl exec: wget: server returned error: HTTP/1.1 409 Conflict")
+        sent["args"], sent["lines"] = args, [line.split("\t") for line in stdin.splitlines()]
+        return "namespace:ai\nai/AI_LLM_PROVIDER\n"
 
-    assert flipt.create_flags(kubectl, {"OLD": BOOL, "NEW": VARIANT}, "8080") == ["NEW"]
-    assert [key for _, key in sent] == ["OLD", "NEW"]
+    assert flipt.create_flags(kubectl, ROOT, "8080") == ["ai/AI_LLM_PROVIDER"]
+    labels = [label for label, _, _ in sent["lines"]]
+    assert labels[0] == "namespace:ai" and labels[1] == "ai/AI_LLM_PROVIDER"
     # the token stays in the pod's environment: it is in no argument
-    assert all("$FLIPT_API_TOKEN" in " ".join(args) for args, _ in sent)
+    assert "$FLIPT_API_TOKEN" in " ".join(sent["args"])
 
 
-def test_any_other_refusal_stops_the_run():
-    def kubectl(*args, stdin):
-        raise Refused("kubectl exec: wget: server returned error: HTTP/1.1 401 Unauthorized")
-
-    with pytest.raises(Refused, match="flag NEW: .*401"):
-        flipt.create_flags(kubectl, {"NEW": BOOL}, "8080")
+@pytest.mark.parametrize(("answer", "stops"), [("409 Conflict", False), ("401 Unauthorized", True)])
+def test_the_create_script_leaves_an_existing_flag_and_stops_on_any_other_refusal(tmp_path, answer, stops):
+    wget = tmp_path / "wget"
+    wget.write_text(f"#!/bin/sh\necho 'wget: server returned error: HTTP/1.1 {answer}' >&2\nexit 1\n")
+    wget.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/bin:/usr/bin", "FLIPT_API_TOKEN": "tok"}
+    script = flipt.CREATE.replace("/tmp/create.json", str(tmp_path / "create.json"))
+    lines = "a\tu\t{}\nb\tu\t{}\n"
+    ran = subprocess.run(["sh", "-c", script], input=lines, env=env, capture_output=True, text=True)
+    assert ran.returncode == (1 if stops else 0) and not ran.stdout
+    assert ("a: " in ran.stderr) is stops
 
 
 def test_server_config_keeps_telemetry_off_and_protects_all_but_evaluation():

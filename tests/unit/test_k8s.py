@@ -1115,8 +1115,10 @@ def is_gen_env(argv: list[str]) -> bool:
 def copy_config(root: Path) -> None:
     """The declared ports and settings in a throwaway checkout: `up` reads its configuration from there."""
     (root / "deploy").mkdir(exist_ok=True)
-    for name in ("ports.toml", "settings.toml", "secrets.toml"):
+    (root / "deploy/config/flipt").mkdir(parents=True, exist_ok=True)
+    for name in ("ports.toml", "settings.toml", "secrets.toml", "budgets.toml", "config/flipt/groups.toml"):
         (root / "deploy" / name).write_text((ROOT / "deploy" / name).read_text())
+    (root / ".env.example").write_text((ROOT / ".env.example").read_text())
 
 
 def cluster_with_charts(tmp_path, monkeypatch, namespaces: str, env: Path) -> tuple[k8s.Cluster, list]:

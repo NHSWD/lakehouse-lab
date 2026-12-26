@@ -14,8 +14,7 @@ import urllib.parse
 import urllib.request
 
 from ..common import ns
-from ..config import labconfig
-from ..flipt import RESOURCES, flag_resource
+from ..flipt import declared, flag_resource, resources
 from .base import SmokeBase, script
 
 OTHER_PERSONAS = ("analyst", "regional_analyst", "data_scientist", "auditor", "business_user")
@@ -146,21 +145,23 @@ class GovernanceSmoke(SmokeBase):
 
     def flipt(self) -> None:
         """Only data_engineer reaches Flipt's UI, without a second sign-in; evaluation needs no credential and
-        management does; every declared flag exists; another origin cannot change one (ADR-0018)."""
-        _, flags = labconfig.read_settings(self.c.root)
+        management does; every declared flag exists in its group; another origin cannot change one (ADR-0018)."""
+        groups = declared(self.c.root)
         api = f"http://127.0.0.1:{self.ports['container']['flipt']}"
         self.ready("core", "flipt")
-        for name in flags:
-            body = json.dumps({"context": {"targetingKey": "smoke"}})
-            got = self.sh(
-                "core",
-                "statefulset/flipt",
-                'wget -q -O - --header "Content-Type: application/json" --post-data "$1" "$2"',
-                body,
-                f"{api}/ofrep/v1/evaluate/flags/{name}",
-            )
-            if json.loads(got).get("key") != name:
-                self.fail(f"flipt: evaluating {name} without a credential answers {got[:200]}")
+        wanted = [(group["key"], name) for group, found in groups for name in found]
+        got = self.sh(
+            "core",
+            "statefulset/flipt",
+            'while read -r namespace name; do wget -q -O - --header "Content-Type: application/json"'
+            ' --header "X-Flipt-Namespace: $namespace" --post-data "$1" "$2/$name"; echo; done',
+            json.dumps({"context": {"targetingKey": "smoke"}}),
+            f"{api}/ofrep/v1/evaluate/flags",
+            stdin="".join(f"{namespace} {name}\n" for namespace, name in wanted),
+        )
+        answered = [json.loads(line).get("key") for line in got.splitlines() if line]
+        if answered != [name for _, name in wanted]:
+            self.fail(f"flipt: {len(answered)} of {len(wanted)} flags evaluate without a credential: {got[-300:]}")
         status = self.sh(
             "core",
             "statefulset/flipt",
@@ -169,7 +170,10 @@ class GovernanceSmoke(SmokeBase):
         )
         if "401" not in status:
             self.fail(f"flipt: management without the token answers {status.strip()[:200]}, want 401")
-        self.ok(f"Flipt evaluates {', '.join(flags)} without a credential and refuses management without the token")
+        self.ok(
+            f"Flipt evaluates all {len(wanted)} flags of {len(groups)} groups without a credential and refuses"
+            " management without the token"
+        )
 
         self.proxy_admits_only("flipt", "data_engineer")
         jar = http.cookiejar.CookieJar()
@@ -178,18 +182,19 @@ class GovernanceSmoke(SmokeBase):
         jar.add_cookie_header(request)
         cookie = {"Cookie": request.get_header("Cookie", "")}
         self.get(self.url("flipt", "/auth/v1/self"), headers=cookie)  # the token is added: the UI asks for no sign-in
-        resources = self.url("flipt", RESOURCES)
-        self.get(f"{resources}/flipt.core.Flag", headers=cookie)
+        group, found = groups[0]
+        url = self.url("flipt", resources(group["key"]))
+        self.get(f"{url}/flipt.core.Flag", headers=cookie)
         # a page of another UI on localhost is the same site, so the browser does send the cookie with its requests
         other = {**cookie, "Origin": self.url("jupyterlab"), "Sec-Fetch-Site": "same-site"}
         other["Content-Type"] = "text/plain"  # what a page may send without asking first
-        first = next(iter(flags))
-        body = json.dumps(flag_resource(first, flags[first])).encode()
-        status, _, _ = self.http(resources, data=body, headers=other)
+        first = next(iter(found))
+        body = json.dumps(flag_resource(first, found[first])).encode()
+        status, _, _ = self.http(url, data=body, headers=other)
         if status != 403:
             self.fail(f"flipt: a change from another origin answers HTTP {status}, want 403")
         own = {**cookie, "Origin": self.url("flipt"), "Sec-Fetch-Site": "same-origin"}
-        status, _, _ = self.http(resources, data=body, headers=own)
+        status, _, _ = self.http(url, data=body, headers=own)
         if status != 409:  # reaches Flipt, which has the flag already
             self.fail(f"flipt: a change from its own origin answers HTTP {status}, want 409")
         self.ok("Flipt UI: data_engineer without a second sign-in; a change from another origin is refused (403)")

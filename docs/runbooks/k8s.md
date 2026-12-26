@@ -117,10 +117,15 @@ run `python3 governance/apply_realm.py` once with `make forward` running in anot
 
 ## Feature flags (Flipt)
 http://localhost:8060 (with `make forward`) is Flipt, the feature-flag service (pod `flipt` in `core`, ADR-0018). Only
-`data_engineer` gets in, with the Keycloak sign-in of the other UIs; `make config` links to it. `make up` creates each flag
-of `[flags]` in `deploy/settings.toml` that Flipt does not have and never changes one it has, so a value set in the UI
-stays; a changed `default` or `allowed` in that file therefore does not reach an existing flag (edit it in the UI, or
-delete it there and rerun `make up`). The services do not read the flags yet.
+`data_engineer` gets in, with the Keycloak sign-in of the other UIs; `make config` links to it. It holds every setting and
+flag of `deploy/settings.toml` and every value of `deploy/budgets.toml`, grouped in namespaces (the switcher at the top
+right; `default` is empty). The groups are `deploy/config/flipt/groups.toml`: a new setting needs a place there.
+
+**Changing a value there can break the running stack.** Today nothing reads Flipt, so a change takes effect nowhere yet:
+the stack and `make up` use the two files. `make up` creates what Flipt does not have and never changes what it has, so
+a value set in the UI stays, and after editing a file the flag still shows the old value (edit it in the UI, or delete it
+there and rerun `make up`). A free-form value is a variant flag with one variant; add another in the UI to change it.
+To evaluate a flag, a reader names its namespace (`X-Flipt-Namespace` header for OFREP).
 
 Its card on the overview page carries a flag: ![the overview page with the Flipt card](../walkthrough/portal-flipt.png)
 

@@ -202,9 +202,8 @@ class Cluster(Images, Metadata, Objects, Rollout):
         self.kubectl("-n", namespace, "wait", "--for=condition=complete", "job/polaris-catalog-init", "--timeout=10m")
 
     def create_flags(self, values: dict[str, str]) -> None:
-        """Every flag of deploy/settings.toml that Flipt does not have yet (ADR-0018)."""
-        _, flags = labconfig.read_settings(self.root)
-        created = flipt.create_flags(self.kubectl, flags, values["CPORT_FLIPT"])
+        """Every setting, flag and budget value of deploy/ that Flipt does not have yet (ADR-0018)."""
+        created = flipt.create_flags(self.kubectl, self.root, values["CPORT_FLIPT"])
         print(f"flags: created {', '.join(created)}" if created else "flags: all exist, none changed")
 
     def helm(self, *args: str, timeout: int = 1200) -> str:

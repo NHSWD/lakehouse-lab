@@ -46,6 +46,23 @@ them from a UI, with a feature-flag product, and have the next chat question or 
 - **A flag page in `make config`:** no new service, but it runs only while started on the Mac, and pods could not read it.
 - **No sign-in in Flipt, NetworkPolicy alone:** less to build, but any admitted reader could then change the flags.
 
+## Amendment 2026-12-26 (#464): everything in Flipt, in groups
+Decided by the executive during the build of #464.
+
+- **Scope:** Flipt holds every entry of `deploy/settings.toml` (`[settings]` and `[flags]`) and every value of
+  `deploy/budgets.toml`, not only the three flags. Whoever can open Flipt has to know that changing these can break a
+  running lab; the executive accepts that. Every description starts with that warning. Secrets never go into Flipt:
+  `make up` reads these two files and `groups.toml`, never `.env`.
+- **Types:** a `false`/`true` flag is a boolean flag. A free-form value is a variant flag with one variant, the current
+  value, so another can be added in the UI. A list of profiles is one comma-separated string.
+- **Nothing reads Flipt yet.** The two files remain the source for the stack and `make up` until a later task, and each
+  description says so. `make up` never changes an existing flag, so after a file is edited its flag shows the old value.
+- **Groups:** Flipt v2 namespaces, which the UI offers in its switcher; segments and metadata do not group the flag list.
+  `deploy/config/flipt/groups.toml` declares them once; `make up` refuses a name without a group. `default` stays empty.
+- **For readers:** a flag is found by namespace and key. Name the namespace with the `X-Flipt-Namespace` header (OFREP)
+  or `namespaceKey` (`/evaluate/v1`). A budget's key is its name in the table (`memory-limits`/`core`), a combination's
+  its name in lower case with hyphens. Moving a name to another group creates a new flag and leaves the old one.
+
 ## Verified and not verified
 Checked on 2026-12-26 with a throwaway arm64 container: it runs as uid 100, gid 1000, keeps flags in a git repository,
 warns that no licence key is set, boolean and variant flags created through the API, `409` on a
