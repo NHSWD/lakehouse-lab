@@ -24,6 +24,11 @@ APPS = {
     "oauth2-proxy-jupyter": ("/oauth2/start?rd=/", "/oauth2/userinfo"),
     "oauth2-proxy-portal": ("/oauth2/start?rd=/", "/oauth2/userinfo"),  # the overview page's own
     "chat": ("/auth/login?provider=", ""),
+    # its server session, not the token the UI keeps: refresh answers only while the session is signed in (#450)
+    "openmetadata": (
+        "/api/v1/auth/login?redirectUri=http://localhost:{port}/auth/callback",
+        "/api/v1/auth/refresh",
+    ),
 }
 PERSONA = "data_engineer"  # the only one that every app signs in
 
@@ -36,7 +41,10 @@ class SignOutSmoke(SmokeBase):
         listed = signout_catalogue(self.c.root)["services"]
         apps = {s["client"]: s for s in listed if "logout" in s and s["client"] not in stopped}
         jar = http.cookiejar.CookieJar()
-        starts = {client: f"http://localhost:{s['port']}{APPS[client][0]}" for client, s in apps.items()}
+        starts = {
+            client: f"http://localhost:{s['port']}" + APPS[client][0].format(port=s["port"])
+            for client, s in apps.items()
+        }
         if "chat" in starts:
             starts["chat"] += self.py("ai", "deploy/chat", script("chat_login_token.py")).strip()
         # the first sign-in fills in Keycloak's form, the others use its session

@@ -186,6 +186,8 @@ openmetadata:
     - {name: OIDC_SERVER_URL, value: "http://localhost:$(PORT_OPENMETADATA)"}
     - {name: OIDC_DISCOVERY_URI, value: "http://keycloak:8080/realms/$(KEYCLOAK_REALM)/.well-known/openid-configuration"}
     - {name: AUTHENTICATION_PUBLIC_KEYS, value: "[http://localhost:$(CPORT_OPENMETADATA)/api/v1/system/config/jwks,http://keycloak:8080/realms/$(KEYCLOAK_REALM)/protocol/openid-connect/certs]"}
+    # the UI starts the Keycloak sign-in by itself (#450)
+    - {name: AUTHENTICATION_ENABLE_AUTO_REDIRECT, value: "true"}
     - {name: OPENMETADATA_HEAP_OPTS, value: "-Xmx768m -Xms384m"}
     - {name: SERVER_HOST_API_URL, value: "http://localhost:$(PORT_OPENMETADATA)/api"}
     # cookies ignore the port, so the browser sends those of every UI on localhost, over Jetty's 8KiB (#424)

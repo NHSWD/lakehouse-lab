@@ -82,6 +82,7 @@ seaweedfs-metrics = 9327 # internal only (`weed server -metricsPort`)
 dagster-exporter = 9400 # internal only
 chat = 8501 # ADR-0008 s6
 portal = 8080 # nginx-unprivileged, static files
+om-proxy = 8585 # the portal's proxy in front of OpenMetadata, its host port (ADR-0017)
 polaris-console = 8080 # nginx-unprivileged, static files and a proxy to Polaris
 
 # Ports of the images that cannot be changed (or that no other service chooses): they stay literal in the chart files

@@ -160,6 +160,10 @@
       "secret": "${KEYCLOAK_CLIENT_OPENMETADATA_SECRET}",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
+      "frontchannelLogout": true,
+      "attributes": {
+        "frontchannel.logout.url": "http://localhost:${PORT_OPENMETADATA}/_signout"
+      },
       "redirectUris": [
         "http://localhost:${PORT_OPENMETADATA}/callback"
       ]
