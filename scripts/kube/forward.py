@@ -24,6 +24,7 @@ FORWARDS = {
     "postgres": ("core", "postgres"),
     "portal": ("core", "portal"),
     "polaris-console": ("core", "polaris-console"),
+    "flipt": ("core", "oauth2-proxy-flipt"),  # Flipt itself has no host port (ADR-0018)
     "dagster": ("etl", "dagster-webserver"),
     "spark-ui": ("etl", "spark"),
     "jupyterlab": ("etl", "jupyterlab"),
@@ -44,6 +45,7 @@ CONTAINER_KEY = {
     "oauth2-proxy-dagster": "oauth2-proxy",
     "oauth2-proxy-jupyter": "oauth2-proxy",
     "openmetadata": "om-proxy",
+    "flipt": "oauth2-proxy",
 }  # ports.toml [container]  # noqa: E501
 # the Services that are not in the namespace of their host port's profile
 SERVED_BY = {"openmetadata": "core"}

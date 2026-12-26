@@ -115,6 +115,29 @@ On a stack installed before #432 the running realm lacks the client `polaris-con
 run `python3 governance/apply_realm.py` once with `make forward` running in another terminal; until then the sign-in and
 `make smoke` fail. The note on the audit writer under "OpenMetadata sign-in" applies.
 
+## Feature flags (Flipt)
+http://localhost:8060 (with `make forward`) is Flipt, the feature-flag service (pod `flipt` in `core`, ADR-0018). Only
+`data_engineer` gets in, with the Keycloak sign-in of the other UIs; `make config` links to it. It holds every setting and
+flag of `deploy/settings.toml` and every value of `deploy/budgets.toml`, grouped in namespaces (the switcher at the top
+right; `default` is empty). The groups are `deploy/config/flipt/groups.toml`: a new setting needs a place there.
+
+**Changing a value there can break the running stack.** Today nothing reads Flipt, so a change takes effect nowhere yet:
+the stack and `make up` use the two files. `make up` creates what Flipt does not have and never changes what it has, so
+a value set in the UI stays, and after editing a file the flag still shows the old value (edit it in the UI, or delete it
+there and rerun `make up`). A free-form value is a variant flag with one variant; add another in the UI to change it.
+To evaluate a flag, a reader names its namespace (`X-Flipt-Namespace` header for OFREP).
+
+Its card on the overview page carries a flag: ![the overview page with the Flipt card](../walkthrough/portal-flipt.png)
+
+Evaluation (`/ofrep`, `/evaluate`) needs no credential, from inside the cluster (from the host only the proxy answers); everything else needs `FLIPT_API_TOKEN`, which the proxy adds for
+a signed-in browser. After changing that token run `make up` again. `make down` keeps the volume with the flags, `make reset`
+deletes it. Flipt's history (a git repository on the volume) records what changed and when, not who.
+
+On a stack installed before #464 the running realm lacks the client `oauth2-proxy-flipt`. After `make up`, run
+`python3 governance/apply_realm.py` once with `make forward` running in another terminal.
+
+![Flipt's namespace switcher, listing the groups](../walkthrough/flipt-groups.png)
+
 ## cert-manager and the lab CA
 Every `make up` installs cert-manager into `lakehouse-cert-manager` before `core` and applies the CA of
 `deploy/k8s/cert-manager/ca.yaml` (ADR-0015). From that CA it issues one service certificate, Trino's

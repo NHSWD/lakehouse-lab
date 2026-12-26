@@ -2,8 +2,8 @@
 # limits and ports against scripts/k8s.py, the Dockerfiles, deploy/ports.toml and deploy/budgets.toml. Requests are the measured
 # peak (docs/runbooks/m5.md) x 1.25, at least 64Mi, rounded up to 16Mi (deploy/budgets.toml [k8s.requests] is the cap).
 # Secrets and service config files never appear here: scripts/k8s.py creates the Secrets lakehouse-<workload>, polaris-persistence,
-# polaris-storage, seaweedfs-s3-config and trino-cert (cert-manager's), and the ConfigMaps lakehouse-env, trino-config, polaris-scripts and
-# postgres-init (ADR-0010 s5). Two values are set at install time: trino.catalogs.<POLARIS_CATALOG> (--set-file).
+# polaris-storage, seaweedfs-s3-config, oauth2-proxy-flipt and trino-cert (cert-manager's), and the ConfigMaps lakehouse-env, trino-config,
+# polaris-scripts, flipt-config, oauth2-proxy-flipt-env and postgres-init (ADR-0010 s5). Two values are set at install time: trino.catalogs.<POLARIS_CATALOG> (--set-file).
 
 waitImages: # init containers that wait for a dependency (ADR-0010 s5); the curl image is also catalog-init's
   curl: curlimages/curl:8.18.0@sha256:d94d07ba9e7d6de898b6d96c1a072f6f8266c687af78a74f380087a0addf5d17
@@ -87,6 +87,49 @@ workloads:
       - {name: console-tmp, emptyDir: {}}
     readinessProbe:
       httpGet: {path: /, port: polaris-console}
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 6
+
+  flipt: # feature flags (ADR-0018); no host port: the UI is reached through oauth2-proxy-flipt
+    kind: StatefulSet # so that `make down` keeps the volume, and with it the values set in the UI
+    image: docker.flipt.io/flipt/flipt:v2.14.3@sha256:bb5979c890d57695423d794cf62947173c087408827baf839f3c9ad7804ede56
+    ports: {flipt: 8080}
+    env:
+      - {name: FLIPT_API_TOKEN, valueFrom: {secretKeyRef: {name: lakehouse-flipt, key: FLIPT_API_TOKEN}}}
+    resources: {requests: {memory: 64Mi}, limits: {memory: 128Mi}}
+    podSecurityContext: {runAsUser: 100, runAsGroup: 1000, fsGroup: 1000}
+    securityContext: {readOnlyRootFilesystem: true}
+    persistence: [{name: flipt-data, mountPath: /var/opt/flipt, size: 512Mi}]
+    volumeMounts:
+      - {name: flipt-config, mountPath: /etc/flipt/config, readOnly: true}
+      - {name: flipt-tmp, mountPath: /tmp}
+    volumes:
+      - {name: flipt-config, configMap: {name: flipt-config, items: [{key: config.yml, path: default.yml}]}}
+      - {name: flipt-tmp, emptyDir: {}}
+    readinessProbe:
+      httpGet: {path: /health, port: flipt}
+      periodSeconds: 5
+      timeoutSeconds: 5
+      failureThreshold: 12
+
+  oauth2-proxy-flipt: # http://localhost:8060: data_engineer only; adds Flipt's token (scripts/kube/flipt.py)
+    kind: Deployment
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6-alpine@sha256:398b6e2ee5b8c9d61ae8f099236568b9eae9cdc28f5645542bb1e03d57d477ed
+    args: [--alpha-config=/etc/oauth2-proxy/alpha.json]
+    ports: {oauth2-proxy: 4180}
+    envFrom: [{configMapRef: {name: oauth2-proxy-flipt-env}}]
+    env:
+      - {name: OAUTH2_PROXY_COOKIE_SECRET, valueFrom: {secretKeyRef: {name: oauth2-proxy-flipt, key: cookie-secret}}}
+    resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
+    podSecurityContext: {runAsUser: 65532, runAsGroup: 65532}
+    securityContext: {readOnlyRootFilesystem: true}
+    volumeMounts:
+      - {name: proxy-alpha, mountPath: /etc/oauth2-proxy, readOnly: true}
+    volumes:
+      - {name: proxy-alpha, secret: {secretName: oauth2-proxy-flipt, items: [{key: alpha.json, path: alpha.json}]}}
+    readinessProbe:
+      httpGet: {path: /ping, port: oauth2-proxy}
       periodSeconds: 10
       timeoutSeconds: 5
       failureThreshold: 6

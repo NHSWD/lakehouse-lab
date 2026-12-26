@@ -457,7 +457,8 @@ class Handler(BaseHTTPRequestHandler):
                 ports, error = self.server.ports.rows(), ""
             except (OSError, ValueError) as e:  # neither holds a value of the env file
                 ports, error = [], str(e)
-            self.json(200, {"ports": ports, "error": error, "apply": self.server.apply.status})
+            flags = next((f"http://localhost:{r['port']}/" for r in ports if r["name"] == "flipt"), "")
+            self.json(200, {"ports": ports, "flags": flags, "error": error, "apply": self.server.apply.status})
         elif self.path == "/":
             nonce = secrets.token_urlsafe(16)
             page = PAGE.read_text().replace("__NONCE__", nonce)

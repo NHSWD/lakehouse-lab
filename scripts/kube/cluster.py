@@ -14,7 +14,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import encryption, kubelet
+from . import encryption, flipt, kubelet
 from .common import (
     CERT_MANAGER,
     CONTEXT,
@@ -102,7 +102,15 @@ def env_sources(container: dict) -> Iterator[str]:
 
 
 # mounted code that its process reads only at start: the kubelet updates the file, the process never reads it again
-CODE_CONFIGMAPS = ("ai-code", "audit-writer-code", "dagster-proxy", "polaris-console", "portal", "spark-scripts")
+CODE_CONFIGMAPS = (
+    "ai-code",
+    "audit-writer-code",
+    "dagster-proxy",
+    "flipt-config",
+    "polaris-console",
+    "portal",
+    "spark-scripts",
+)
 
 
 def volume_sources(spec: dict) -> Iterator[str]:
@@ -192,6 +200,11 @@ class Cluster(Images, Metadata, Objects, Rollout):
         self.helm(*upgrade)
         # here, not only at the end of `up`: the later releases' pods need the catalog as this run leaves it
         self.kubectl("-n", namespace, "wait", "--for=condition=complete", "job/polaris-catalog-init", "--timeout=10m")
+
+    def create_flags(self, values: dict[str, str]) -> None:
+        """Every setting, flag and budget value of deploy/ that Flipt does not have yet (ADR-0018)."""
+        created = flipt.create_flags(self.kubectl, self.root, values["CPORT_FLIPT"])
+        print(f"flags: created {', '.join(created)}" if created else "flags: all exist, none changed")
 
     def helm(self, *args: str, timeout: int = 1200) -> str:
         rc, out, err = self.run(["helm", "--kube-context", CONTEXT, *args], None, timeout)
@@ -506,6 +519,8 @@ class Cluster(Images, Metadata, Objects, Rollout):
                 record["env"].setdefault(ns(p), {}).update(now)
                 record["images"].setdefault(ns(p), {}).update(built)
                 self.save_rollout(record)
+                if p == "core":
+                    self.create_flags(values)
                 if p == CERT_MANAGER:
                     self.ensure_ca()
                     trust = self.trust_objects(profiles, self.ensure_trino_certificate())

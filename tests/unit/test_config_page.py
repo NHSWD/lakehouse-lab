@@ -388,6 +388,7 @@ def test_the_page_and_the_state_serve_no_secret_and_no_token(server):
     assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
     status, state, _ = request(server, "GET", "/api/state", Origin=None)
     assert status == 200 and SECRET not in state and "grafana" in state
+    assert json.loads(state)["flags"] == "http://localhost:8060/" and 'id="flags-link"' in page
 
 
 @pytest.mark.parametrize(

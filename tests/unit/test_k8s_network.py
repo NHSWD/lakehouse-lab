@@ -263,6 +263,7 @@ def in_pod_calls(monkeypatch) -> list[tuple[str, str]]:
         "check_script": lambda self, name: None,
         "buckets": lambda self: None,
         "vending": lambda self: None,  # asks from the host
+        "flipt": lambda self: None,  # calls Flipt inside its own pod, and the proxy from the host
         "portal": lambda self: None,  # asks from the host
         "prometheus": lambda self, want: None,  # asks from the host, and would wait for targets
         "websocket_accepts_other_cookies": lambda self: None,  # connects from the host

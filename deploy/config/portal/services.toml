@@ -431,6 +431,25 @@ text = "The Iceberg REST catalog. Spark, Trino and the pipelines ask it where a 
 hint = "Sign in with Keycloak: data_engineer administers the catalog, data_scientist reads gold tables."
 vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_DATA_SCIENTIST"]
 
+[[service]]
+id = "flipt"
+roles = ["data_engineer"]
+name = "Flipt"
+x = 790
+y = 170
+shape = "flag"
+tone = "process"
+short = "Feature flags"
+who = "data engineer"
+port = "flipt"
+profile = "core"
+logout = "/oauth2/sign_out"
+client = "oauth2-proxy-flipt"
+probe = "/ping"
+text = "Feature flags, and every setting and memory budget of the lab, grouped by namespace (top right). Changing one can break the running stack once it is read; nothing reads Flipt yet."
+hint = "Keycloak as data_engineer only."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER"]
+
 # Endpoints for programs, found through the search only.
 [[endpoint]]
 id = "trino-api"

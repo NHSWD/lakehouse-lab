@@ -37,6 +37,8 @@ MAP = {
     "trino": ("core", "Deployment", "trino-coordinator", "trino-coordinator", ["trino"]),
     "portal": ("core", "Deployment", "portal", None, ["portal", "om-proxy"]),
     "polaris-console": ("core", "Deployment", "polaris-console", None, ["polaris-console"]),
+    "flipt": ("core", "StatefulSet", "flipt", None, ["flipt"]),
+    "oauth2-proxy-flipt": ("core", "Deployment", "oauth2-proxy-flipt", None, ["oauth2-proxy"]),
     "polaris-bootstrap": ("core", "Job", "polaris-bootstrap", None, []),
     "polaris-catalog-init": ("core", "Job", "polaris-catalog-init", None, []),
     "spark": ("etl", "Deployment", "spark", None, ["spark-ui", "spark-connect"]),
@@ -265,7 +267,7 @@ def test_every_mounted_or_referenced_secret_belongs_to_the_workload_or_its_servi
     services = {
         "cert-manager": set(),
         "core": {"polaris-persistence", "polaris-storage", "polaris-token-keys", "seaweedfs-s3-config", "trino-cert"}
-        | {"oauth2-proxy-portal"},
+        | {"oauth2-proxy-portal", "oauth2-proxy-flipt"},
         "etl": {"trino-ca"},
         "governance": {"trino-ca", "openmetadata-oidc", "openmetadata-jwt-keys"}
         | {"oauth2-proxy-dagster", "oauth2-proxy-jupyter"},

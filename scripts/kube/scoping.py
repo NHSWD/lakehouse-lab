@@ -27,6 +27,7 @@ WORKLOAD_SECRETS: dict[str, dict[str, tuple[str, ...]]] = {
             *PIPELINE,
             *S3_ADMIN,
         ),
+        "flipt": ("FLIPT_API_TOKEN",),
         "trino": (*PIPELINE, "KEYCLOAK_CLIENT_TRINO_SECRET", "TRINO_SHARED_SECRET", "AUDIT_INGEST_TOKEN"),
     },
     "etl": {
@@ -54,6 +55,7 @@ WORKLOAD_SECRETS: dict[str, dict[str, tuple[str, ...]]] = {
             "KEYCLOAK_AI_AGENT_SECRET",
             "KEYCLOAK_CLIENT_CHAT_SECRET",
             "KEYCLOAK_CLIENT_DAGSTER_PROXY_SECRET",
+            "KEYCLOAK_CLIENT_FLIPT_PROXY_SECRET",
             "KEYCLOAK_CLIENT_GRAFANA_SECRET",
             "KEYCLOAK_CLIENT_JUPYTER_PROXY_SECRET",
             "KEYCLOAK_CLIENT_OPENMETADATA_SECRET",

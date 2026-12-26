@@ -1,0 +1,30 @@
+# Flipt v2 (ADR-0018). Evaluation (/evaluate, /ofrep) needs no credential; everything else needs the static token of
+# FLIPT_API_TOKEN, which `make up` and the sign-in proxy (scripts/kube/flipt.py) send.
+meta:
+  telemetry_enabled: false
+  check_for_updates: false
+storage:
+  default:
+    backend:
+      type: local # a git repository with no remote, on the pod's volume
+      path: /var/opt/flipt
+environments:
+  default:
+    name: default
+    storage: default
+    default: true
+authentication:
+  required: true
+  exclude:
+    evaluation: true
+    ofrep: true
+  session:
+    csrf:
+      key: enabled # any value: turns on the refusal of state-changing requests from other browser origins
+  methods:
+    token:
+      enabled: true
+      storage:
+        tokens:
+          lab:
+            credential: ${env:FLIPT_API_TOKEN}

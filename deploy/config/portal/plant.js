@@ -8,7 +8,7 @@
     gold: "#bda269", query: "#6db8c6", outlet: "#78b598", store: "#9a94ba", farm: "#8c93b8", govern: "#ad87a3", observe: "#b5a075", signin: "#a692a8" };
   const SIZES = { intake: [126, 72], press: [92, 72], hopper: [110, 76], tank: [92, 112], furnace: [124, 88], refinery: [156, 96],
     mixer: [112, 82], outlet: [130, 72], desk: [140, 72], sign: [150, 28], gate: [140, 72], archive: [140, 72], registry: [128, 72], screens: [140, 72],
-    radar: [140, 72] };
+    radar: [140, 72], flag: [128, 72] };
   const STEEL = "#3a4560";
   const AMBER = "#ffb13d";
 
@@ -101,6 +101,8 @@
       } else if (m.shape === "radar") {
         symbol(x, y, colour, [[0, 2], [0, 12]], [[-9, 12], [9, 12]]);
         for (const r of [5, 10, 15]) { g.beginPath(); g.arc(x, y + 2, r, Math.PI * 1.15, Math.PI * 1.85); stroke(colour, 1.4); }
+      } else if (m.shape === "flag") {
+        symbol(x, y, colour, [[-11, -13], [-11, 13]], [[-16, 13], [-6, 13]], [[-11, -12], [13, -12], [7, -5], [13, 2], [-11, 2]]);
       } else if (m.shape === "outlet" || m.shape === "screens") {
         box(x - 22, y - 13, 44, 25, 2, null, colour, 1.4);
         symbol(x, y, colour, [[-16, 6], [-7, -1], [1, 3], [15, -7]]);

@@ -21,6 +21,7 @@ APPS = {
     "superset": ("/login/", "/api/v1/me/"),  # the login pages, which go to Keycloak by themselves (#449)
     "grafana": ("/login", "/api/user"),
     "oauth2-proxy-dagster": ("/oauth2/start?rd=/", "/oauth2/userinfo"),
+    "oauth2-proxy-flipt": ("/oauth2/start?rd=/", "/oauth2/userinfo"),
     "oauth2-proxy-jupyter": ("/oauth2/start?rd=/", "/oauth2/userinfo"),
     "oauth2-proxy-portal": ("/oauth2/start?rd=/", "/oauth2/userinfo"),  # the overview page's own
     "chat": ("/auth/login?provider=", ""),
