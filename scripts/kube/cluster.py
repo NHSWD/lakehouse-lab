@@ -237,7 +237,7 @@ class Cluster(Images, Metadata, Objects, Rollout):
             return
         import config_page  # it imports this module, so not at the top
 
-        ports = config_page.Ports(Path(self.env_file()), root=self.root)
+        ports = config_page.Ports(self.root, Path(self.env_file()))
         for name, value in moved.items():
             row = name.removeprefix("PORT_").lower().replace("_", "-")
             if reason := ports.held(row, int(value)):
@@ -278,7 +278,7 @@ class Cluster(Images, Metadata, Objects, Rollout):
     def update_realm(self) -> None:
         import config_page  # it imports this module, so not at the top
 
-        ports = config_page.Ports(Path(self.env_file()), root=self.root)
+        ports = config_page.Ports(self.root, Path(self.env_file()))
         config_page.Apply(ports, cluster=self).apply_realm()
 
     def helm(self, *args: str, timeout: int = 1200) -> str:

@@ -120,3 +120,20 @@ def test_make_config_writes_to_an_installed_flipt_and_drops_the_env_line(tmp_pat
     assert ports.save({"trino": 9100}) == ["PORT_TRINO"]
     assert written == [("host-ports", "PORT_TRINO", "9100")]
     assert env_file.read_text() == "FLIPT_API_TOKEN=t\n"
+
+
+def test_up_checks_a_moved_port_and_updates_the_sign_in_addresses(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import config_page  # the module `make up` imports
+    import k8s
+
+    seen = []
+    monkeypatch.setattr(config_page.labflipt, "reading", lambda root: None)
+    monkeypatch.setattr(config_page.labflipt, "stack_values", lambda root, found: {"PORT_GRAFANA": "13030"})
+    monkeypatch.setattr(config_page.Ports, "held", lambda self, name, port: seen.append((name, port)))
+    monkeypatch.setattr(config_page.Apply, "apply_realm", lambda self: seen.append(self.ports.root))
+    cluster = k8s.Cluster(root=ROOT)
+    cluster.env_file = lambda: str(tmp_path / ".env")
+    cluster.check_moved_ports({})
+    cluster.update_realm()
+    assert seen == [("grafana", 13030), ROOT]
