@@ -1,0 +1,17 @@
+database_name: trino_audit
+sqlalchemy_uri: trino://trino:${CPORT_TRINO_HTTPS}/${POLARIS_CATALOG}
+cache_timeout: null
+expose_in_sqllab: false
+allow_run_async: false
+allow_ctas: false
+allow_cvas: false
+allow_dml: false
+allow_file_upload: false
+impersonate_user: true
+extra:
+  engine_params:
+    connect_args:
+      http_scheme: https
+      verify: /etc/trino-tls/ca.pem
+uuid: ec77ac1b-e372-5d34-bc99-d1085930afc8
+version: 1.0.0

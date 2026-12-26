@@ -1,0 +1,125 @@
+dashboard_title: Audit
+slug: audit
+published: true
+position:
+  DASHBOARD_VERSION_KEY: v2
+  ROOT_ID:
+    id: ROOT_ID
+    type: ROOT
+    children:
+    - GRID_ID
+  GRID_ID:
+    id: GRID_ID
+    type: GRID
+    children:
+    - ROW-audit-0
+    - ROW-audit-1
+    - ROW-audit-2
+    - ROW-audit-3
+    parents:
+    - ROOT_ID
+  HEADER_ID:
+    id: HEADER_ID
+    type: HEADER
+    meta:
+      text: Audit
+  ROW-audit-0:
+    id: ROW-audit-0
+    type: ROW
+    children:
+    - CHART-audit_queries_by_user
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+  CHART-audit_queries_by_user:
+    id: CHART-audit_queries_by_user
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-audit-0
+    meta:
+      uuid: c38b4a5c-aa2e-55f5-9509-ce34b9650313
+      chartId: 101
+      sliceName: Queries by user per day
+      width: 12
+      height: 50
+  ROW-audit-1:
+    id: ROW-audit-1
+    type: ROW
+    children:
+    - CHART-audit_failures
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+  CHART-audit_failures:
+    id: CHART-audit_failures
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-audit-1
+    meta:
+      uuid: d0ec6a61-c335-5834-acf3-1b870b047859
+      chartId: 102
+      sliceName: Failed queries and logins
+      width: 12
+      height: 50
+  ROW-audit-2:
+    id: ROW-audit-2
+    type: ROW
+    children:
+    - CHART-audit_masked_reads
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+  CHART-audit_masked_reads:
+    id: CHART-audit_masked_reads
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-audit-2
+    meta:
+      uuid: d0f66b77-efda-5655-ad71-0ec2c3c62a8b
+      chartId: 103
+      sliceName: Masked or filtered reads
+      width: 12
+      height: 50
+  ROW-audit-3:
+    id: ROW-audit-3
+    type: ROW
+    children:
+    - CHART-audit_agent_queries
+    meta:
+      background: BACKGROUND_TRANSPARENT
+    parents:
+    - ROOT_ID
+    - GRID_ID
+  CHART-audit_agent_queries:
+    id: CHART-audit_agent_queries
+    type: CHART
+    children: []
+    parents:
+    - ROOT_ID
+    - GRID_ID
+    - ROW-audit-3
+    meta:
+      uuid: 7769e0f7-6ba0-5848-8ce9-e555e78d2ea1
+      chartId: 104
+      sliceName: Agent queries
+      width: 12
+      height: 50
+metadata:
+  native_filter_configuration: []
+uuid: 76e3a8be-060f-59e8-8327-8d4e8405ebc0
+version: 1.0.0

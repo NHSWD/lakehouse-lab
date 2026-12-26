@@ -178,8 +178,9 @@ def test_bi_clients_and_app_roles():
     users = {u["username"]: u for u in REALM["users"]}
     roles = {u: {r for r in users[u].get("realmRoles", []) if not r.startswith("chat-")} for u in rules.PERSONAS}
     assert roles["business_user"] == {"superset-gamma"}  # no Grafana, no Trino
-    assert roles["auditor"] == {"grafana-viewer"}  # denied Superset (no mapped role)
-    assert roles["data_engineer"] == {"data_engineer", "superset-admin", "grafana-admin", "polaris-service_admin"}
+    assert roles["auditor"] == {"grafana-viewer", "superset-audit"}  # Superset: the audit dashboard only
+    engineer = {"data_engineer", "superset-alpha", "superset-sqllab", "grafana-admin", "polaris-service_admin"}
+    assert roles["data_engineer"] == engineer
     assert "polaris-data_scientist_role" in roles["data_scientist"]  # the Polaris Console (ADR-0016)
     assert not [r for p in ("analyst", "regional_analyst", "auditor") for r in roles[p] if r.startswith("polaris-")]
     assert all("superset-alpha" in roles[p] for p in ("analyst", "regional_analyst", "data_scientist"))
@@ -218,13 +219,13 @@ def test_apply_realm_never_recreates_an_existing_persona_or_role(monkeypatch):
             return None
         if path.startswith("users?"):
             return [{"id": "1"}] if path.startswith("users?username=data_engineer&") else []
-        return [{"name": "superset-admin"}] if path == "roles" else {"name": path.removeprefix("roles/")}
+        return [{"name": "superset-alpha"}] if path == "roles" else {"name": path.removeprefix("roles/")}
 
     monkeypatch.setattr(apply_realm, "call", call)
     apply_realm.apply("admin", REALM, {})
     imported = sent["partialImport"]
     roles = [r["name"] for r in imported["roles"]["realm"]]
-    assert "data_engineer" in roles and "superset-admin" not in roles
+    assert "data_engineer" in roles and "superset-alpha" not in roles
     users = [u["username"] for u in imported["users"]]
     assert "data_engineer" not in users and {"analyst", "service-account-svc-dbt"} <= set(users)
     assert {"name": "data_engineer"} in sent["users/1/role-mappings/realm"]

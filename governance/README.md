@@ -65,11 +65,11 @@ re-encrypted: an older install is recreated by hand ("Upgrading an install made 
 
 ## BI identities (issue #180, ADR-0007 s2, s4, s5, s6)
 - **Realm** (`deploy/config/keycloak/realm.json`): clients `superset` and `grafana` (login, standard flow, secrets generated), `svc-cube`
-  (client credentials, 15 min tokens, `aud=trino`), persona `business_user`, and realm app roles `superset-admin|alpha|gamma`,
+  (client credentials, 15 min tokens, `aud=trino`), persona `business_user`, and realm app roles `superset-alpha|sqllab|gamma|audit`,
   `grafana-admin|viewer`. A "User Realm Role" mapper puts them in the `groups` claim (Superset) and the `roles` claim (Grafana).
-  `svc-superset` is not created (ADR-0007 s2: Superset reaches Trino only through Cube).
-- **Role mapping:** data_engineer -> Superset Admin, Grafana admin; analyst, regional_analyst, data_scientist -> Superset Alpha, Grafana Viewer;
-  business_user -> Superset Gamma only; auditor -> Grafana Viewer, no Superset account. Superset (`superset_config.py`, `AUTH_ROLES_MAPPING`) and
+  `svc-superset` is not created (ADR-0007 s2; the audit dashboard uses the signed-in user's own token, s5a).
+- **Role mapping:** data_engineer -> Superset Builder and SQL Lab, Grafana admin; analyst, regional_analyst, data_scientist -> Superset Builder, Grafana Viewer;
+  business_user -> Superset Gamma only; auditor -> Grafana Viewer and Superset Audit. The only Superset Admin is the local `admin`. Superset (`superset_config.py`, `AUTH_ROLES_MAPPING`) and
   Grafana (`GF_AUTH_GENERIC_OAUTH_*`, strict role path) refuse a user with no mapped role. `make up` always installs `governance`, so
   SSO is always on; the local Superset admin and the Grafana admin can log in too.
 - **Cube -> Trino:** `deploy/config/cube/cube.js` `driverFactory` opens the connection as `svc-cube` (Bearer, refreshed a minute before

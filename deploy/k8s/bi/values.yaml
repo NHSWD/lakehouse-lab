@@ -108,12 +108,14 @@ workloads:
          <<: *unflatten, volumeMounts: [{name: assets-src, mountPath: /src, readOnly: true}, {name: assets, mountPath: /dst}]}
     volumeMounts:
       - {name: assets, mountPath: /app/assets, readOnly: true}
+      - {name: trino-ca, mountPath: /etc/trino-tls, readOnly: true}
       - {name: code, mountPath: /app/import_assets.py, subPath: import_assets.py, readOnly: true}
       - {name: code, mountPath: /app/create_users.py, subPath: create_users.py, readOnly: true}
     volumes:
       - {name: assets-src, configMap: {name: superset-assets}}
       - {name: assets, emptyDir: {}}
       - {name: code, configMap: {name: superset-code}}
+      - {name: trino-ca, secret: {secretName: trino-ca}}
 
   superset:
     kind: Deployment
@@ -140,3 +142,7 @@ workloads:
       httpGet: {path: /health, port: http}
       periodSeconds: 5
       failureThreshold: 60
+    volumeMounts:
+      - {name: trino-ca, mountPath: /etc/trino-tls, readOnly: true}
+    volumes:
+      - {name: trino-ca, secret: {secretName: trino-ca}}
