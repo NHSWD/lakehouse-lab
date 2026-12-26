@@ -29,9 +29,12 @@ looked for. Another checkout or worktree has its own default `.env`, so point it
 |---|---|
 | `deploy/ports.toml` | host and container ports |
 | `deploy/settings.toml` | non-secret settings and flags (with default, allowed values and purpose) |
+| `deploy/secrets.toml` | every secret by name, with its kind and purpose; no values |
 | `.env` (git-ignored) | generated secrets, your API keys and your own overrides |
 
-A line `NAME=value` in `.env` overrides the two files, and an exported shell variable overrides `.env` for ports, settings and
+A new secret is declared in `deploy/secrets.toml` (and given to a workload in `scripts/kube/scoping.py`).
+
+A line `NAME=value` in `.env` overrides `ports.toml` and `settings.toml`, and an exported shell variable overrides `.env` for ports, settings and
 flags (not for secrets). For example `PORT_TRINO=18090` moves what `make forward` opens and what `make smoke` calls; run
 `make up` again so the pods and the overview page follow. An unknown name or a flag value that is not allowed is refused.
 

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import gen_env
+from scripts import gen_env, labconfig
 
 ROOT = Path(__file__).resolve().parents[2]
 NAMES = [
@@ -73,21 +73,49 @@ NAMES = [
 ]
 
 
-def test_example_names_are_the_adr_contract():
-    names = re.findall(r"^([A-Z][A-Z0-9_]*)=", (ROOT / ".env.example").read_text(), re.M)
-    assert names == NAMES + ["LANGSMITH_API_KEY"]  # secrets only (ADR-0003 s4, 0005 s7) and the user's own key
+DECLARED = labconfig.read_secrets(ROOT)
+ADDED = [name for name, entry in DECLARED.items() if entry["add_to_existing"]]
+LENGTHS = {"password": 48, "id": 20, "cookie": 32, "fernet": 44}
+
+
+def test_a_new_env_gets_the_adr_contract_of_names():
+    new = [name for name, entry in DECLARED.items() if entry["new_env"]]
+    assert new == NAMES + ["LANGSMITH_API_KEY"]  # ADR-0003 s4, 0005 s7 and the user's own key
+
+
+def test_example_lists_no_names():
+    assert not gen_env.read_values((ROOT / ".env.example").read_text())
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_each_secret_keeps_its_format(name):
+    kind = DECLARED[name]["kind"]
+    expected = (
+        "fernet"
+        if name.endswith("FERNET_KEY")
+        else "cookie"
+        if name.endswith("COOKIE_SECRET")
+        else "id"
+        if name.endswith(("CLIENT_ID", "ACCESS_KEY"))
+        else "password"
+    )
+    assert kind == expected
+    value = gen_env.random_value(kind)
+    assert len(value) == LENGTHS[kind]
+    assert kind == "fernet" or re.fullmatch(r"[0-9a-f]+", value)
 
 
 def test_creates_0600_with_secrets_only_and_never_overwrites(tmp_path, capsys):
     env = tmp_path / ".env"
-    assert gen_env.main(["--example", str(ROOT / ".env.example"), "--env", str(env)]) == 0
+    assert gen_env.main(["--env", str(env)]) == 0
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
-    values = dict(line.split("=", 1) for line in env.read_text().splitlines() if "=" in line and line[0] != "#")
+    values = gen_env.read_values(env.read_text())
     assert list(values) == NAMES + ["LANGSMITH_API_KEY"] and values["LANGSMITH_API_KEY"] == ""
-    secrets_ = [values[n] for n in NAMES]
-    assert all(len(v) >= 20 for v in secrets_) and len(set(secrets_)) == len(NAMES)
+    assert [len(values[n]) for n in NAMES] == [LENGTHS[DECLARED[n]["kind"]] for n in NAMES]
+    assert len({values[n] for n in NAMES}) == len(NAMES)
+    assert not any(values[n] in capsys.readouterr().out for n in NAMES)
     before = env.read_text()
-    assert gen_env.main(["--example", str(ROOT / ".env.example"), "--env", str(env)]) == 0
+    assert gen_env.main(["--env", str(env)]) == 0
     assert env.read_text() == before
     assert "left untouched" in capsys.readouterr().out
 
@@ -115,8 +143,8 @@ def test_existing_env_gets_a_jupyter_token_once_and_no_other_secret(tmp_path, ca
     values = gen_env.read_values(env.read_text())
     assert re.fullmatch(r"[0-9a-f]{48}", values["JUPYTER_TOKEN"])
     assert values["POSTGRES_PASSWORD"] == "keep" and "S3_SECRET_KEY" not in values
-    for name in gen_env.LATE_SECRETS[1:]:  # governance secrets (ADR-0006) are added too
-        assert values[name]
+    assert set(values) == {"POSTGRES_PASSWORD", *ADDED}  # governance secrets (ADR-0006) are added too
+    assert all(values[name] for name in ADDED)
     assert len(values["OAUTH2_PROXY_DAGSTER_COOKIE_SECRET"]) == 32  # oauth2-proxy: 16, 24 or 32 bytes
     assert values["JUPYTER_TOKEN"] not in capsys.readouterr().out
     before = env.read_text()
@@ -126,7 +154,7 @@ def test_existing_env_gets_a_jupyter_token_once_and_no_other_secret(tmp_path, ca
 
 def test_the_openmetadata_fernet_key_is_32_random_bytes_in_base64url():
     """#325: not the chart's public default. OpenMetadata builds a Fernet key from it, which takes exactly 32 bytes."""
-    a, b = (gen_env.random_value("OPENMETADATA_FERNET_KEY") for _ in range(2))
+    a, b = (gen_env.random_value("fernet") for _ in range(2))
     assert a != b and re.fullmatch(r"[A-Za-z0-9_-]{43}=", a)
     assert len(base64.urlsafe_b64decode(a)) == 32
 
@@ -206,10 +234,14 @@ def test_no_hard_coded_endpoints_or_catalog_name_outside_the_settings():
     assert not offenders, offenders
 
 
-def test_an_unreadable_template_is_a_usage_error_and_writes_no_env(tmp_path, capsys):
+def test_a_wrong_declaration_is_a_usage_error_and_writes_no_env(tmp_path, capsys, monkeypatch):
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy" / "settings.toml").write_text("")
+    (tmp_path / "deploy" / "secrets.toml").write_text('[secrets]\nA = { kind = "nope", about = "x" }\n')
+    monkeypatch.setattr(gen_env, "ROOT", tmp_path)
     env = tmp_path / ".env"
-    assert gen_env.main(["--example", str(tmp_path / "missing"), "--env", str(env)]) == 2
-    assert not env.exists() and "cannot use" in capsys.readouterr().err
+    assert gen_env.main(["--env", str(env)]) == 2
+    assert not env.exists() and "secrets.toml" in capsys.readouterr().err
 
 
 def test_an_env_that_cannot_be_decoded_is_a_usage_error_and_stays(tmp_path, capsys):

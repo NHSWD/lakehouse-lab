@@ -5,6 +5,7 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -53,7 +54,8 @@ def decoded(secret: dict) -> str:
 @pytest.mark.parametrize("profiles", [["core"], list(k8s.SUPPORTED)])
 def test_no_secret_value_reaches_a_config_map(env_file, monkeypatch, profiles):
     objs = render(env_file, monkeypatch, profiles)
-    secrets = {v for k, v in labconfig.load(ROOT, env_file).items() if k8s.is_secret_key(k) and len(v) >= 20}
+    secret_names = labconfig.secret_names(ROOT)
+    secrets = {v for k, v in labconfig.load(ROOT, env_file).items() if k in secret_names and len(v) >= 20}
     assert secrets
     for key, obj in objs.items():
         if key[0] == "ConfigMap":
@@ -162,7 +164,7 @@ def test_each_workload_gets_exactly_its_own_secret_keys(env_file, tmp_path, monk
     env.write_text(env_file.read_text() + "\nANTHROPIC_API_KEY=user-key\n")
     objs = render(env, monkeypatch, list(k8s.SUPPORTED))
     realm = (ROOT / "deploy/config/keycloak/realm.json").read_text()
-    realm_secrets = {n for n in re.findall(r"\$\{([A-Z0-9_]+)\}", realm) if k8s.is_secret_key(n)}
+    realm_secrets = {n for n in re.findall(r"\$\{([A-Z0-9_]+)\}", realm) if n in labconfig.secret_names(ROOT)}
     expected = {
         (k8s.ns(p), f"lakehouse-{w}"): set(keys.split()) for p, ws in EXPECTED_KEYS.items() for w, keys in ws.items()
     }
@@ -175,11 +177,26 @@ def test_each_workload_gets_exactly_its_own_secret_keys(env_file, tmp_path, monk
     assert rendered == expected
 
 
-def test_every_listed_key_exists_in_env(env_file):
+def test_every_scoped_secret_is_declared_and_in_a_new_env(env_file):
     listed = {k for p in WORKLOAD_SECRETS.values() for keys in p.values() for k in keys}
+    assert listed <= labconfig.secret_names(ROOT)
     values = labconfig.load(ROOT, env_file)
-    assert {k for k in listed if k not in values} <= {"ANTHROPIC_API_KEY"}  # the user's own, not in .env.example
-    assert all(k8s.is_secret_key(k) for k in listed)
+    assert {k for k in listed if k not in values} <= {"ANTHROPIC_API_KEY"}  # the user's own, not in a new .env
+
+
+def test_every_portal_and_realm_variable_is_declared():
+    declared = {*labconfig.defaults(ROOT), *labconfig.read_secrets(ROOT)}
+    services = tomllib.loads((ROOT / "deploy/config/portal/services.toml").read_text())
+    named = {v for items in services.values() if isinstance(items, list) for i in items for v in i.get("vars", [])}
+    realm = (ROOT / "deploy/config/keycloak/realm.json").read_text()
+    named |= set(re.findall(r"\$\{([A-Z0-9_]+)\}", realm))
+    assert named and named <= declared, named - declared
+
+
+def test_no_setting_is_named_like_a_secret():
+    """A [settings] value goes to a ConfigMap; a secret belongs in secrets.toml."""
+    settings, flags = labconfig.read_settings(ROOT)
+    assert not [n for n in (*settings, *flags) if re.search(r"(SECRET|PASSWORD|TOKEN|_KEY)(_|$)", n)]
 
 
 @pytest.mark.parametrize("profile", k8s.SUPPORTED)

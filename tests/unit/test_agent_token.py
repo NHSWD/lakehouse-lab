@@ -15,7 +15,6 @@ CUBE = ROOT / "deploy" / "config" / "cube"
 REALM = json.loads((ROOT / "deploy" / "config" / "keycloak" / "realm.json").read_text())
 RULES = json.loads(rules.RULES_PATH.read_text())
 AGENT_PERSONAS = ("analyst", "regional_analyst", "data_scientist", "business_user")
-EXAMPLE = (ROOT / ".env.example").read_text()
 
 
 def test_python_agent_personas_match_cube_js():

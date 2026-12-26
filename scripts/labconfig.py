@@ -1,4 +1,6 @@
-"""Ports, settings and flags declared once in deploy/ (ports.toml, settings.toml), overridden by `.env` and the shell.
+"""Ports, settings, flags and secret names, each declared once in deploy/ and overridden by `.env` and the shell.
+
+The files are ports.toml, settings.toml and secrets.toml.
 
 `load()` is the one way to read the configuration. Stdlib only.
 """
@@ -14,22 +16,29 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves the script's directory off sys.path
 
-from gen_env import LATE_SECRETS, USER_SUPPLIED, expand_ports, load_ports, port_var, read_values  # noqa: E402
+from gen_env import expand_ports, load_ports, port_var, read_values  # noqa: E402
 from kube.render import derived_env  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 PORT_NAME = re.compile(r"^C?PORT_[A-Z0-9_]+$")  # an old line of a port that ports.toml no longer has is not refused
-# names an `.env` may hold that neither .env.example nor settings.toml declares
+KINDS = ("password", "id", "fernet", "cookie", "user-supplied")  # of deploy/secrets.toml
+# field -> default in deploy/secrets.toml; None: required
+SECRET_FIELDS = {
+    "kind": None,
+    "about": None,
+    "add_to_existing": False,
+    "public": False,
+    "new_env": True,
+}  # None: needed
+# names an `.env` may hold that no file of deploy/ declares; none is a secret
 OPTIONAL = (
-    "ANTHROPIC_API_KEY",
     "CUBE_URL",
     "LANGCHAIN_TRACING",
     "LANGCHAIN_TRACING_V2",
     "LANGSMITH_ENDPOINT",
     "LANGSMITH_PROJECT",
     "OPENMETADATA_ADMIN_EMAIL",  # no longer used, still in older files
-    "OPENMETADATA_ADMIN_PASSWORD",
 )
 # flags whose default is the code's own (ai/llm/factory.py): put into the configuration only when somebody sets them,
 # so that the pods' ConfigMap does not change for an install that never did
@@ -67,6 +76,41 @@ def read_settings(root: Path) -> tuple[dict[str, str], dict[str, dict]]:
     return settings, flags
 
 
+def read_secrets(root: Path = ROOT) -> dict[str, dict]:
+    """Name -> entry of deploy/secrets.toml, optional fields filled in. A refusal names fields, never their content."""
+    path = root / "deploy" / "secrets.toml"
+    try:
+        data = tomllib.loads(path.read_text())
+    except (OSError, ValueError) as e:
+        raise ConfigError(f"{path}: {e}") from e
+    entries = data.get("secrets")
+    if set(data) != {"secrets"} or not isinstance(entries, dict):
+        raise ConfigError(f"{path}: needs exactly one table, [secrets]")
+    settings, flags = read_settings(root)
+    out = {}
+    for name, entry in entries.items():
+        if not NAME.match(name) or PORT_NAME.match(name) or name in settings or name in flags:
+            raise ConfigError(f"{path}: {name} must be a variable name that is no port, setting or flag")
+        if not isinstance(entry, dict) or not set(entry) <= set(SECRET_FIELDS):
+            raise ConfigError(f"{path}: {name} may hold only {', '.join(SECRET_FIELDS)}")
+        full = SECRET_FIELDS | entry
+        if full["kind"] not in KINDS:
+            raise ConfigError(f"{path}: {name} needs a kind out of {', '.join(KINDS)}")
+        if not isinstance(full["about"], str) or not full["about"].strip():
+            raise ConfigError(f"{path}: {name} needs an about text")
+        if not all(type(full[k]) is bool for k, default in SECRET_FIELDS.items() if default is not None):
+            raise ConfigError(f"{path}: {name}: add_to_existing, public and new_env are true or false")
+        if full["kind"] == "user-supplied" and full["add_to_existing"]:
+            raise ConfigError(f"{path}: {name} is user-supplied, so it cannot be add_to_existing")
+        out[name] = full
+    return out
+
+
+def secret_names(root: Path = ROOT) -> set[str]:
+    """The names whose values are confidential: they go to Kubernetes Secrets, never to a ConfigMap."""
+    return {name for name, entry in read_secrets(root).items() if not entry["public"]}
+
+
 def _ports(root: Path) -> dict[str, str]:
     path = root / "deploy" / "ports.toml"
     try:
@@ -95,9 +139,7 @@ def overrides(root: Path = ROOT, env_file: Path | None = None, environ: Mapping[
     env_file = Path(env_file) if env_file is not None else env_path(root)
     environ = os.environ if environ is None else environ
     declared = defaults(root)
-    example = root / ".env.example"
-    secrets = read_values(example.read_text()) if example.exists() else {}
-    known = {*declared, *secrets, *LATE_SECRETS, *USER_SUPPLIED, *OPTIONAL}
+    known = {*declared, *read_secrets(root), *OPTIONAL}
     known |= set(derived_env(declared))
     values = read_values(env_file.read_text()) if env_file.exists() else {}
     if unknown := sorted(n for n in values if n not in known and not PORT_NAME.match(n)):

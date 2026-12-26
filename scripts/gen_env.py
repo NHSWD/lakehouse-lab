@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Generate a git-ignored `.env` (mode 0600) from `.env.example`; never overwrites an existing value (ADR-0003 s4).
+"""Generate a git-ignored `.env` (mode 0600) from deploy/secrets.toml; never overwrites an existing value (ADR-0003 s4).
 
-`.env` holds secrets: every variable in the template with an empty value gets a random one. Ports, settings and flags
-are not written; scripts/labconfig.py reads them from deploy/. An existing file only gets the LATE_SECRETS it lacks,
-and the names of its lines that repeat a default are reported as removable (never removed, no value is printed).
-Usage: gen_env.py [--example PATH] [--env PATH]. Exit 0 ok, 2 on usage error. Stdlib only.
+`.env` holds secrets: each one declared in deploy/secrets.toml gets a random value of its kind. Ports, settings and
+flags are not written; scripts/labconfig.py reads them from deploy/. An existing file only gets the `add_to_existing`
+secrets it lacks, and the names of its lines that repeat a default are reported as removable (never removed, no value is
+printed).
+Usage: gen_env.py [--env PATH]. Exit 0 ok, 2 on usage error. Stdlib only.
 """
 
 from __future__ import annotations
@@ -19,74 +20,11 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LINE = re.compile(r"^([A-Z][A-Z0-9_]*)=(.*)$")
 ASSIGN = re.compile(r"^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=(.*)$")
-# Secrets no data volume was initialised with, so generating them into an existing .env cannot break a stack.
-# OPENMETADATA_FERNET_KEY is the exception: an OpenMetadata database written under another key has to be recreated.
-LATE_SECRETS = (
-    # SeaweedFS reads its identities at start, so no volume holds this pair (ADR-0014)
-    "S3_ADMIN_ACCESS_KEY",
-    "S3_ADMIN_SECRET_KEY",
-    "JUPYTER_TOKEN",
-    "SPARK_CONNECT_TOKEN",  # Spark Connect pre-shared token (ADR-0013)
-    "DAGSTER_PROXY_PASSWORD",  # the login proxy in front of the Dagster webserver (ADR-0013)
-    "OPENSEARCH_PASSWORD",  # the auth proxy in front of OpenSearch (ADR-0013)
-    # the Redpanda account (ADR-0013). A topic volume written without logins never gets it: it has to be recreated
-    "REDPANDA_PASSWORD",
-    # governance profile (ADR-0006); the databases are created by scripts/governance_db.sh with these passwords
-    "KEYCLOAK_DB_PASSWORD",
-    "OPENMETADATA_DB_PASSWORD",
-    "OPENMETADATA_FERNET_KEY",  # OpenMetadata encrypts the credentials it stores with it (#325)
-    "KEYCLOAK_CLIENT_OPENMETADATA_SECRET",  # OpenMetadata UI sign-in (#260)
-    "KEYCLOAK_SVC_OM_INGEST_SECRET",  # the OpenMetadata admin of metadata-ingest
-    "KEYCLOAK_ADMIN_PASSWORD",
-    "KEYCLOAK_CLIENT_TRINO_SECRET",
-    "KEYCLOAK_CLIENT_DAGSTER_PROXY_SECRET",
-    "KEYCLOAK_CLIENT_JUPYTER_PROXY_SECRET",
-    "OAUTH2_PROXY_DAGSTER_COOKIE_SECRET",
-    "OAUTH2_PROXY_JUPYTER_COOKIE_SECRET",
-    "KEYCLOAK_CLIENT_PORTAL_PROXY_SECRET",  # the login proxy in front of the overview page (ADR-0017)
-    "OAUTH2_PROXY_PORTAL_COOKIE_SECRET",
-    "TRINO_SHARED_SECRET",
-    # identity and RBAC (G1): one demo password per persona, ai-agent secret, Polaris data_scientist principal
-    "KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER",
-    "KEYCLOAK_PERSONA_PASSWORD_ANALYST",
-    "KEYCLOAK_PERSONA_PASSWORD_REGIONAL_ANALYST",
-    "KEYCLOAK_PERSONA_PASSWORD_DATA_SCIENTIST",
-    "KEYCLOAK_PERSONA_PASSWORD_AUDITOR",
-    "KEYCLOAK_AI_AGENT_SECRET",
-    "POLARIS_DATA_SCIENTIST_CLIENT_ID",
-    "POLARIS_DATA_SCIENTIST_CLIENT_SECRET",
-    "KEYCLOAK_SVC_DBT_SECRET",
-    "KEYCLOAK_SVC_DAGSTER_SECRET",
-    "KEYCLOAK_SVC_E2E_SECRET",
-    "KEYCLOAK_SVC_NOTEBOOKS_SECRET",
-    # audit log (G3): the writer's Keycloak client, and the bearer secret the Trino event listener sends it
-    "KEYCLOAK_SVC_AUDIT_WRITER_SECRET",
-    "AUDIT_INGEST_TOKEN",
-    # bi and obs profiles (ADR-0007): the Postgres roles are created by scripts/bi_obs_db.sh with these passwords
-    "SUPERSET_DB_PASSWORD",
-    "SUPERSET_SECRET_KEY",
-    "SUPERSET_ADMIN_PASSWORD",
-    "CUBE_API_SECRET",
-    "CUBE_SQL_PASSWORD",
-    "EXPORTER_DB_PASSWORD",
-    "GRAFANA_ADMIN_PASSWORD",
-    # BI identities (G4): the business_user persona, the Superset and Grafana login clients, Cube's Trino client and the
-    # local Superset user OpenMetadata reads dashboards with
-    "KEYCLOAK_PERSONA_PASSWORD_BUSINESS_USER",
-    "KEYCLOAK_CLIENT_SUPERSET_SECRET",
-    "KEYCLOAK_CLIENT_GRAFANA_SECRET",
-    "KEYCLOAK_SVC_CUBE_SECRET",
-    "KEYCLOAK_SVC_PROM_SECRET",  # Prometheus's Trino client (/metrics)
-    "KEYCLOAK_SVC_EXPORTER_SECRET",  # dagster-exporter's Trino client
-    "SUPERSET_OM_PASSWORD",
-    # ai profile (ADR-0008): the rag role (created by scripts/ai_db.sh) and the agent's Cube token secret
-    "RAG_DB_PASSWORD",
-    "AI_AGENT_JWT_SECRET",
-    "KEYCLOAK_CLIENT_CHAT_SECRET",  # the chat login client (G5)
-)
-USER_SUPPLIED = ("LANGSMITH_API_KEY",)  # stays empty: the user brings the key (ADR-0009 s4), never generated
+HEADER = """\
+# Secrets declared in deploy/secrets.toml, with random values (mode 0600, git-ignored; ADR-0003 s4). Ports, settings and
+# flags are in deploy/ports.toml and deploy/settings.toml; a line NAME=value here overrides them.
+"""
 
 
 def port_var(name: str, prefix: str = "PORT_") -> str:
@@ -130,20 +68,25 @@ def assignments(values: dict) -> str:
     return "".join(f"{name}={value}\n" for name, value in values.items())
 
 
-def random_value(name: str) -> str:
-    if name.endswith("FERNET_KEY"):
+def random_value(kind: str) -> str:
+    """A new value of a `kind` of deploy/secrets.toml (never of `user-supplied`)."""
+    if kind == "fernet":
         return base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()  # a Fernet key is 32 bytes in base64
-    # hex: safe in JDBC URLs, JSON and shell; S3 access key is 20 chars, everything else 32 or 48
-    if name.endswith("COOKIE_SECRET"):
+    # hex: safe in JDBC URLs, JSON and shell
+    if kind == "cookie":
         return secrets.token_hex(16)  # oauth2-proxy needs exactly 16, 24 or 32 bytes: 32 hex characters
-    return secrets.token_hex(10 if name.endswith(("CLIENT_ID", "ACCESS_KEY")) else 24)
+    return secrets.token_hex(10 if kind == "id" else 24)  # an S3 access key is 20 characters
 
 
-def add_missing(env: Path) -> None:
-    """Append the late secrets `env` lacks (or has empty)."""
+def add_missing(env: Path, declared: dict[str, dict]) -> None:
+    """Append the `add_to_existing` secrets `env` lacks (or has empty)."""
     text = env.read_text()
     values = read_values(text)
-    missing = {name: random_value(name) for name in LATE_SECRETS if not values.get(name)}
+    missing = {
+        name: random_value(entry["kind"])
+        for name, entry in declared.items()
+        if entry["add_to_existing"] and not values.get(name)
+    }
     if not missing:
         print(f"{env} exists: left untouched")
         return
@@ -157,34 +100,34 @@ def removable(env: Path, defaults: dict[str, str]) -> list[str]:
     return [name for name, value in read_values(env.read_text()).items() if defaults.get(name) == value]
 
 
-def generate(example: str) -> str:
-    out = []
-    for line in example.splitlines():
-        m = LINE.match(line)
-        if m and not m.group(2).strip() and m.group(1) not in USER_SUPPLIED:
-            line = f"{m.group(1)}={random_value(m.group(1))}"
-        out.append(line)
-    return "\n".join(out) + "\n"
+def generate(declared: dict[str, dict]) -> str:
+    """The text of a new `.env`; a user-supplied secret stays empty."""
+    return HEADER + assignments(
+        {
+            name: "" if entry["kind"] == "user-supplied" else random_value(entry["kind"])
+            for name, entry in declared.items()
+            if entry["new_env"]
+        }
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--example", type=Path, default=ROOT / ".env.example")
     p.add_argument("--env", type=Path, default=ROOT / ".env")
     a = p.parse_args(argv)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves the script's directory off
+    import labconfig  # it imports this module, so not at the top
+
     try:
-        text = generate(a.example.read_text())
-    except (OSError, ValueError) as e:
-        print(f"gen_env: cannot use {a.example}: {e}", file=sys.stderr)
+        declared = labconfig.read_secrets(ROOT)
+    except labconfig.ConfigError as e:
+        print(f"gen_env: {e}", file=sys.stderr)
         return 2
     try:
         fd = os.open(a.env, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
-        sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves the script's directory off
-        import labconfig  # it imports this module, so not at the top
-
         try:
-            add_missing(a.env)
+            add_missing(a.env, declared)
             if names := removable(a.env, labconfig.defaults(ROOT)):
                 print(f"{a.env}: removable, equal to the default: {', '.join(names)}")
         except (OSError, UnicodeDecodeError, labconfig.ConfigError) as e:
@@ -192,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return 0
     with os.fdopen(fd, "w") as f:
-        f.write(text)
+        f.write(generate(declared))
     print(f"{a.env} created (mode 0600)")
     return 0
 
