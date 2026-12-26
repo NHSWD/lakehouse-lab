@@ -15,6 +15,7 @@ from ai.agent.personas import agent_personas
 from scripts import labconfig
 from scripts.kube import forward
 from scripts.kube.common import Refused, ns
+from scripts.kube.flipt import proxy_objects
 from scripts.kube.forward import FORWARDS, forward_plan
 from scripts.kube.portal import STATIC, catalogue, portal_files
 
@@ -165,7 +166,7 @@ def test_sign_out_everywhere_and_keycloak_call_the_same_logout_urls():
         if c.get("frontchannelLogout")
     }
     assert listed == front
-    proxies = {f"oauth2-proxy-{who}" for who in ("dagster", "jupyter", "portal")}
+    proxies = {f"oauth2-proxy-{who}" for who in ("dagster", "flipt", "jupyter", "portal")}
     assert set(listed) == {"superset", "grafana", "chat", "openmetadata", *proxies}
 
 
@@ -268,6 +269,13 @@ def _chat_roles() -> set[str]:
     return {f"chat-{p}" for p in agent_personas(env)}
 
 
+def flipt_proxy_roles() -> list[str]:
+    declared = dict.fromkeys(labconfig.read_secrets(ROOT), "")
+    values = declared | labconfig.load(env_file=ROOT / ".env.example", environ={})
+    alpha = json.loads(proxy_objects(values)[1]["alpha.json"])
+    return alpha["providers"][0]["keycloakConfig"]["roles"]
+
+
 def _enforced() -> dict[str, dict]:
     """Per limited card, endpoint and dashboard link: the limit, read from the config of the app that enforces it."""
     grafana = next(line for line in _objects().split("\n") if "ROLE_ATTRIBUTE_PATH" in line)
@@ -288,6 +296,7 @@ def _enforced() -> dict[str, dict]:
         "chat": {"roles": _chat_roles()},
         # cube.js: the SQL API signs in every CUBE_SQL_PERSONAS persona; the chat's agent leaves data_engineer out
         "cube": {"roles": _chat_roles() | {"data_engineer"}},
+        "flipt": {"roles": set(flipt_proxy_roles())},
         "jupyter": {"roles": set(engineer.split(","))},
         "dagster": {"roles": set(engineer.split(","))},
         "grafana": {"roles": grafana_roles},
@@ -324,6 +333,7 @@ def test_each_persona_is_shown_the_uis_it_can_get_into():
     api = {"trino", "trino-api"}
     polaris = {"polaris", "polaris-api"}
     engineer = {"jupyter", "dagster", "spark", "prometheus", "seaweedfs-master", "seaweedfs-filer", "polaris-mgmt"}
+    engineer |= {"flipt"}
     assert len(PERSONAS) == 6
     assert hidden == {
         "data_engineer": {"chat"},

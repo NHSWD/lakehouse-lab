@@ -38,6 +38,7 @@ UIS = {
     "superset": (url("SUPERSET"), lambda page: page.locator("#app .ant-menu").first),
     "grafana": (url("GRAFANA"), lambda page: page.get_by_role("button", name="Profile")),
     "chat": (url("CHAT"), lambda page: page.get_by_role("button", name="Log out")),
+    "flipt": (url("FLIPT"), lambda page: page.get_by_text("RUNTIME__DLTHUB_TELEMETRY")),
     "console": (url("POLARIS_CONSOLE"), lambda page: page.get_by_role("button", name=re.compile(PERSONA))),
     "dagster": (url("OAUTH2_PROXY_DAGSTER"), lambda page: page.get_by_role("link", name=re.compile("Runs"))),
     "jupyter": (

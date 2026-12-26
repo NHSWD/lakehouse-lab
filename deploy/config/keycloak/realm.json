@@ -86,6 +86,22 @@
       ]
     },
     {
+      "clientId": "oauth2-proxy-flipt",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_CLIENT_FLIPT_PROXY_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": true,
+      "attributes": {
+        "frontchannel.logout.url": "http://localhost:${PORT_FLIPT}/oauth2/sign_out"
+      },
+      "redirectUris": [
+        "http://localhost:${PORT_FLIPT}/oauth2/callback"
+      ]
+    },
+    {
       "clientId": "oauth2-proxy-portal",
       "enabled": true,
       "protocol": "openid-connect",

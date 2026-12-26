@@ -24,6 +24,8 @@
 <h1>Host ports</h1>
 <p>Save writes <code>PORT_&lt;NAME&gt;</code> lines into the env file. Apply runs <code>make up</code> for the installed
 profiles and updates the Keycloak sign-in addresses; then restart <code>make forward</code>.</p>
+<p id="flags" hidden>Feature flags are changed in the <a id="flags-link" target="_blank" rel="noreferrer">Flipt UI</a>
+(with <code>make forward</code> running), not here.</p>
 <div class="actions">
   <button id="save">Save</button>
   <button id="apply">Apply</button>
@@ -106,6 +108,10 @@ async function load() {
   const { status, data } = await api("/api/state");
   if (status !== 200) return say(data.error, false);
   draw(data.ports);
+  if (data.flags) {
+    $("flags-link").href = data.flags;
+    $("flags").hidden = false;
+  }
   if (data.error) say(data.error, false);
   follow(data.apply);
 }

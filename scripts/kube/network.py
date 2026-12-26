@@ -20,7 +20,8 @@ WORKLOADS = {
     name: profile
     for profile, names in {
         "cert-manager": "cert-manager webhook cainjector",
-        "core": "postgres polaris polaris-bootstrap polaris-catalog-init seaweedfs trino portal polaris-console",
+        "core": "postgres polaris polaris-bootstrap polaris-catalog-init seaweedfs trino portal polaris-console "
+        "flipt oauth2-proxy-flipt",
         "etl": "spark dagster-daemon dagster-webserver shop-api redpanda jupyterlab clickstream-producer",
         "governance": "keycloakx oauth2-proxy-dagster oauth2-proxy-jupyter audit-writer opensearch openmetadata "
         "openmetadata-ingestion governance-db",
@@ -75,9 +76,12 @@ ALLOW: dict[str, list[tuple[tuple[int, ...], str]]] = {
         (
             (8080,),
             "trino dagster-daemon jupyterlab oauth2-proxy-dagster oauth2-proxy-jupyter audit-writer openmetadata "
-            "portal openmetadata-ingestion cube superset chat grafana prometheus dagster-exporter polaris",
+            "portal openmetadata-ingestion cube superset chat grafana prometheus dagster-exporter polaris "
+            "oauth2-proxy-flipt",
         )
     ],
+    # only the sign-in proxy; a service that reads flags gets its row when it does (ADR-0018)
+    "flipt": [((8080,), "oauth2-proxy-flipt")],
     "audit-writer": [((8700,), "trino")],
     "opensearch": [((9200,), "openmetadata")],
     "openmetadata": [((8585,), "openmetadata-ingestion audit-writer portal")],  # portal: its proxy

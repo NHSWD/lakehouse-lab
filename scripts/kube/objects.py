@@ -8,6 +8,7 @@ import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from . import flipt
 from .common import Refused, ns
 from .config import labconfig
 from .console import console_files
@@ -259,6 +260,12 @@ class Objects:
                     },
                 ),
             ]
+        env, secret = flipt.proxy_objects(values)
+        objs += [
+            render_configmap("flipt-config", ns("core"), {"config.yml": txt(conf / "flipt/config.yml")}),
+            render_configmap("oauth2-proxy-flipt-env", ns("core"), env),
+            render_secret("oauth2-proxy-flipt", ns("core"), secret),
+        ]
         oidc = {"client-id": "openmetadata", "client-secret": values["KEYCLOAK_CLIENT_OPENMETADATA_SECRET"]}
         objs += [
             render_secret("openmetadata-oidc", n, oidc),

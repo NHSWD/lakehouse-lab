@@ -115,6 +115,20 @@ On a stack installed before #432 the running realm lacks the client `polaris-con
 run `python3 governance/apply_realm.py` once with `make forward` running in another terminal; until then the sign-in and
 `make smoke` fail. The note on the audit writer under "OpenMetadata sign-in" applies.
 
+## Feature flags (Flipt)
+http://localhost:8060 (with `make forward`) is Flipt, the feature-flag service (pod `flipt` in `core`, ADR-0018). Only
+`data_engineer` gets in, with the Keycloak sign-in of the other UIs; `make config` links to it. `make up` creates each flag
+of `[flags]` in `deploy/settings.toml` that Flipt does not have and never changes one it has, so a value set in the UI
+stays; a changed `default` or `allowed` in that file therefore does not reach an existing flag (edit it in the UI, or
+delete it there and rerun `make up`). The services do not read the flags yet.
+
+Evaluation (`/ofrep`, `/evaluate`) needs no credential; everything else needs `FLIPT_API_TOKEN`, which the proxy adds for
+a signed-in browser. After changing that token run `make up` again. `make down` keeps the volume with the flags, `make reset`
+deletes it. Flipt's history (a git repository on the volume) records what changed and when, not who.
+
+On a stack installed before #464 the running realm lacks the client `oauth2-proxy-flipt`. After `make up`, run
+`python3 governance/apply_realm.py` once with `make forward` running in another terminal.
+
 ## cert-manager and the lab CA
 Every `make up` installs cert-manager into `lakehouse-cert-manager` before `core` and applies the CA of
 `deploy/k8s/cert-manager/ca.yaml` (ADR-0015). From that CA it issues one service certificate, Trino's

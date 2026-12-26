@@ -17,6 +17,7 @@ trino-https = 8443 # ADR-0006 s3: TLS listener (self-signed, make env); queries 
 postgres = 5432
 portal = 8070 # the overview page of every UI and endpoint (ADR-0002 amendment)
 polaris-console = 8183 # web UI of the catalog, Keycloak sign-in (#432)
+flipt = 8060 # ADR-0018: the feature-flag UI, through its sign-in proxy
 
 [profiles.etl]
 dagster = 3010
@@ -84,6 +85,7 @@ chat = 8501 # ADR-0008 s6
 portal = 8080 # nginx-unprivileged, static files
 om-proxy = 8585 # the portal's proxy in front of OpenMetadata, its host port (ADR-0017)
 polaris-console = 8080 # nginx-unprivileged, static files and a proxy to Polaris
+flipt = 8080 # ADR-0018: HTTP API and UI; no host port of its own
 
 # Ports of the images that cannot be changed (or that no other service chooses): they stay literal in the chart files
 # and configs, are not generated into `.env`,.

@@ -29,7 +29,7 @@ WORKLOADS = {
     "trino": "trino-coordinator",
     "openmetadata-server": "openmetadata",
 }
-STATEFULSETS = {"postgres", "redpanda", "keycloak", "opensearch"}
+STATEFULSETS = {"postgres", "redpanda", "keycloak", "opensearch", "flipt"}
 JOBS = k8s.JOBS
 
 

@@ -169,6 +169,8 @@ def test_alias_map_covers_other_profiles_only():
         "trino": "core",
         "portal": "core",
         "polaris-console": "core",
+        "flipt": "core",
+        "oauth2-proxy-flipt": "core",
     }
     assert set(m["core"]) == {"dagster-daemon", "dagster-webserver", "jupyterlab", "redpanda", "shop-api", "spark"}
     a = k8s.render_alias("trino", "core", "etl")
