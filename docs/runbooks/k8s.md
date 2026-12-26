@@ -39,6 +39,22 @@ until the browser trusts the lab CA (below). Its files are `deploy/config/portal
 With `bi`, the verify scripts run against the forwarded ports: `uv run python -m tests.e2e.verify_m4` (and `verify_m5`,
 `verify_m6`).
 
+## One sign-out for every UI
+The overview page shows who is signed in to Keycloak and links to **http://localhost:8070/signout.html** ("Sign out
+everywhere"). That page ends the Keycloak session, then calls the logout URL of Superset, Grafana, Dagster, JupyterLab
+and the chat, and lists which of them answered. Signing out on the Keycloak account page also reaches these apps
+(front-channel logout, ADR-0017). Not covered:
+- Trino stays signed in until its token expires.
+- OpenMetadata: use its own logout.
+- A tab that is already open keeps what it shows until you reload it.
+
+A Keycloak session, idle or not, ends 10 hours after sign-in, like the proxy sessions.
+
+On a stack installed before #447 the running realm lacks the client `portal`, the logout URLs and the session settings.
+After `make up`, run `python3 governance/apply_realm.py` once with `make forward` running in another terminal; until then
+the overview page says "Sign-in state unknown" and `make smoke` fails. The note on the audit writer under "OpenMetadata
+sign-in" applies.
+
 ## Polaris Console
 http://localhost:8183 (with `make forward`) is the web UI of the catalog (pod `polaris-console` in `core`, ADR-0016). Choose
 "Sign in with Keycloak": `data_engineer` administers the whole catalog (`service_admin`), `data_scientist` reads `gold`,
@@ -193,7 +209,7 @@ Open http://localhost:8585 (with `make forward`), choose the Keycloak sign-in an
 
 On a stack installed before #260 the running realm lacks the two new clients (`--import-realm` skips an existing realm). After
 `make up`, which adds the secrets to `.env`, run this once with `make forward` running in another terminal:
-`python3 governance/apply_realm.py`. It applies the roles, clients and users of `realm.json`. Until then the sign-in and
+`python3 governance/apply_realm.py`. It applies the realm settings, roles, clients and users of `realm.json`. Until then the sign-in and
 `make metadata-ingest` fail.
 
 **Dagster and JupyterLab proxies (#355).** Only `data_engineer` passes them. On a stack installed before #355 the running realm

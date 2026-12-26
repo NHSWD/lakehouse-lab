@@ -183,3 +183,11 @@ Tag: **team** (inside M8 as added by the executive; no new port, dependency or R
 - The direct ports of Dagster and JupyterLab are unchanged (s2), and in-cluster callers still skip the proxies (#333).
 - A proxy session ends 10 hours after sign-in (#428; oauth2-proxy's default is 7 days). The proxy does not ask Keycloak
   again, so until then a logout or a removed role does not end it.
+
+## Amendment (2026-12-26, #447): one sign-out ends the proxy sessions
+
+- "Sign out everywhere" and a sign-out on the Keycloak account page call `/oauth2/sign_out` of both proxies (ADR-0017), so
+  a proxy session no longer outlasts such a logout. A removed role, and a Keycloak session ended in another way (by an
+  administrator, or in another browser), still do not end it before its 10 hours are over.
+- The Keycloak SSO session now has an idle timeout of 10 hours (default: 30 minutes), equal to its maximum lifespan and to
+  the proxy cookies.
