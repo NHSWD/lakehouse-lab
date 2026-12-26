@@ -258,16 +258,104 @@
 
   /* ---- who is signed in: the sign-in proxy in front of this page (ADR-0017) knows ---- */
 
+  /* The signed-in persona and its realm roles (the proxy lists them as `role:<name>` groups). */
   async function whoAmI(request) {
+    const nobody = (line) => ({ name: "", roles: [], line });
     try {
       const response = await request("oauth2/userinfo", { cache: "no-store" });
-      if (response.status === 401) return "Not signed in"; // the session ended since the page loaded
-      if (!response.ok) return "Sign-in state unknown";
+      if (response.status === 401) return nobody("Not signed in"); // the session ended since the page loaded
+      if (!response.ok) return nobody("Sign-in state unknown");
       const user = await response.json();
-      return `Signed in as ${user.preferredUsername || user.user}`;
+      const name = user.preferredUsername || user.user;
+      const roles = (user.groups || []).filter((g) => g.startsWith("role:")).map((g) => g.slice(5));
+      return { name, roles, line: `Signed in as ${name}` };
     } catch {
-      return "Sign-in state unknown";
+      return nobody("Sign-in state unknown");
     }
+  }
+
+  /* Whether a line of `points` runs through the middle of one of the `machines`. */
+  const crosses = (points, machines) =>
+    points.slice(1).some(([bx, by], i) => {
+      const [ax, ay] = points[i];
+      return machines.some(({ x, y }) => Math.hypot(x - Math.max(Math.min(ax, bx), Math.min(x, Math.max(ax, bx))), y - Math.max(Math.min(ay, by), Math.min(y, Math.max(ay, by)))) < 40);
+    });
+
+  const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
+
+  /* Where a line meets `end`: a machine's middle, or the point of a closed box nearest to the other end. */
+  const meets = (end, other) => (end.box ? { x: clamp(other.x, end.box.x, end.box.x + end.box.w), y: clamp(other.y, end.box.y, end.box.y + end.box.h) } : end);
+
+  /* A new line between two machines or boxes: one corner, the one that runs through no other machine's place. */
+  function route(start, end, machines) {
+    const from = meets(start, meets(end, start));
+    const to = meets(end, from);
+    const others = machines.filter((m) => m !== from && m !== to);
+    const ways = [[to.x, from.y], [from.x, to.y]].map((corner) =>
+      [[from.x, from.y], corner, [to.x, to.y]].filter(([x, y], i, all) => !i || x !== all[i - 1][0] || y !== all[i - 1][1]),
+    );
+    return ways.find((way) => !crosses(way, others)) || ways[0];
+  }
+
+  /* The lines between what is shown. Where a flow passes hidden machines, what is shown on either side gets a line of its
+     own; a flow with nothing shown beyond them is not drawn. A machine in a closed box (`boxes`: machine id -> box) takes
+     its lines to the box's frame. A line's `onward` names where what it carries goes on to from its end (default: along
+     every line that starts there). */
+  function joined(links, machines, hidden, boxes) {
+    const at = Object.fromEntries([...machines.filter((m) => m.id), ...boxes.values()].map((m) => [m.id, m]));
+    const end = (id) => boxes.get(id)?.id || id;
+    const all = links.map((l) => ({ ...l, from: end(l.from), to: end(l.to), onward: l.onward?.map(end), moved: boxes.has(l.from) || boxes.has(l.to) }));
+    const out = [];
+    const drawn = new Set();
+    function add(from, to, link, path) {
+      if (from === to || drawn.has(`${from} ${to}`)) return;
+      drawn.add(`${from} ${to}`);
+      out.push({ from, to, tone: link.tone, path: path || route(at[from], at[to], machines) });
+    }
+    for (const l of all) if (!hidden.has(l.from) && !hidden.has(l.to)) add(l.from, l.to, l, l.moved ? undefined : l.path);
+    function follow(from, link, seen) {
+      for (const next of all) {
+        if (next.from !== link.to || (link.onward && !link.onward.includes(next.to)) || seen.has(next.to)) continue;
+        seen.add(next.to);
+        if (hidden.has(next.to)) follow(from, next, seen);
+        else add(from, next.to, next);
+      }
+    }
+    for (const link of all) if (!hidden.has(link.from) && hidden.has(link.to)) follow(link.from, link, new Set([link.to]));
+    // into a box and out of it again would be two lines on one spot: the one that leaves the box stays
+    const closed = new Set([...boxes.values()].map((b) => b.id));
+    return out.filter((l) => !(closed.has(l.to) && drawn.has(`${l.to} ${l.from}`)));
+  }
+
+  const within = (m, z) => m.x > z.x && m.x < z.x + z.w && m.y > z.y && m.y < z.y + z.h;
+
+  /* The catalogue without what this persona cannot get into (services.toml `roles`, `refused`): a hidden machine leaves
+     no trace. A zone that `closes` is a closed box, its machines unseen, unless the persona gets into a UI that stands in
+     it, or, where none does, holds one of the zone's `roles`. It filters the page only: every app enforces its own access.
+     Who is unknown gets only what is not limited. */
+  function forUser(data, user) {
+    const may = (item) => {
+      if (!item.roles && !item.refused) return true;
+      if (!user.name || (item.refused || []).includes(user.name)) return false;
+      return !item.roles || item.roles.some((role) => user.roles.includes(role));
+    };
+    const services = data.services.filter(may).map((s) => (s.links ? { ...s, links: s.links.filter(may) } : s));
+    const shut = data.zones.filter((z) => {
+      if (!z.closes) return false;
+      const inside = data.services.filter((s) => within(s, z));
+      return inside.length ? !inside.some(may) : !may(z);
+    });
+    const boxes = new Map();
+    for (const [i, z] of shut.entries()) {
+      const box = { id: `box ${i}`, box: z, x: z.x + z.w / 2, y: z.y + z.h / 2 };
+      for (const m of data.fixtures) if (within(m, z)) boxes.set(m.id, box);
+    }
+    const fixtures = data.fixtures.filter((m) => !boxes.has(m.id) && may(m));
+    const hidden = new Set([...data.services, ...data.fixtures].filter((m) => !boxes.has(m.id) && !may(m)).map((m) => m.id));
+    const links = joined(data.links, [...data.fixtures, ...data.services, ...data.planned], hidden, boxes);
+    // every frame and caption stays, also one that names a UI this persona does not see
+    const zones = data.zones.map((z) => ({ ...z, closed: shut.includes(z) }));
+    return { ...data, zones, fixtures, services, endpoints: data.endpoints.filter(may), links };
   }
 
   /* ---- the checks: by the browser, because what counts is what the user can open ---- */
@@ -340,11 +428,12 @@
     try {
       const response = await fetch("services.json");
       if (!response.ok) throw new Error(`services.json: HTTP ${response.status}`);
-      const data = await response.json();
+      const user = await whoAmI(fetch.bind(root));
+      $("who").textContent = user.line;
+      const data = forUser(await response.json(), user);
       render(data);
       buildBar(data);
       watch(data, root.plant.build(data, $("plant")));
-      whoAmI(fetch.bind(root)).then((line) => ($("who").textContent = line));
     } catch (error) {
       $("failure").textContent = `The page could not load: ${error.message}`;
       $("failure").hidden = false;
@@ -352,7 +441,7 @@
     }
   }
 
-  const api = { serviceUrl, probeUrls, stateOf, states, summary, chipName, median, sparkline, fixCommands, docUrl, buildIndex, search, whoAmI, LABELS };
+  const api = { serviceUrl, probeUrls, stateOf, states, summary, chipName, median, sparkline, fixCommands, docUrl, buildIndex, search, whoAmI, forUser, LABELS };
   if (typeof module !== "undefined") module.exports = api;
   else main();
 })(this);

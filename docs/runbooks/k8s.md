@@ -34,7 +34,8 @@ With `make forward` running, **http://localhost:8070** is the overview page (pod
 sign-in hint and deep links. `/` searches the UIs, endpoints (copies the address), documents and demo commands. Endpoints
 are not status-checked. The page needs a Keycloak sign-in, any persona: an `oauth2-proxy` sidecar holds the pod's port
 and nginx listens on loopback only, so without a session no file is served except the sign-out page and what it needs
-(ADR-0017). Your browser checks each UI every 10 seconds: "Reachable" means that something answers on the port, not that it is healthy, and Trino shows as not reachable
+(ADR-0017). It shows a persona only the UIs, deep links and endpoints it can get into, and the UIs without a sign-in to
+`data_engineer` only (hidden from the page, still open on this machine). Your browser checks each UI every 10 seconds: "Reachable" means that something answers on the port, not that it is healthy, and Trino shows as not reachable
 until the browser trusts the lab CA (below). Its files are `deploy/config/portal/`; rerun `make up` after changing them.
 
 `core` and `governance` are part of every profile set (#345): Trino, Superset and Grafana log in through Keycloak.

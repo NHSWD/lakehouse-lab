@@ -25,6 +25,15 @@ app's own logout left the Keycloak session, which signed straight back in.
   of nothing but Keycloak's address and the logout URLs. The proxy's cookie keeps no token, because the browser sends
   every `localhost` cookie to every UI (#424). Its `/oauth2/sign_out` is one of the logout URLs. 64 MiB (ADR-0002).
 - **Who is signed in:** the overview page reads it from its proxy (`/oauth2/userinfo`); it asks Keycloak nothing.
+- **The overview page shows a persona only what it can use** (executive, 2026-12-26). This is page filtering only: it
+  changes no app's permissions, and `services.json` still holds the whole catalogue. `roles` and `refused` in
+  `services.toml` repeat what the apps enforce; a unit test derives them from the apps' config and fails when they drift.
+  The page reads the persona's realm roles from `/oauth2/userinfo`. UIs without a sign-in (Spark UI, Prometheus,
+  SeaweedFS master and filer, Polaris management) are shown to `data_engineer` only. That hides links: **those ports stay
+  open to anyone on this machine.**
+- **The plant follows:** a hidden station leaves no trace, and the flows through its place join what is shown on either
+  side. "Goods in" (no UI in it) is a closed box for all but `data_engineer`; "Storage and inventory" for who can use no
+  UI standing in it (Polaris, SeaweedFS). dlt and Redpanda are shown to `data_engineer` only.
 - The portal's files are sent with `frame-ancestors 'none'`. nginx has no backend and no secret; the sidecar has the
   client secret and the cookie secret of `oauth2-proxy-portal`.
 

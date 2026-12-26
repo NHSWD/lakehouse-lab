@@ -110,9 +110,15 @@ test("the overview reads the persona from its sign-in proxy", async () => {
     asked.push(url);
     return { ok: status === 200, status, json: async () => body };
   };
-  assert.equal(await app.whoAmI(answers(200, { user: "id-1", preferredUsername: "analyst" })), "Signed in as analyst");
-  assert.equal(await app.whoAmI(answers(401)), "Not signed in");
-  assert.equal(await app.whoAmI(answers(502)), "Sign-in state unknown");
-  assert.equal(await app.whoAmI(async () => Promise.reject(new TypeError("away"))), "Sign-in state unknown");
+  const groups = ["role:chat-analyst", "role:grafana-viewer", "a-group"];
+  assert.deepEqual(await app.whoAmI(answers(200, { user: "id-1", preferredUsername: "analyst", groups })), {
+    name: "analyst",
+    roles: ["chat-analyst", "grafana-viewer"],
+    line: "Signed in as analyst",
+  });
+  const nobody = (line) => ({ name: "", roles: [], line });
+  assert.deepEqual(await app.whoAmI(answers(401)), nobody("Not signed in"));
+  assert.deepEqual(await app.whoAmI(answers(502)), nobody("Sign-in state unknown"));
+  assert.deepEqual(await app.whoAmI(async () => Promise.reject(new TypeError("away"))), nobody("Sign-in state unknown"));
   assert.deepEqual(asked, ["oauth2/userinfo", "oauth2/userinfo", "oauth2/userinfo"]);
 });
