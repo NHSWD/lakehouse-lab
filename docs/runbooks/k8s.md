@@ -136,6 +136,8 @@ deletes it. Flipt's history (a git repository on the volume) records what change
 On a stack installed before #464 the running realm lacks the client `oauth2-proxy-flipt`. After `make up`, run
 `python3 governance/apply_realm.py` once with `make forward` running in another terminal.
 
+![Flipt's namespace switcher, listing the groups](../walkthrough/flipt-groups.png)
+
 ## cert-manager and the lab CA
 Every `make up` installs cert-manager into `lakehouse-cert-manager` before `core` and applies the CA of
 `deploy/k8s/cert-manager/ca.yaml` (ADR-0015). From that CA it issues one service certificate, Trino's
