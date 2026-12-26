@@ -75,7 +75,7 @@ ALLOW: dict[str, list[tuple[tuple[int, ...], str]]] = {
         (
             (8080,),
             "trino dagster-daemon jupyterlab oauth2-proxy-dagster oauth2-proxy-jupyter audit-writer openmetadata "
-            "openmetadata-ingestion cube superset chat grafana prometheus dagster-exporter polaris",
+            "portal openmetadata-ingestion cube superset chat grafana prometheus dagster-exporter polaris",
         )
     ],
     "audit-writer": [((8700,), "trino")],

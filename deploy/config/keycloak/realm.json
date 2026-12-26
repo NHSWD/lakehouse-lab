@@ -83,15 +83,30 @@
       ]
     },
     {
+      "clientId": "oauth2-proxy-portal",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${KEYCLOAK_CLIENT_PORTAL_PROXY_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": true,
+      "attributes": {
+        "frontchannel.logout.url": "http://localhost:${PORT_PORTAL}/oauth2/sign_out"
+      },
+      "redirectUris": [
+        "http://localhost:${PORT_PORTAL}/oauth2/callback"
+      ]
+    },
+    {
       "clientId": "portal",
-      "name": "Overview and sign-out pages of localhost:8070: ask who is signed in and end the session (public client with PKCE, ADR-0017)",
+      "name": "Sign-out page of localhost:8070: end the session (public client with PKCE, ADR-0017)",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "redirectUris": [
-        "http://localhost:${PORT_PORTAL}/",
         "http://localhost:${PORT_PORTAL}/signout.html"
       ],
       "webOrigins": [

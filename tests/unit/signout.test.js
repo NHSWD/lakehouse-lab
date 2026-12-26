@@ -5,7 +5,7 @@ const session = require("../../deploy/config/portal/session.js");
 const signout = require("../../deploy/config/portal/signout.js");
 const app = require("../../deploy/config/portal/app.js");
 
-// the ports are arbitrary: the pages take them from services.json
+// the ports are arbitrary: the pages take them from signout.json
 const data = {
   services: [
     { id: "keycloak", name: "Keycloak", port: 1, links: [{ path: "/realms/lab/account/" }] },
@@ -104,26 +104,15 @@ test("parameters the tab did not ask for claim nothing and do not loop", async (
   }
 });
 
-test("the overview asks who is signed in once and never loops", async (t) => {
-  fake(t);
-  const page = { ...tab(), redirectUri: "http://localhost:9/", session };
-  page.go = (url) => page.gone.push(new URL(url));
-  assert.equal(await app.whoAmI(data, page), null);
-  assert.equal(page.gone[0].searchParams.get("prompt"), "none");
-  const state = page.gone[0].searchParams.get("state");
-  page.search = `?code=good&state=${state}`;
-  assert.equal(await app.whoAmI(data, page), "Signed in as analyst");
-  assert.equal(await app.whoAmI(data, page), "Sign-in state unknown"); // the answer counts once
-  assert.equal(page.gone.length, 1);
-
-  await app.whoAmI(data, Object.assign(page, { search: "" }));
-  page.search = `?error=login_required&state=${page.gone[1].searchParams.get("state")}`;
-  assert.equal(await app.whoAmI(data, page), "Not signed in");
-});
-
-test("the overview stays put while Keycloak is away", async (t) => {
-  fake(t, { keycloak: false });
-  const page = { ...tab(), session };
-  assert.equal(await app.whoAmI(data, page), "Sign-in state unknown");
-  assert.deepEqual(page.gone, []);
+test("the overview reads the persona from its sign-in proxy", async () => {
+  const asked = [];
+  const answers = (status, body) => async (url) => {
+    asked.push(url);
+    return { ok: status === 200, status, json: async () => body };
+  };
+  assert.equal(await app.whoAmI(answers(200, { user: "id-1", preferredUsername: "analyst" })), "Signed in as analyst");
+  assert.equal(await app.whoAmI(answers(401)), "Not signed in");
+  assert.equal(await app.whoAmI(answers(502)), "Sign-in state unknown");
+  assert.equal(await app.whoAmI(async () => Promise.reject(new TypeError("away"))), "Sign-in state unknown");
+  assert.deepEqual(asked, ["oauth2/userinfo", "oauth2/userinfo", "oauth2/userinfo"]);
 });

@@ -93,7 +93,7 @@ workloads:
 
 # Aliases keep the short service names (ADR-0010 s4): the chart Services are renamed, so same-namespace aliases select
 # the chart pods. Selector labels are the charts' own (app.kubernetes.io/name, instance, component).
-  portal: # the overview page, http://localhost:8070: static files of the ConfigMap, no backend, secret or login (#430)
+  portal: # the overview page, http://localhost:8070: static files of the ConfigMap behind a login (#430, #447)
     kind: Deployment
     image: nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
     command: [nginx, -c, /etc/portal/nginx.conf, -g, "daemon off;"]
@@ -107,8 +107,18 @@ workloads:
     volumes:
       - {name: portal-files, configMap: {name: portal}}
       - {name: portal-tmp, emptyDir: {}}
-    readinessProbe:
-      httpGet: {path: /, port: portal}
+    sidecars:
+      - name: login-proxy # listens on the Service port; nginx is reachable through it only (ADR-0017)
+        image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6-alpine@sha256:398b6e2ee5b8c9d61ae8f099236568b9eae9cdc28f5645542bb1e03d57d477ed
+        envFrom: [{configMapRef: {name: oauth2-proxy-portal-env}}]
+        env:
+          - {name: OAUTH2_PROXY_CLIENT_ID, valueFrom: {secretKeyRef: {name: oauth2-proxy-portal, key: client-id}}}
+          - {name: OAUTH2_PROXY_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: oauth2-proxy-portal, key: client-secret}}}
+          - {name: OAUTH2_PROXY_COOKIE_SECRET, valueFrom: {secretKeyRef: {name: oauth2-proxy-portal, key: cookie-secret}}}
+        resources: {requests: {memory: 64Mi}, limits: {memory: 64Mi}}
+        securityContext: {runAsUser: 65532, runAsGroup: 65532, readOnlyRootFilesystem: true}
+    readinessProbe: # a file served without a session, so it answers only when the proxy and nginx both do
+      httpGet: {path: /signout.html, port: portal}
       periodSeconds: 10
       timeoutSeconds: 5
       failureThreshold: 6

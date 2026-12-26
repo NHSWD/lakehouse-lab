@@ -15,18 +15,25 @@ app's own logout left the Keycloak session, which signed straight back in.
 - **Logout calls do not follow redirects** (`fetch` with `redirect: 'manual'` and `credentials: 'include'`), and come after
   the Keycloak session has ended: a followed redirect of the Jupyter proxy signed straight back in. The browser hides the
   answer (no CORS headers) but takes its cookies, so the page can only say that it sent the call and whether the app answers.
-- **Front-channel logout:** the clients of Superset, Grafana, both proxies and the chat have the same URLs as
+- **Front-channel logout:** the clients of Superset, Grafana, the three proxies and the chat have the same URLs as
   front-channel logout URL, so the account page reaches the apps too. `services.toml` lists them for the page and a unit
   test keeps the two lists equal.
 - **Session lifetime:** SSO idle timeout 10 hours, equal to the session maximum and the proxy cookies.
-- **Who is signed in:** the overview page asks the same way, by a redirect to Keycloak and back on every load. It does so
-  only after a request showed that Keycloak answers and knows the client, so it cannot strand the user on an error page.
-- The portal sends `frame-ancestors 'none'`. It stays without a backend or a secret; it keeps no token.
+- **The overview page is behind the login wall** (executive, 2026-12-26; server-enforced, not a browser redirect): an
+  `oauth2-proxy` sidecar in the portal pod holds the pod's port and nginx listens on loopback only. Any persona gets in
+  (no role restriction). Served without a session: `signout.html` and what it needs, among it `signout.json`, a catalogue
+  of nothing but Keycloak's address and the logout URLs. The proxy's cookie keeps no token, because the browser sends
+  every `localhost` cookie to every UI (#424). Its `/oauth2/sign_out` is one of the logout URLs. 64 MiB (ADR-0002).
+- **Who is signed in:** the overview page reads it from its proxy (`/oauth2/userinfo`); it asks Keycloak nothing.
+- The portal's files are sent with `frame-ancestors 'none'`. nginx has no backend and no secret; the sidecar has the
+  client secret and the cookie secret of `oauth2-proxy-portal`.
 
 ## Consequences
 - Not covered: Trino (an `https` cookie that an `http` page cannot clear) until its token expires; OpenMetadata until PR 3;
   tabs already open until they are reloaded.
-- A load of the overview page with a session is a Keycloak `LOGIN` of the client `portal`, which reaches the audit log.
-  The request that checks the client logs a `CODE_TO_TOKEN_ERROR` warning in Keycloak; that type is not stored.
+- Like the other proxies, the overview page's proxy does not ask Keycloak again for 10 hours: a Keycloak session ended in
+  another way than a logout leaves the page open until then.
+- The request with which `signout.html` checks the client logs a `CODE_TO_TOKEN_ERROR` warning in Keycloak; that type is not stored.
 - Any page can send the browser to `signout.html` and so sign the user out. Accepted for a lab on localhost.
-- A running realm is not re-imported: `governance/apply_realm.py` now also applies the realm-level settings.
+- A running realm is not re-imported: `governance/apply_realm.py` now also applies the realm-level settings. An existing
+  env file gets the two new secrets from `make up`; the others are kept.

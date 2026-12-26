@@ -95,7 +95,7 @@ def test_documents_and_make_commands_exist():
 
 def test_the_configmap_holds_the_page_and_the_catalogue_with_the_host_ports():
     files = portal_files(ROOT)
-    assert set(files) == {*STATIC, "services.json"}
+    assert set(files) == {*STATIC, "services.json", "signout.json"}
     assert sum(len(text.encode()) for text in files.values()) < 700 * 1024
     data = json.loads(files["services.json"])
     host = {name: port for table in PORTS["profiles"].values() for name, port in table.items()}
@@ -132,7 +132,8 @@ def test_an_unknown_port_or_profile_is_refused(tmp_path, change, message):
 
 def test_nginx_serves_the_container_port_with_the_security_headers():
     conf = (SRC / "nginx.conf").read_text()
-    assert f"listen {PORTS['container']['portal']};" in conf
+    assert "listen 127.0.0.1:8081;" in conf  # the sign-in proxy holds the pod's port
+    assert conf.count("listen ") == 1
     assert "large_client_header_buffers 4 32k;" in conf
     csp = "default-src 'self'; connect-src 'self' http://localhost:*; font-src data:; frame-ancestors 'none'"
     assert f'add_header Content-Security-Policy "{csp}" always;' in conf
@@ -149,7 +150,7 @@ def _realm() -> dict:
 def test_sign_out_everywhere_and_keycloak_call_the_same_logout_urls():
     listed = {
         s["client"]: f"http://localhost:${{PORT_{s['port'].upper().replace('-', '_')}}}{s['logout']}"
-        for s in CATALOGUE["service"]
+        for s in [*CATALOGUE["service"], CATALOGUE["overview"]]
         if "logout" in s
     }
     front = {
@@ -158,7 +159,8 @@ def test_sign_out_everywhere_and_keycloak_call_the_same_logout_urls():
         if c.get("frontchannelLogout")
     }
     assert listed == front
-    assert set(listed) == {"superset", "grafana", "chat", "oauth2-proxy-dagster", "oauth2-proxy-jupyter"}
+    proxies = {f"oauth2-proxy-{who}" for who in ("dagster", "jupyter", "portal")}
+    assert set(listed) == {"superset", "grafana", "chat", *proxies}
 
 
 def test_the_portal_client_is_public_with_pkce_and_only_the_portal_origin():
@@ -167,8 +169,49 @@ def test_the_portal_client_is_public_with_pkce_and_only_the_portal_origin():
     assert client["publicClient"] and not client["directAccessGrantsEnabled"]
     assert client["attributes"]["pkce.code.challenge.method"] == "S256"
     assert client["webOrigins"] == [origin]
-    assert client["redirectUris"] == [f"{origin}/", f"{origin}/signout.html"]
+    assert client["redirectUris"] == [f"{origin}/signout.html"]
     assert client["attributes"]["post.logout.redirect.uris"] == f"{origin}/signout.html"
+
+
+def _proxy() -> tuple[dict, dict]:
+    """The portal's sign-in proxy: its values.yaml container and its environment."""
+    import yaml
+
+    from scripts.gen_env import generate, load_ports, read_values
+    from scripts.kube.cluster import Cluster
+
+    ports = load_ports(ROOT / "deploy" / "ports.toml")
+    values = read_values(generate((ROOT / ".env.example").read_text(), ports))
+    values |= {name: str(port) for name, port in ports.items()}
+    objs = Cluster().profile_objects(["core", "governance"], values, ROOT / "deploy/config", lambda p: p.read_text())
+    env = next(o for o in objs if o["metadata"]["name"] == "oauth2-proxy-portal-env")
+    chart = yaml.safe_load((ROOT / "deploy/k8s/core/values.yaml").read_text())
+    (sidecar,) = chart["workloads"]["portal"]["sidecars"]
+    return sidecar, env["data"]
+
+
+def test_without_a_session_only_the_signed_out_page_and_its_files_are_served():
+    _, env = _proxy()
+    method, pattern = env["OAUTH2_PROXY_SKIP_AUTH_ROUTES"].split("=", 1)
+    assert method == "GET" and "," not in pattern
+    open_files = {name for name in (*STATIC, "services.json", "signout.json") if re.search(pattern, f"/{name}")}
+    page = (SRC / "signout.html").read_text()
+    needed = {"signout.html", "signout.json", *re.findall(r'(?:src|href)="([\w.-]+\.(?:js|css|svg))"', page)}
+    assert open_files == needed
+    assert not re.search(pattern, "/") and not re.search(pattern, "/oauth2/userinfo")
+    data = json.loads(portal_files(ROOT)["signout.json"])
+    assert set(data) == {"services"}
+    assert all(set(s) <= {"id", "name", "port", "links", "logout", "client"} for s in data["services"])
+
+
+def test_every_persona_passes_the_portal_proxy_and_it_holds_the_pod_port():
+    sidecar, env = _proxy()
+    assert "OAUTH2_PROXY_ALLOWED_ROLES" not in env and env["OAUTH2_PROXY_SESSION_COOKIE_MINIMAL"] == "true"
+    assert env["OAUTH2_PROXY_HTTP_ADDRESS"] == f"0.0.0.0:{PORTS['container']['portal']}"
+    assert env["OAUTH2_PROXY_UPSTREAMS"] == "http://127.0.0.1:8081"
+    assert sidecar["resources"]["limits"] == {"memory": "64Mi"}
+    governance = (ROOT / "deploy/k8s/governance/values.yaml").read_text()
+    assert f'tag: "{sidecar["image"].split(":", 1)[1]}"' in governance  # one oauth2-proxy version
 
 
 def test_an_idle_session_lasts_as_long_as_the_session_and_the_proxy_cookies():

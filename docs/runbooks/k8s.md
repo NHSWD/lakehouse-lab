@@ -32,7 +32,9 @@ packaged copy, so run `make deps` before them after such a change.
 
 With `make forward` running, **http://localhost:8070** is the overview page (pod `portal` in `core`): every UI with its link,
 sign-in hint and deep links. `/` searches the UIs, endpoints (copies the address), documents and demo commands. Endpoints
-are not status-checked. The page has no login and holds no secret. Your browser checks each UI every 10 seconds: "Reachable" means that something answers on the port, not that it is healthy, and Trino shows as not reachable
+are not status-checked. The page needs a Keycloak sign-in, any persona: an `oauth2-proxy` sidecar holds the pod's port
+and nginx listens on loopback only, so without a session no file is served except the sign-out page and what it needs
+(ADR-0017). Your browser checks each UI every 10 seconds: "Reachable" means that something answers on the port, not that it is healthy, and Trino shows as not reachable
 until the browser trusts the lab CA (below). Its files are `deploy/config/portal/`; rerun `make up` after changing them.
 
 `core` and `governance` are part of every profile set (#345): Trino, Superset and Grafana log in through Keycloak.
@@ -41,8 +43,8 @@ With `bi`, the verify scripts run against the forwarded ports: `uv run python -m
 
 ## One sign-out for every UI
 The overview page shows who is signed in to Keycloak and links to **http://localhost:8070/signout.html** ("Sign out
-everywhere"). That page ends the Keycloak session, then calls the logout URL of Superset, Grafana, Dagster, JupyterLab
-and the chat, and lists which of them answered. Signing out on the Keycloak account page also reaches these apps
+everywhere"). That page ends the Keycloak session, then calls the logout URL of Superset, Grafana, Dagster, JupyterLab,
+the chat and the overview page, and lists which of them answered. Signing out on the Keycloak account page also reaches these apps
 (front-channel logout, ADR-0017). Not covered:
 - Trino stays signed in until its token expires.
 - OpenMetadata: use its own logout.
@@ -50,9 +52,11 @@ and the chat, and lists which of them answered. Signing out on the Keycloak acco
 
 A Keycloak session, idle or not, ends 10 hours after sign-in, like the proxy sessions.
 
-On a stack installed before #447 the running realm lacks the client `portal`, the logout URLs and the session settings.
-After `make up`, run `python3 governance/apply_realm.py` once with `make forward` running in another terminal; until then
-the overview page says "Sign-in state unknown" and `make smoke` fails. The note on the audit writer under "OpenMetadata
+On a stack installed before #447 the running realm lacks the clients `portal` and `oauth2-proxy-portal`, the logout URLs
+and the session settings. Run `make up` with the env file that installed the stack: it appends
+`KEYCLOAK_CLIENT_PORTAL_PROXY_SECRET` and `OAUTH2_PROXY_PORTAL_COOKIE_SECRET` with new random values and leaves every
+value the file has. Then run `python3 governance/apply_realm.py` once with `make forward` running in another terminal;
+until then the sign-in of the overview page and `make smoke` fail. The note on the audit writer under "OpenMetadata
 sign-in" applies.
 
 ## Polaris Console

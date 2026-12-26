@@ -46,6 +46,8 @@ LATE_SECRETS = (
     "KEYCLOAK_CLIENT_JUPYTER_PROXY_SECRET",
     "OAUTH2_PROXY_DAGSTER_COOKIE_SECRET",
     "OAUTH2_PROXY_JUPYTER_COOKIE_SECRET",
+    "KEYCLOAK_CLIENT_PORTAL_PROXY_SECRET",  # the login proxy in front of the overview page (ADR-0017)
+    "OAUTH2_PROXY_PORTAL_COOKIE_SECRET",
     "TRINO_SHARED_SECRET",
     # identity and RBAC (G1): one demo password per persona, ai-agent secret, Polaris data_scientist principal
     "KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER",

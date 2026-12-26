@@ -1,5 +1,5 @@
-/* The Keycloak session as the overview and sign-out pages see it: the public client `portal`, authorization code with
-   PKCE and prompt=none, so these pages never show a sign-in form (ADR-0017). */
+/* The Keycloak session as the sign-out page sees it: the public client `portal`, authorization code with
+   PKCE and prompt=none, so the page never shows a sign-in form (ADR-0017). */
 (function (root) {
   "use strict";
 
@@ -72,11 +72,6 @@
     return (await response.json()).id_token;
   }
 
-  function claims(token) {
-    const binary = atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"));
-    return JSON.parse(new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0))));
-  }
-
   /* What Keycloak sent back, if this tab asked for it: the state must be the one it left with. */
   function answer(search, pending) {
     const params = new URLSearchParams(search);
@@ -84,7 +79,7 @@
     return { step: pending.step, verifier: pending.verifier, code: params.get("code"), error: params.get("error") };
   }
 
-  const api = { CLIENT, TIMEOUT_MS, issuer, logoutApps, challengeOf, silentRequest, endSessionUrl, ready, exchange, claims, answer };
+  const api = { CLIENT, TIMEOUT_MS, issuer, logoutApps, challengeOf, silentRequest, endSessionUrl, ready, exchange, answer };
   if (typeof module !== "undefined") module.exports = api;
   else root.session = api;
 })(this);

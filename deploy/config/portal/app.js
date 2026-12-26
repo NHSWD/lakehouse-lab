@@ -256,46 +256,18 @@
     });
   }
 
-  /* ---- who is signed in (session.js): a redirect to Keycloak and straight back, without a sign-in form ---- */
+  /* ---- who is signed in: the sign-in proxy in front of this page (ADR-0017) knows ---- */
 
-  const WHO_KEY = "portal-who";
-
-  /* The line that says who is signed in, or null when the browser leaves to ask. `page` is {search, redirectUri,
-     store, go, session}. */
-  async function whoAmI(data, page) {
-    const { session } = page;
-    const pending = JSON.parse(page.store.getItem(WHO_KEY) || "null");
-    page.store.removeItem(WHO_KEY);
-    const back = session.answer(page.search, pending);
-    if (back && back.code) {
-      try {
-        const token = await session.exchange(data, back.code, back.verifier, page.redirectUri);
-        return `Signed in as ${session.claims(token).preferred_username}`;
-      } catch {
-        return "Sign-in state unknown";
-      }
+  async function whoAmI(request) {
+    try {
+      const response = await request("oauth2/userinfo", { cache: "no-store" });
+      if (response.status === 401) return "Not signed in"; // the session ended since the page loaded
+      if (!response.ok) return "Sign-in state unknown";
+      const user = await response.json();
+      return `Signed in as ${user.preferredUsername || user.user}`;
+    } catch {
+      return "Sign-in state unknown";
     }
-    if (back && back.error === "login_required") return "Not signed in";
-    // parameters this tab did not ask for, or Keycloak away: no redirect, so it can neither loop nor strand the page
-    if (new URLSearchParams(page.search).has("state") || !(await session.ready(data))) return "Sign-in state unknown";
-    const request = await session.silentRequest(data, page.redirectUri);
-    page.store.setItem(WHO_KEY, JSON.stringify(request.pending));
-    page.go(request.url);
-    return null;
-  }
-
-  async function showWho(data) {
-    const search = location.search;
-    const line = await whoAmI(data, {
-      search,
-      redirectUri: `${location.origin}/`,
-      store: sessionStorage,
-      go: (url) => location.replace(url),
-      session: root.session,
-    });
-    if (line === null) return;
-    if (search) history.replaceState(null, "", location.pathname);
-    $("who").textContent = line;
   }
 
   /* ---- the checks: by the browser, because what counts is what the user can open ---- */
@@ -372,7 +344,7 @@
       render(data);
       buildBar(data);
       watch(data, root.plant.build(data, $("plant")));
-      showWho(data).catch(() => ($("who").textContent = "Sign-in state unknown"));
+      whoAmI(fetch.bind(root)).then((line) => ($("who").textContent = line));
     } catch (error) {
       $("failure").textContent = `The page could not load: ${error.message}`;
       $("failure").hidden = false;
@@ -380,7 +352,7 @@
     }
   }
 
-  const api = { serviceUrl, probeUrls, stateOf, states, summary, chipName, median, sparkline, fixCommands, docUrl, buildIndex, search, whoAmI, WHO_KEY, LABELS };
+  const api = { serviceUrl, probeUrls, stateOf, states, summary, chipName, median, sparkline, fixCommands, docUrl, buildIndex, search, whoAmI, LABELS };
   if (typeof module !== "undefined") module.exports = api;
   else main();
 })(this);

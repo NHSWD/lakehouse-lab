@@ -13,7 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from ..portal import catalogue
+from ..portal import catalogue, signout_catalogue
 from .base import NoRedirect, SmokeBase, script
 
 # client -> (where its sign-in starts, a request that answers 200 only while signed in); "chat" has no such request
@@ -22,6 +22,7 @@ APPS = {
     "grafana": ("/login/generic_oauth", "/api/user"),
     "oauth2-proxy-dagster": ("/oauth2/start?rd=/", "/oauth2/userinfo"),
     "oauth2-proxy-jupyter": ("/oauth2/start?rd=/", "/oauth2/userinfo"),
+    "oauth2-proxy-portal": ("/oauth2/start?rd=/", "/oauth2/userinfo"),  # the overview page's own
     "chat": ("/auth/login?provider=", ""),
 }
 PERSONA = "data_engineer"  # the only one that every app signs in
@@ -31,11 +32,9 @@ class SignOutSmoke(SmokeBase):
     def sso_signout(self) -> None:
         """Signs one browser in to every running app, then signs it out: Keycloak first, then each logout URL."""
         running = {"core", "governance", *self.profiles}
-        apps = {
-            s["client"]: s
-            for s in catalogue(self.c.root)["services"]
-            if "logout" in s and set(s["profiles"]) <= running
-        }
+        stopped = {s["client"] for s in catalogue(self.c.root)["services"] if not set(s["profiles"]) <= running}
+        listed = signout_catalogue(self.c.root)["services"]
+        apps = {s["client"]: s for s in listed if "logout" in s and s["client"] not in stopped}
         jar = http.cookiejar.CookieJar()
         starts = {client: f"http://localhost:{s['port']}{APPS[client][0]}" for client, s in apps.items()}
         if "chat" in starts:

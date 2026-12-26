@@ -172,6 +172,11 @@ stays at 5.0 GiB, so what `make up` requires of the VM and the allowed profile s
 limit **64 MiB**, host port **8183**, container port 8080. It fits the existing quotas; on a fresh install `core`'s limits
 then fill 6.875 GiB exactly.
 
+**Amendment (2026-12-26, M8; tag: executive, #447):** the `portal` pod gains an `oauth2-proxy` sidecar, so that the overview
+page needs a sign-in (ADR-0017): memory request and limit **64 MiB**. `core`'s limits filled the quota exactly, so the
+`core` budget goes to **6.9375 GiB** and the six profile quotas sum to **26.1875 GiB**, **26.6875 GiB** with cert-manager.
+The `core` request quota stays at 5.0 GiB, so what `make up` requires of the VM and the allowed profile sets do not change.
+
 ## Alternatives considered
 - **Sum observed usage instead of limits**: reflects reality, but is not reproducible and cannot run before the stack is up.
 - **One flat profile set (everything or nothing)**: simpler, but exceeds the 20 GiB budget by 6.5 GiB.

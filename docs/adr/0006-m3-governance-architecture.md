@@ -191,3 +191,5 @@ Tag: **team** (inside M8 as added by the executive; no new port, dependency or R
   administrator, or in another browser), still do not end it before its 10 hours are over.
 - The Keycloak SSO session now has an idle timeout of 10 hours (default: 30 minutes), equal to its maximum lifespan and to
   the proxy cookies.
+- A third proxy, a sidecar of the `portal` pod in `core`, puts the overview page behind the sign-in (ADR-0017). It admits
+  every persona, unlike the two in front of Dagster and JupyterLab.

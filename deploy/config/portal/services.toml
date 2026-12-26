@@ -163,6 +163,13 @@ shape = "tank"
 tone = "gold"
 text = "Tables ready for questions."
 
+# The overview page's own sign-in proxy: no card, but "Sign out everywhere" ends its session too
+[overview]
+name = "Overview page"
+port = "portal"
+logout = "/oauth2/sign_out"
+client = "oauth2-proxy-portal"
+
 [[service]]
 id = "superset"
 name = "Superset"

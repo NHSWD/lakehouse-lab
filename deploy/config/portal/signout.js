@@ -70,8 +70,8 @@
 
   async function main() {
     try {
-      const response = await fetch("services.json");
-      if (!response.ok) throw new Error(`services.json: HTTP ${response.status}`);
+      const response = await fetch("signout.json");
+      if (!response.ok) throw new Error(`signout.json: HTTP ${response.status}`);
       const result = await run(await response.json(), {
         search: location.search,
         redirectUri: `${location.origin}${location.pathname}`,
