@@ -69,7 +69,7 @@ G4 does this with Trino's OAuth2 user mapping
 - OpenMetadata reads Superset through the API connection with a local `svc-om` user (`provider: db` works under OAuth) [V].
 - Port: host **8088**.
 - **Sign-in and logout (amendment, 2026-12-26, #449, ADR-0017):** `/login/` goes to Keycloak by itself (a `before_request`
-  redirect; FAB has no setting for it), except while a sign-in error waits to be shown, so a failing sign-in does not loop.
+  redirect; FAB has no setting for it), except after a failed sign-in, where the same hook shows the error itself (Superset's login page shows no flashed message), so a failing sign-in does not loop.
   `LOGOUT_REDIRECT_URL` is the sign-out page. Grafana does the same with `auto_login` and `signout_redirect_url`.
 
 ### 5a. The audit dashboard (amendment, 2026-12-26, #433, #445)
