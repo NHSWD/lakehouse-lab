@@ -18,6 +18,7 @@
       {"name": "chat-data_scientist", "description": "Chat persona data_scientist"},
       {"name": "chat-business_user", "description": "Chat persona business_user"},
       {"name": "data_engineer", "description": "May pass the Dagster and JupyterLab proxies (OAUTH2_PROXY_ALLOWED_ROLES, ADR-0006 s2)"},
+      {"name": "superset-audit", "description": "Superset: the audit dashboard only (ADR-0007 s5a)"},
       {"name": "polaris-service_admin", "description": "Polaris principal role service_admin in the Polaris Console (ADR-0016)"},
       {"name": "polaris-data_scientist_role", "description": "Polaris principal role data_scientist_role in the Polaris Console (ADR-0016)"}
     ]
@@ -344,6 +345,33 @@
       ]
     },
     {
+      "clientId": "superset-trino",
+      "name": "Superset's `trino_audit` database: a user's own token for Trino (public client with PKCE, ADR-0007 s5a)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:${PORT_SUPERSET}/api/v1/database/oauth2/"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "trino-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "trino",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
       "clientId": "chat",
       "name": "M5 chat login (Streamlit native OIDC, ADR-0008 s6; realm roles arrive as the `roles` claim, `chat-<persona>` maps to the Cube persona, ADR-0008 s3)",
       "enabled": true,
@@ -550,7 +578,7 @@
       "email": "auditor@demo.invalid",
       "firstName": "Audrey",
       "lastName": "Auditor",
-      "realmRoles": ["grafana-viewer"],
+      "realmRoles": ["grafana-viewer", "superset-audit"],
       "credentials": [
         {
           "type": "password",

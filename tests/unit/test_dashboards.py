@@ -27,23 +27,25 @@ def load(folder: str) -> list[dict]:
 
 
 def test_superset_assets_refer_to_each_other_and_to_the_cube_models():
-    (database,) = load("databases")
+    databases = {d["database_name"]: d for d in load("databases")}
+    assert sorted(databases) == ["cube_sql", "trino_audit"]
+    database = databases["cube_sql"]
     assert database["database_name"] == "cube_sql" and database["impersonate_user"] is True
     assert "XXXXXXXXXX@cube:${CPORT_CUBE_SQL}/" in database["sqlalchemy_uri"]  # no password in the repo
     datasets = {d["uuid"]: d for d in load("datasets")}
-    for d in datasets.values():
+    for d in [d for d in datasets.values() if d["database_uuid"] != databases["trino_audit"]["uuid"]]:
         assert d["database_uuid"] == database["uuid"]
         assert d["table_name"] in CUBES  # cubes carry the gold table names, which gives OpenMetadata the lineage
         for metric in d["metrics"]:
             member = re.fullmatch(r"MEASURE\((\w+)\)", metric["expression"]).group(1)
             assert member in CUBES[d["table_name"]], f"{d['table_name']}.{member}"
     charts = {c["uuid"]: c for c in load("charts")}
-    for c in charts.values():
+    for c in [c for c in charts.values() if c["params"].get("query_mode") != "raw"]:
         metrics = {m["metric_name"] for m in datasets[c["dataset_uuid"]]["metrics"]}
         used = c["params"].get("metrics", []) + ([c["params"]["metric"]] if c["params"].get("metric") else [])
         assert used and set(used) <= metrics, c["slice_name"]
     boards = load("dashboards")
-    assert sorted(b["slug"] for b in boards) == ["funnel", "sales"]
+    assert sorted(b["slug"] for b in boards) == ["audit", "funnel", "sales"]
     nodes = [n for b in boards for n in b["position"].values() if isinstance(n, dict)]
     placed = [n["meta"]["uuid"] for n in nodes if n.get("type") == "CHART"]
     assert sorted(placed) == sorted(charts)

@@ -1,0 +1,21 @@
+slice_name: Queries by user per day
+viz_type: echarts_timeseries_bar
+params:
+  viz_type: echarts_timeseries_bar
+  x_axis: event_time
+  time_grain_sqla: P1D
+  metrics:
+  - events
+  groupby:
+  - user_name
+  stack: Stack
+  row_limit: 10000
+  adhoc_filters:
+  - expressionType: SQL
+    clause: WHERE
+    sqlExpression: event_type = 'query'
+  time_range: No filter
+cache_timeout: null
+uuid: c38b4a5c-aa2e-55f5-9509-ce34b9650313
+dataset_uuid: d10d21c2-84ec-5026-8927-41aa0a04e6b8
+version: 1.0.0

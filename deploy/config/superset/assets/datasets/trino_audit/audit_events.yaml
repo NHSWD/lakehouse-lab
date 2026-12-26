@@ -1,0 +1,124 @@
+table_name: audit_events
+main_dttm_col: event_time
+schema: audit
+sql: "SELECT\n  CAST(event_time AS timestamp(6)) AS event_time,\n  \"event_type\",\n  \"user_name\",\n  \"principal\"\
+  ,\n  \"agent_account\",\n  \"client_tags\",\n  \"source\",\n  \"state\",\n  \"failure\",\n  \"masked\",\n  \"\
+  filtered\",\n  \"tables\",\n  \"query\",\n  \"client_id\",\n  \"client_address\",\n  \"elapsed_ms\",\n  \"detail\"\
+  ,\n  \"query_id\"\nFROM audit.events\n"
+columns:
+- column_name: event_time
+  type: TIMESTAMP
+  is_dttm: true
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: event_type
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: user_name
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: principal
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: agent_account
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: client_tags
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: source
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: state
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: failure
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: masked
+  type: BOOLEAN
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: filtered
+  type: BOOLEAN
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: tables
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: query
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: client_id
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: client_address
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: elapsed_ms
+  type: BIGINT
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: detail
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+- column_name: query_id
+  type: VARCHAR
+  is_dttm: false
+  is_active: true
+  groupby: true
+  filterable: true
+metrics:
+- metric_name: events
+  verbose_name: Events
+  expression: COUNT(*)
+  d3format: ',d'
+uuid: d10d21c2-84ec-5026-8927-41aa0a04e6b8
+database_uuid: ec77ac1b-e372-5d34-bc99-d1085930afc8
+version: 1.0.0

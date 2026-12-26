@@ -301,12 +301,14 @@ def verify(env=os.environ) -> int:
 
 
 def verify_superset(api: str, h: dict, base: str) -> int:
-    """When Superset was ingested and has dashboards, each chart's dataset must trace back to a gold table."""
+    """When Superset was ingested and has dashboards, each chart's dataset must trace back to a gold table. The Audit
+    dashboard is left out: it reads the audit log, not gold."""
     q = urllib.parse.quote
     try:
         dash = request("GET", f"{api}/v1/dashboards?service={SUPERSET_SERVICE}&limit=50", headers=h).get("data", [])
     except RuntimeError:
         dash = []
+    dash = [d for d in dash if d.get("displayName") != "Audit"]
     if not dash:
         print("skip: no Superset dashboards ingested yet")
         return 0

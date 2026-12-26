@@ -69,6 +69,22 @@ G4 does this with Trino's OAuth2 user mapping
 - OpenMetadata reads Superset through the API connection with a local `svc-om` user (`provider: db` works under OAuth) [V].
 - Port: host **8088**.
 
+### 5a. The audit dashboard (amendment, 2026-12-26, #433)
+The auditor gets one Superset dashboard over `audit.events`. Cube never runs as `auditor` (s2), so these charts use a second
+database, `trino_audit`, that goes to Trino directly. Decisions:
+- **The user's own token, no impersonation grant.** The database uses Superset's per-database OAuth2: each user authorizes once
+  (a new tab, already signed in at Keycloak) and Superset sends that user's token to Trino. `rules.json` does not change: no
+  service account and no new impersonation rule, so Trino alone decides who reads `audit`. A `svc-superset` account allowed to
+  act as `auditor` was rejected: it would put a standing credential for the audit log into Superset.
+- **Own Keycloak client** `superset-trino` (public, PKCE, audience `trino`), so Superset's login tokens stay useless at Trino.
+- **Roles.** Realm role `superset-audit` (only the auditor) maps to the Superset role `Audit`: Gamma without data access, plus
+  `trino_audit`. `DASHBOARD_RBAC` limits the dashboard to that role. This replaces s5's "auditor gets `Public`".
+- **Limits.** Superset shows an Admin (`data_engineer`) every dashboard, so the engineer can open the page; Trino refuses the
+  data. An Admin can also edit the database and so capture the token of a later auditor session: Superset Admins are trusted
+  not to. The other `Alpha` personas can see the audit charts' definitions, not the dashboard or any row.
+- **Two workarounds for Superset 6.1** in `superset_config.py`: the lab CA is set on the token session (the Trino client
+  ignores `verify` then), and a dead refresh token leads to a new authorization instead of a lasting error.
+
 ### 6. Observability
 | Target | How |
 |---|---|

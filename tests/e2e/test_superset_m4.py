@@ -1,4 +1,5 @@
-"""M4 (issue #183): every persona logs in to Superset through Keycloak and opens the sales and funnel dashboards.
+"""M4 (issue #183): every persona logs in to Superset through Keycloak and opens the sales and funnel dashboards; the auditor
+opens the audit dashboard only (#433).
 
 Needs the stack up with `etl`, `governance` and `bi`, the pipeline run, and Chromium for Playwright:
     uv run --group e2e playwright install chromium
@@ -25,6 +26,7 @@ ENV = read_values(Path(os.environ.get("LAKEHOUSE_ENV_FILE", ROOT / ".env")).read
 SUPERSET = f"http://localhost:{ENV['PORT_SUPERSET']}"
 # dashboard slug -> number of charts (deploy/config/superset/assets)
 DASHBOARDS = {"sales": 6, "funnel": 6}
+AUDIT_CHARTS = 4  # the auditor's dashboard; no other persona is shown it
 VIEWERS = ("data_engineer", "analyst", "regional_analyst", "data_scientist", "business_user")
 # the regional_analyst row filter (deploy/config/trino/rules.json)
 REGION = {"Springfield", "Riverton", "Fairview", "Lakeside"}
@@ -43,7 +45,7 @@ def api(page, path: str):
     return page.request.get(f"{SUPERSET}{path}")
 
 
-def open_dashboard(page, slug: str, count: int) -> dict[str, list[dict]]:
+def open_dashboard(page, slug: str, count: int, may_be_empty: bool = False) -> dict[str, list[dict]]:
     """Opens a dashboard and returns slice name -> rows of every chart, as the browser received them."""
     charts = api(page, f"/api/v1/dashboard/{slug}/charts")
     assert charts.ok, f"{slug}: HTTP {charts.status}"
@@ -72,7 +74,7 @@ def open_dashboard(page, slug: str, count: int) -> dict[str, list[dict]]:
     page.remove_listener("response", on_response)
     assert not errors, f"{slug}: {errors}"
     assert set(rows) == set(names.values()), f"{slug}: no data for {sorted(set(names.values()) - set(rows))}"
-    assert all(rows.values()), f"{slug}: empty charts {sorted(n for n, r in rows.items() if not r)}"
+    assert may_be_empty or all(rows.values()), f"{slug}: empty charts {sorted(n for n, r in rows.items() if not r)}"
     return rows
 
 
@@ -142,23 +144,71 @@ def test_sql_lab_is_closed(persona, page):
     assert result.status == 403, result.text()[:300]
 
 
-def test_auditor_sees_no_dashboard(page):
-    """The Keycloak login itself succeeds (FAB gives a user with no mapped role the empty `Public` role)."""
-    page.goto(f"{SUPERSET}/login/keycloak?next=")
-    page.fill("#username", "auditor")
-    page.fill("#password", ENV["KEYCLOAK_PERSONA_PASSWORD_AUDITOR"])
-    page.click("#kc-login")
-    page.wait_for_url(re.compile(re.escape(SUPERSET) + r"/.*"))
-    page.wait_for_load_state()
-    assert api(page, "/api/v1/dashboard/").status in (401, 403)
-    requested: list[str] = []
-    page.on("request", lambda r: requested.append(r.url) if "/api/v1/chart/data" in r.url else None)
+def dashboard_slugs(page) -> set[str]:
+    listed = api(page, "/api/v1/dashboard/")
+    assert listed.ok, listed.status
+    return {d["slug"] for d in listed.json()["result"]}
+
+
+def audit_dataset_query(page):
+    """A read of the audit dataset as the logged-in user, the request a chart sends; None without access to it."""
+    found = api(page, "/api/v1/dataset/").json()["result"]
+    ids = [d["id"] for d in found if d["table_name"] == "audit_events"]
+    if not ids:
+        return None
+    token = api(page, "/api/v1/security/csrf_token/").json()["result"]
+    return page.request.post(
+        f"{SUPERSET}/api/v1/chart/data",
+        headers={"X-CSRFToken": token, "Referer": SUPERSET},
+        data={
+            "datasource": {"id": ids[0], "type": "table"},
+            "queries": [{"columns": ["user_name"], "metrics": [], "row_limit": 5}],
+            "result_type": "full",
+        },
+    )
+
+
+def authorize(page, url: str) -> None:
+    """The authorization tab of the `trino_audit` database: Keycloak knows the user already and sends them back."""
+    tab = page.context.new_page()
+    with tab.expect_response(lambda r: "/api/v1/database/oauth2/" in r.url) as answer:
+        tab.goto(url)
+    assert answer.value.ok, answer.value.status
+
+
+def test_auditor_sees_the_audit_dashboard_and_nothing_else(page):
+    keycloak_login(page, "auditor")
+    assert dashboard_slugs(page) == {"audit"}
+    assert {d["table_name"] for d in api(page, "/api/v1/dataset/").json()["result"]} == {"audit_events"}
     for slug in DASHBOARDS:
         for path in (f"/api/v1/dashboard/{slug}", f"/api/v1/dashboard/{slug}/charts"):
             assert api(page, path).status in (401, 403, 404), path
-        page.goto(f"{SUPERSET}/superset/dashboard/{slug}/")
-        page.wait_for_timeout(3000)
-        assert not requested, f"{slug}: charts were requested"
+    # the first read asks for the user's authorization; the link a chart shows carries the same address
+    refused = audit_dataset_query(page)
+    error = refused.json()["errors"][0]
+    assert error["error_type"] == "OAUTH2_REDIRECT", refused.text()[:300]
+    authorize(page, error["extra"]["url"])
+    answer = audit_dataset_query(page)
+    assert answer.ok and answer.json()["result"][0]["data"], answer.text()[:300]
+    open_dashboard(page, "audit", AUDIT_CHARTS, may_be_empty=True)
+
+
+@pytest.mark.parametrize("persona", VIEWERS)
+def test_no_other_persona_gets_the_audit_log(persona, page):
+    keycloak_login(page, persona)
+    if persona != "data_engineer":  # Superset shows an Admin every dashboard; Trino still refuses the data
+        assert "audit" not in dashboard_slugs(page)
+        for path in ("/api/v1/dashboard/audit", "/api/v1/dashboard/audit/charts"):
+            assert api(page, path).status in (403, 404), path
+    result = audit_dataset_query(page)
+    if result is None:  # no access to the database at all (Gamma)
+        assert persona == "business_user"
+        return
+    error = result.json()["errors"][0]
+    if error["error_type"] == "OAUTH2_REDIRECT":
+        authorize(page, error["extra"]["url"])
+        result = audit_dataset_query(page)
+    assert not result.ok and "Access Denied" in result.text(), result.text()[:300]
 
 
 def test_grafana_shows_the_four_dashboards_after_a_keycloak_login(page):

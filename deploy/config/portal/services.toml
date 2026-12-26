@@ -9,6 +9,9 @@
 # the UI in `of` does not answer). `short` and `who` head a UI's card; `text` and `hint` follow.
 repo = "https://github.com/NHSWD/lakehouse-lab"
 
+# [[planned]] entries are drawn dashed: a UI that is wanted and not built yet.
+planned = []
+
 [plant]
 width = 1440
 height = 860
@@ -157,13 +160,6 @@ shape = "tank"
 tone = "gold"
 text = "Tables ready for questions."
 
-# Shown dashed: a UI that is wanted and not built yet.
-[[planned]]
-name = "Audit log"
-x = 552
-y = 790
-text = "Planned: issue #433"
-
 [[service]]
 id = "superset"
 name = "Superset"
@@ -172,16 +168,17 @@ y = 190
 shape = "outlet"
 tone = "outlet"
 short = "Dashboards"
-who = "any persona but auditor"
+who = "every persona; auditor: audit only"
 port = "superset"
 profile = "bi"
 probe = "/health"
-text = "Dashboards over the governed metrics of the gold tables."
-hint = "Sign in with Keycloak as any persona except auditor."
-vars = ["KEYCLOAK_PERSONA_PASSWORD_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_REGIONAL_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_DATA_SCIENTIST", "KEYCLOAK_PERSONA_PASSWORD_BUSINESS_USER"]
+text = "Dashboards over the governed metrics of the gold tables, and the audit log for the auditor."
+hint = "Sign in with Keycloak. The auditor sees the audit dashboard only and authorizes its database once."
+vars = ["KEYCLOAK_PERSONA_PASSWORD_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_REGIONAL_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_DATA_SCIENTIST", "KEYCLOAK_PERSONA_PASSWORD_BUSINESS_USER", "KEYCLOAK_PERSONA_PASSWORD_AUDITOR"]
 links = [
   {name = "Sales dashboard", path = "/superset/dashboard/sales/"},
   {name = "Funnel dashboard", path = "/superset/dashboard/funnel/"},
+  {name = "Audit dashboard (auditor)", path = "/superset/dashboard/audit/"},
 ]
 
 [[service]]

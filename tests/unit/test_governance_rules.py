@@ -178,7 +178,7 @@ def test_bi_clients_and_app_roles():
     users = {u["username"]: u for u in REALM["users"]}
     roles = {u: {r for r in users[u].get("realmRoles", []) if not r.startswith("chat-")} for u in rules.PERSONAS}
     assert roles["business_user"] == {"superset-gamma"}  # no Grafana, no Trino
-    assert roles["auditor"] == {"grafana-viewer"}  # denied Superset (no mapped role)
+    assert roles["auditor"] == {"grafana-viewer", "superset-audit"}  # Superset: the audit dashboard only
     assert roles["data_engineer"] == {"data_engineer", "superset-admin", "grafana-admin", "polaris-service_admin"}
     assert "polaris-data_scientist_role" in roles["data_scientist"]  # the Polaris Console (ADR-0016)
     assert not [r for p in ("analyst", "regional_analyst", "auditor") for r in roles[p] if r.startswith("polaris-")]

@@ -57,7 +57,7 @@ ALLOW: dict[str, list[tuple[tuple[int, ...], str]]] = {
         ((8080,), "dagster-daemon jupyterlab audit-writer cube"),
         (
             (8443,),
-            "dagster-daemon jupyterlab audit-writer openmetadata-ingestion cube prometheus dagster-exporter",
+            "dagster-daemon jupyterlab audit-writer openmetadata-ingestion cube superset prometheus dagster-exporter",
         ),
     ],
     # the UI (4040) has no login, so no pod may reach it; `make forward` still does (ADR-0013)
