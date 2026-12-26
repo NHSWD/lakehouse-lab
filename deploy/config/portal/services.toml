@@ -9,6 +9,9 @@
 # the UI in `of` does not answer). `short` and `who` head a UI's card; `text` and `hint` follow.
 repo = "https://github.com/NHSWD/lakehouse-lab"
 
+# `logout` is the path that ends an app's own session and `client` its Keycloak client. "Sign out everywhere" calls every
+# `logout`; realm.json gives the same URL to the client as front-channel logout URL (a unit test keeps them equal).
+
 # [[planned]] entries are drawn dashed: a UI that is wanted and not built yet.
 planned = []
 
@@ -171,6 +174,8 @@ short = "Dashboards"
 who = "every persona; auditor: audit only"
 port = "superset"
 profile = "bi"
+logout = "/logout/"
+client = "superset"
 probe = "/health"
 text = "Dashboards over the governed metrics of the gold tables, and the audit log for the auditor."
 hint = "Sign in with Keycloak. data_engineer builds dashboards on business data; only the auditor sees the audit log."
@@ -192,6 +197,8 @@ short = "Ask the data in plain language"
 who = "not auditor or engineer"
 port = "chat"
 profile = "ai"
+logout = "/auth/logout"
+client = "chat"
 probe = "/_stcore/health"
 text = "Questions in plain language, answered within the asker's permissions."
 hint = "Keycloak persona, except auditor and data_engineer."
@@ -208,6 +215,8 @@ short = "Notebooks"
 who = "data engineer"
 port = "oauth2-proxy-jupyter"
 profile = "governance"
+logout = "/oauth2/sign_out"
+client = "oauth2-proxy-jupyter"
 probe = "/ping"
 needs = [{port = "jupyterlab", probe = "/api"}]
 text = "Notebooks with DuckDB, Spark Connect and Trino."
@@ -225,6 +234,8 @@ short = "Runs pipelines, shows lineage"
 who = "data engineer"
 port = "oauth2-proxy-dagster"
 profile = "governance"
+logout = "/oauth2/sign_out"
+client = "oauth2-proxy-dagster"
 probe = "/ping"
 needs = [{port = "dagster", probe = "/server_info"}]
 text = "Orchestration: assets, runs, schedules and checks. The dbt models and their lineage are assets here."
@@ -331,6 +342,8 @@ short = "Platform health"
 who = "not business user"
 port = "grafana"
 profile = "obs"
+logout = "/logout"
+client = "grafana"
 probe = "/api/health"
 text = "Dashboards of the running stack."
 hint = "Sign in with Keycloak as any persona except business_user."

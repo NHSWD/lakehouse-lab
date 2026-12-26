@@ -7,9 +7,10 @@ from .etl import EtlSmoke
 from .governance import GovernanceSmoke
 from .obs import ObsSmoke
 from .security import SecuritySmoke
+from .signout import SignOutSmoke
 
 
-class Smoke(CoreSmoke, EtlSmoke, GovernanceSmoke, BiSmoke, AiSmoke, ObsSmoke, SecuritySmoke):
+class Smoke(CoreSmoke, EtlSmoke, GovernanceSmoke, BiSmoke, AiSmoke, ObsSmoke, SecuritySmoke, SignOutSmoke):
     pass
 
 

@@ -8,6 +8,7 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="fonts.css">
   <link rel="stylesheet" href="style.css">
+  <script src="session.js" defer></script>
   <script src="plant.js" defer></script>
   <script src="app.js" defer></script>
 </head>
@@ -22,6 +23,11 @@
           <div><dt>Reachable</dt><dd id="verdict">checking</dd></div>
           <div><dt>Median reply</dt><dd id="rtt">none yet</dd></div>
         </dl>
+      </div>
+      <div class="session">
+        <p id="who" role="status">Checking sign-in</p>
+        <a href="signout.html" title="Not covered: Trino until its token expires, OpenMetadata, and tabs already open">Sign out everywhere</a>
+        <small>Not Trino until its token expires, OpenMetadata, or tabs already open.</small>
       </div>
       <button type="button" id="open-bar">Search UIs, endpoints, docs, commands <kbd>/</kbd></button>
     </header>

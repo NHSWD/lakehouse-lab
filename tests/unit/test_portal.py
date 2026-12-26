@@ -109,7 +109,7 @@ def test_the_configmap_holds_the_page_and_the_catalogue_with_the_host_ports():
 
 def test_no_port_number_is_written_in_the_page_or_the_catalogue():
     numbers = {str(p) for table in PORTS["profiles"].values() for p in table.values()}
-    for name in ("index.html", "app.js", "plant.js", "services.toml"):
+    for name in ("index.html", "app.js", "plant.js", "session.js", "signout.html", "signout.js", "services.toml"):
         assert not numbers & set(re.findall(r"(?<![\w.#])\d{4,5}(?![\w.%])", (SRC / name).read_text())) - {"4000"}
 
 
@@ -134,12 +134,48 @@ def test_nginx_serves_the_container_port_with_the_security_headers():
     conf = (SRC / "nginx.conf").read_text()
     assert f"listen {PORTS['container']['portal']};" in conf
     assert "large_client_header_buffers 4 32k;" in conf
-    csp = "default-src 'self'; connect-src 'self' http://localhost:*; font-src data:"
+    csp = "default-src 'self'; connect-src 'self' http://localhost:*; font-src data:; frame-ancestors 'none'"
     assert f'add_header Content-Security-Policy "{csp}" always;' in conf
     assert 'add_header Cache-Control "no-cache" always;' in conf
     # the policy refuses inline scripts and styles
-    html = (SRC / "index.html").read_text()
-    assert not re.search(r"<style|\sstyle=|<script(?![^>]*\ssrc=)|\son[a-z]+=", html)
+    for name in ("index.html", "signout.html"):
+        assert not re.search(r"<style|\sstyle=|<script(?![^>]*\ssrc=)|\son[a-z]+=", (SRC / name).read_text()), name
+
+
+def _realm() -> dict:
+    return json.loads((ROOT / "deploy/config/keycloak/realm.json").read_text())
+
+
+def test_sign_out_everywhere_and_keycloak_call_the_same_logout_urls():
+    listed = {
+        s["client"]: f"http://localhost:${{PORT_{s['port'].upper().replace('-', '_')}}}{s['logout']}"
+        for s in CATALOGUE["service"]
+        if "logout" in s
+    }
+    front = {
+        c["clientId"]: c["attributes"]["frontchannel.logout.url"]
+        for c in _realm()["clients"]
+        if c.get("frontchannelLogout")
+    }
+    assert listed == front
+    assert set(listed) == {"superset", "grafana", "chat", "oauth2-proxy-dagster", "oauth2-proxy-jupyter"}
+
+
+def test_the_portal_client_is_public_with_pkce_and_only_the_portal_origin():
+    client = next(c for c in _realm()["clients"] if c["clientId"] == "portal")
+    origin = "http://localhost:${PORT_PORTAL}"
+    assert client["publicClient"] and not client["directAccessGrantsEnabled"]
+    assert client["attributes"]["pkce.code.challenge.method"] == "S256"
+    assert client["webOrigins"] == [origin]
+    assert client["redirectUris"] == [f"{origin}/", f"{origin}/signout.html"]
+    assert client["attributes"]["post.logout.redirect.uris"] == f"{origin}/signout.html"
+
+
+def test_an_idle_session_lasts_as_long_as_the_session_and_the_proxy_cookies():
+    realm = _realm()
+    hours = 10
+    assert realm["ssoSessionIdleTimeout"] == realm["ssoSessionMaxLifespan"] == hours * 3600
+    assert f'"OAUTH2_PROXY_COOKIE_EXPIRE": "{hours}h"' in (ROOT / "scripts/kube/objects.py").read_text()
 
 
 def test_a_changed_page_replaces_the_pod():

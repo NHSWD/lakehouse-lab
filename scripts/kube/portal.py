@@ -9,7 +9,8 @@ from pathlib import Path
 
 from .common import Refused
 
-STATIC = ("index.html", "style.css", "fonts.css", "app.js", "plant.js", "favicon.svg", "nginx.conf")
+PAGES = ("index.html", "signout.html", "style.css", "fonts.css", "favicon.svg", "nginx.conf")
+STATIC = (*PAGES, "app.js", "plant.js", "session.js", "signout.js")
 ALWAYS = ("core", "governance")  # part of every profile set, so they are named only when nothing else is
 
 

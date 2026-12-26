@@ -2,6 +2,8 @@
   "realm": "${KEYCLOAK_REALM}",
   "enabled": true,
   "registrationAllowed": false,
+  "ssoSessionIdleTimeout": 36000,
+  "ssoSessionMaxLifespan": 36000,
   "eventsEnabled": true,
   "eventsExpiration": 2592000,
   "enabledEventTypes": ["LOGIN", "LOGIN_ERROR", "LOGOUT", "CLIENT_LOGIN", "CLIENT_LOGIN_ERROR"],
@@ -56,6 +58,10 @@
       "secret": "${KEYCLOAK_CLIENT_DAGSTER_PROXY_SECRET}",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
+      "frontchannelLogout": true,
+      "attributes": {
+        "frontchannel.logout.url": "http://localhost:${PORT_OAUTH2_PROXY_DAGSTER}/oauth2/sign_out"
+      },
       "redirectUris": [
         "http://localhost:${PORT_OAUTH2_PROXY_DAGSTER}/oauth2/callback"
       ]
@@ -68,9 +74,33 @@
       "secret": "${KEYCLOAK_CLIENT_JUPYTER_PROXY_SECRET}",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
+      "frontchannelLogout": true,
+      "attributes": {
+        "frontchannel.logout.url": "http://localhost:${PORT_OAUTH2_PROXY_JUPYTER}/oauth2/sign_out"
+      },
       "redirectUris": [
         "http://localhost:${PORT_OAUTH2_PROXY_JUPYTER}/oauth2/callback"
       ]
+    },
+    {
+      "clientId": "portal",
+      "name": "Overview and sign-out pages of localhost:8070: ask who is signed in and end the session (public client with PKCE, ADR-0017)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:${PORT_PORTAL}/",
+        "http://localhost:${PORT_PORTAL}/signout.html"
+      ],
+      "webOrigins": [
+        "http://localhost:${PORT_PORTAL}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:${PORT_PORTAL}/signout.html"
+      }
     },
     {
       "clientId": "polaris-console",
@@ -325,6 +355,10 @@
       "secret": "${KEYCLOAK_CLIENT_SUPERSET_SECRET}",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
+      "frontchannelLogout": true,
+      "attributes": {
+        "frontchannel.logout.url": "http://localhost:${PORT_SUPERSET}/logout/"
+      },
       "redirectUris": [
         "http://localhost:${PORT_SUPERSET}/oauth-authorized/keycloak"
       ],
@@ -380,6 +414,10 @@
       "secret": "${KEYCLOAK_CLIENT_CHAT_SECRET}",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
+      "frontchannelLogout": true,
+      "attributes": {
+        "frontchannel.logout.url": "http://localhost:${PORT_CHAT}/auth/logout"
+      },
       "redirectUris": [
         "http://localhost:${PORT_CHAT}/oauth2callback"
       ],
@@ -408,6 +446,10 @@
       "secret": "${KEYCLOAK_CLIENT_GRAFANA_SECRET}",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
+      "frontchannelLogout": true,
+      "attributes": {
+        "frontchannel.logout.url": "http://localhost:${PORT_GRAFANA}/logout"
+      },
       "redirectUris": [
         "http://localhost:${PORT_GRAFANA}/login/generic_oauth"
       ],

@@ -32,6 +32,12 @@ h1 small { display: block; font: 11px var(--mono); letter-spacing: 0.3em; color:
 .ring b { position: relative; font: 400 19px var(--display); color: var(--ice); }
 #open-bar { padding: 9px 14px; font: 12px var(--mono); color: var(--mute); background: rgba(63, 243, 255, 0.06); border: 1px solid rgba(63, 243, 255, 0.4); cursor: pointer; }
 #open-bar:hover { box-shadow: 0 0 18px -2px var(--cyan); color: var(--ice); }
+.session { max-width: 30ch; font: 12px var(--mono); }
+.session small { display: block; font-size: 10px; color: var(--mute); }
+.signout { max-width: 640px; margin: 12vh auto; padding: 0 22px; display: flex; flex-direction: column; gap: 14px; font-size: 14px; }
+.signout > div { display: flex; flex-direction: column; gap: 12px; }
+.signout ul { padding-left: 20px; }
+.signout h2 { font-size: 13px; color: var(--ice); }
 
 main { flex: 1; min-width: 0; align-self: center; width: 100%; }
 .tone-store { --tone: #9a94ba; }
