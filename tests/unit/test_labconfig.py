@@ -41,8 +41,8 @@ def test_a_secret_or_api_key_exported_in_the_shell_is_not_taken(tmp_path):
 
 
 def test_names_an_existing_env_file_holds_are_accepted(tmp_path):
-    names = [*gen_env.LATE_SECRETS, "LANGSMITH_API_KEY", "ANTHROPIC_API_KEY", "PORT_SPARK_MASTER_UI", "PORT_OLLAMA"]
-    path = env(tmp_path, "".join(f"{n}=1\n" for n in names) + "OPENMETADATA_ADMIN_PASSWORD=x\n")
+    names = [*labconfig.read_secrets(ROOT), "PORT_SPARK_MASTER_UI", "PORT_OLLAMA", "LANGSMITH_ENDPOINT"]
+    path = env(tmp_path, "".join(f"{n}=1\n" for n in names))
     assert labconfig.load(env_file=path, environ={})["ANTHROPIC_API_KEY"] == "1"
 
 
@@ -81,6 +81,41 @@ def test_a_wrong_settings_file_is_refused_naming_it(tmp_path, text):
     (tmp_path / "deploy" / "settings.toml").write_text(text)
     with pytest.raises(ValueError, match="settings.toml"):
         labconfig.read_settings(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        'A = { kind = "hidden-value", about = "x" }',
+        'A = { about = "x" }',
+        'A = { kind = "password" }',
+        'A = { kind = "password", about = "" }',
+        'A = { kind = "password", about = "x", value = "hidden-value" }',
+        'A = { kind = "password", about = "x", public = "hidden-value" }',
+        'A = { kind = "user-supplied", about = "x", add_to_existing = true }',
+        'A = "hidden-value"',
+        'PORT_A = { kind = "password", about = "x" }',
+        'CPORT_A = { kind = "password", about = "x" }',
+        'S = { kind = "password", about = "x" }',
+        'F = { kind = "password", about = "x" }',
+        'a = { kind = "password", about = "x" }',
+        "[other]",
+    ],
+)
+def test_a_wrong_secrets_file_is_refused_naming_it_and_no_value(tmp_path, entry):
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy" / "settings.toml").write_text(
+        '[settings]\nS = "1"\n[flags.F]\ndefault = "a"\nallowed = ["a"]\nabout = ""\n'
+    )
+    (tmp_path / "deploy" / "secrets.toml").write_text(f"[secrets]\n{entry}\n")
+    with pytest.raises(ValueError, match="secrets.toml") as e:
+        labconfig.read_secrets(tmp_path)
+    assert "hidden-value" not in str(e.value)
+
+
+def test_an_undeclared_secret_in_the_env_file_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="unknown name.*NEW_PASSWORD"):
+        labconfig.load(env_file=env(tmp_path, "NEW_PASSWORD=x\n"), environ={})
 
 
 def render(path: Path, monkeypatch) -> dict:

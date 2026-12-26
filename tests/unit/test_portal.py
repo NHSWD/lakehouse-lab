@@ -81,10 +81,11 @@ def test_grafana_dashboard_links_match_the_dashboards():
     assert {link["path"] for link in _service("grafana")["links"]} == {f"/d/{uid}" for uid in uids}
 
 
-def test_every_named_variable_and_the_realm_are_declared():
-    env = labconfig.load(env_file=ROOT / ".env.example", environ={})
+def test_every_named_variable_and_the_realm_are_declared(tmp_path):
+    env = labconfig.load(env_file=tmp_path / "none", environ={})
+    declared = {*env, *labconfig.read_secrets(ROOT)}
     named = {v for item in LISTED for v in item.get("vars", [])}
-    assert named and named <= set(env), named - set(env)
+    assert named and named <= declared, named - declared
     (account,) = [link["path"] for link in _service("keycloak")["links"]]
     assert account == f"/realms/{env['KEYCLOAK_REALM']}/account/"
 
@@ -184,7 +185,8 @@ def _proxy() -> tuple[dict, dict]:
 
     from scripts.kube.cluster import Cluster
 
-    values = labconfig.load(env_file=ROOT / ".env.example", environ={})
+    declared = dict.fromkeys(labconfig.read_secrets(ROOT), "")  # the objects need the names, not real values
+    values = declared | labconfig.load(env_file=ROOT / ".env.example", environ={})
     objs = Cluster().profile_objects(["core", "governance"], values, ROOT / "deploy/config", lambda p: p.read_text())
     env = next(o for o in objs if o["metadata"]["name"] == "oauth2-proxy-portal-env")
     chart = yaml.safe_load((ROOT / "deploy/k8s/core/values.yaml").read_text())

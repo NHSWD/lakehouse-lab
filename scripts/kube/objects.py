@@ -108,7 +108,7 @@ class Objects:
 
     def config_objects(self, profiles: Sequence[str]) -> list[dict]:
         values = self.values()
-        plain, secret = split_env(values)
+        plain, secret = split_env(values, labconfig.secret_names(self.root))
         conf = self.root / "deploy" / "config"
         objs: list[dict] = []
         for p in profiles:

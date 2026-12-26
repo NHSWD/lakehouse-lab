@@ -7,12 +7,11 @@ import json
 import math
 import re
 import tarfile
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
 from .common import CERT_MANAGER, GIB, JOBS, RENAMED, SERVICES, Refused, normalize_profiles, ns
 
-SECRET_KEY_RE = re.compile(r"(SECRET|PASSWORD|TOKEN|_KEY)(_|$)")
 DB_SCRIPTS = {  # profile -> script whose heredoc SQL bootstraps the roles and databases (single source)
     "governance": "governance_db.sh",
     "bi": "bi_obs_db.sh",
@@ -125,10 +124,6 @@ def budget_static(budgets: dict) -> list[tuple[str, bool, str]]:
     return rows
 
 
-def is_secret_key(name: str) -> bool:
-    return bool(SECRET_KEY_RE.search(name)) and not name.startswith(("PORT_", "CPORT_")) and not name.endswith("_URL")
-
-
 def derived_env(values: dict[str, str]) -> dict[str, str]:
     """Values derived from .env, as plain ConfigMap keys."""
     realm = values.get("KEYCLOAK_REALM", "")
@@ -149,10 +144,11 @@ def derived_env(values: dict[str, str]) -> dict[str, str]:
     return {k: v for k, v in out.items() if v is not None}
 
 
-def split_env(values: dict[str, str]) -> tuple[dict[str, str], dict[str, str]]:
+def split_env(values: dict[str, str], secrets: Collection[str]) -> tuple[dict[str, str], dict[str, str]]:
+    """(ConfigMap values, Secret values); `secrets` are the confidential names of deploy/secrets.toml."""
     merged = {**values, **derived_env(values)}
-    plain = {k: v for k, v in merged.items() if not is_secret_key(k)}
-    secret = {k: v for k, v in merged.items() if is_secret_key(k)}
+    plain = {k: v for k, v in merged.items() if k not in secrets}
+    secret = {k: v for k, v in merged.items() if k in secrets}
     return plain, secret
 
 

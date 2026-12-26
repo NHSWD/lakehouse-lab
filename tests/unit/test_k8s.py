@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import k8s  # noqa: E402
 from kube import encryption, forward, kubelet  # noqa: E402
 from kube.cluster import CODE_CONFIGMAPS, SETUP_JOBS  # noqa: E402
+from kube.config import labconfig  # noqa: E402
 from kube.smoke.security import may_read_secrets, secret_readers  # noqa: E402
 
 BUDGETS = tomllib.loads((ROOT / "deploy" / "budgets.toml").read_text())
@@ -142,8 +143,12 @@ def test_secrets_split_from_plain_values():
             "CPORT_SPARK_UI": "4040",
             "CPORT_SPARK_CONNECT": "15002",
             "POLARIS_CATALOG": "lakehouse",
-        }
+            "POLARIS_ROOT_CLIENT_ID": "id",
+            "OPENMETADATA_ADMIN_PASSWORD": "old",
+        },
+        labconfig.secret_names(),
     )
+    assert plain["POLARIS_ROOT_CLIENT_ID"] == "id" and secret.pop("OPENMETADATA_ADMIN_PASSWORD") == "old"
     assert {"S3_SECRET_KEY", "JUPYTER_TOKEN", "S3_ACCESS_KEY", "POLARIS_DB_PASSWORD"} == set(secret)
     assert plain["POLARIS_CATALOG"] == "lakehouse" and plain["PORT_TRINO"] == "8090"
     assert not any("SECRET" in k or "PASSWORD" in k for k in plain)
@@ -1108,7 +1113,7 @@ def is_gen_env(argv: list[str]) -> bool:
 def copy_config(root: Path) -> None:
     """The declared ports and settings in a throwaway checkout: `up` reads its configuration from there."""
     (root / "deploy").mkdir(exist_ok=True)
-    for name in ("ports.toml", "settings.toml"):
+    for name in ("ports.toml", "settings.toml", "secrets.toml"):
         (root / "deploy" / name).write_text((ROOT / "deploy" / name).read_text())
 
 
