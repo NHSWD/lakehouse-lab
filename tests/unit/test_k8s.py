@@ -781,7 +781,7 @@ def test_keep_up_restarts_a_forward_that_ends_and_gives_up_on_one_that_keeps_fai
     dead, restarted = proc(1), proc(None, *[1] * forward.MAX_FAILURES)
     spawned = iter([restarted] + [proc() for _ in range(forward.MAX_FAILURES)])
     procs = [("lakehouse-bi", "superset", 8088, 8088, dead)]
-    with mock.patch.object(forward, "_spawn", side_effect=lambda *a: next(spawned)) as spawn:
+    with mock.patch.object(forward, "spawn", side_effect=lambda *a: next(spawned)) as spawn:
         with mock.patch.object(forward.time, "sleep"):
             forward.keep_up(procs)
     # one restart, which stays up once (that resets the count), then MAX_FAILURES - 1 more before giving up

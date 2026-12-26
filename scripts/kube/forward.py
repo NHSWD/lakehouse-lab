@@ -65,10 +65,10 @@ def start(c: Cluster, profiles: Sequence[str]) -> list[tuple[str, str, int, int,
     ports = c.ports()
     if "core" in profiles:
         c.write_host_ca()  # any checkout can forward: its host scripts verify Trino with this cluster's CA
-    return [(n, svc, hp, cp, _spawn(n, svc, hp, cp)) for n, svc, hp, cp in forward_plan(ports, profiles)]
+    return [(n, svc, hp, cp, spawn(n, svc, hp, cp)) for n, svc, hp, cp in forward_plan(ports, profiles)]
 
 
-def _spawn(namespace: str, svc: str, host_port: int, container_port: int) -> subprocess.Popen:
+def spawn(namespace: str, svc: str, host_port: int, container_port: int) -> subprocess.Popen:
     cmd = ["kubectl", "--context", CONTEXT, "-n", namespace, "port-forward", "--address", "127.0.0.1"]
     return subprocess.Popen([*cmd, f"svc/{svc}", f"{host_port}:{container_port}"], stdout=subprocess.DEVNULL)
 
@@ -91,7 +91,7 @@ def keep_up(procs: list[tuple[str, str, int, int, subprocess.Popen]]) -> None:
                 continue
             if failures[i] == 1:
                 print(f"port {hp} ({n}/{svc}): forward ended, restarting", flush=True)
-            procs[i] = (n, svc, hp, cp, _spawn(n, svc, hp, cp))
+            procs[i] = (n, svc, hp, cp, spawn(n, svc, hp, cp))
 
 
 def listening(port: int) -> bool:

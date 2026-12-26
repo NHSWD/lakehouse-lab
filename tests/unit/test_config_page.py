@@ -1,0 +1,369 @@
+import errno
+import http.client
+import json
+import stat
+import threading
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+from scripts import config_page as cp
+
+ROOT = Path(__file__).resolve().parents[2]
+SECRET = "s3cr3t-value-never-served"
+ENV = f"# mine\nKEYCLOAK_ADMIN_PASSWORD={SECRET}\n\nPORT_SUPERSET=8089 # moved\n"
+
+
+def sockets(busy):
+    class Fake:
+        def __init__(self, *_):
+            pass
+
+        def bind(self, address):
+            if address[1] in busy:
+                raise OSError(errno.EADDRINUSE, "in use")
+
+        def close(self):
+            pass
+
+    return Fake
+
+
+def runner(listeners):
+    """lsof and ps for `listeners`: port -> command line of the process that holds it."""
+
+    def run(argv, timeout):
+        if argv[0] == "lsof":
+            port = int(argv[2].removeprefix("-iTCP:"))
+            if port not in listeners:
+                return 1, "", ""
+            if argv[-1] == "-t":
+                return 0, f"{port}\n", ""
+            return 0, f"COMMAND PID\n{listeners[port].split()[0]} {port} x\n", ""
+        return 0, listeners[int(argv[-1])], ""
+
+    return run
+
+
+def forward_of(namespace, svc, host, container):
+    return f"kubectl --context minikube -n {namespace} port-forward --address 127.0.0.1 svc/{svc} {host}:{container}"
+
+
+@pytest.fixture
+def env_file(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text(ENV)
+    path.chmod(0o600)
+    return path
+
+
+def ports(env_file, busy=(), listeners=None, environ=None):
+    return cp.Ports(
+        ROOT,
+        env_file,
+        environ or {},
+        sockets(set(busy)),
+        runner({} if listeners is None else listeners),
+        has_ipv6=False,
+    )
+
+
+def row(p, name):
+    return next(r for r in p.rows() if r["name"] == name)
+
+
+def test_every_host_port_is_listed_with_default_and_override(env_file):
+    p = ports(env_file)
+    tables, native = cp.port_tables(ROOT)
+    assert {r["name"] for r in p.rows()} == {n for t in tables.values() for n in t} | set(native)
+    superset = row(p, "superset")
+    assert (superset["profile"], superset["default"], superset["override"], superset["port"]) == (
+        "bi",
+        8088,
+        8089,
+        8089,
+    )
+    assert row(p, "grafana")["override"] is None
+    assert row(p, "ollama")["editable"] is False
+    assert SECRET not in json.dumps(p.rows())
+
+
+@pytest.mark.parametrize(
+    "changes, reason",
+    [
+        ({"grafana": 70000}, "out of range"),
+        ({"grafana": 1023}, "out of range"),
+        ({"grafana": 443}, "reserved"),
+        ({"grafana": 5000}, "reserved"),
+        ({"grafana": 7000}, "reserved"),
+        ({"grafana": 80}, "reserved"),
+        ({"grafana": 9090}, "duplicate: port 9090 is also the port of prometheus"),
+        ({"grafana": 11434}, "duplicate"),
+        ({"grafana": 3100, "prometheus": 3100}, "duplicate"),
+        ({"grafana": "3100"}, "not a whole number"),
+        ({"grafana": True}, "not a whole number"),
+        ({"ollama": 3100}, "unknown port name"),
+        ({"KEYCLOAK_ADMIN_PASSWORD": 3100}, "unknown port name"),
+        ({"grafana": 3100}, "already in use"),
+    ],
+)
+def test_a_refused_change_says_why_and_writes_nothing(env_file, changes, reason):
+    with pytest.raises(cp.Invalid, match=reason):
+        ports(env_file, busy=[3100], listeners={3100: "python3 -m http.server"}).save(changes)
+    assert env_file.read_text() == ENV
+
+
+def test_a_port_held_by_the_labs_forward_does_not_block_keeping_it(env_file):
+    """Grafana was moved, make forward still holds the old port: going back to it is fine."""
+    env_file.write_text("PORT_GRAFANA=3100\n")
+    held = {3030: forward_of("lakehouse-obs", "grafana", 3030, 3000)}
+    assert ports(env_file, busy=[3030], listeners=held).save({"grafana": None}) == ["PORT_GRAFANA"]
+    assert env_file.read_text() == ""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        forward_of("lakehouse-obs", "prometheus", 3100, 9090),  # the lab's forward of another service
+        forward_of("other", "grafana", 3100, 3000),
+        "kubectl --context prod -n lakehouse-obs port-forward svc/grafana 3100:3000",
+        "python3 server.py port-forward svc/grafana 3100:3000",
+    ],
+)
+def test_any_other_holder_blocks_the_port(env_file, command):
+    with pytest.raises(cp.Invalid, match="in use"):
+        ports(env_file, busy=[3100], listeners={3100: command}).save({"grafana": 3100})
+
+
+def test_save_writes_only_changed_ports_and_keeps_every_other_line(env_file):
+    p = ports(env_file)
+    assert p.save({"grafana": 3100, "superset": 8089, "trino": 8090}) == ["PORT_GRAFANA"]
+    assert env_file.read_text() == ENV + "PORT_GRAFANA=3100\n"
+    assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
+    assert p.save({"superset": 8099}) == ["PORT_SUPERSET"]
+    assert (
+        env_file.read_text() == ENV.replace("PORT_SUPERSET=8089 # moved", "PORT_SUPERSET=8099") + "PORT_GRAFANA=3100\n"
+    )
+    assert p.save({"superset": None, "grafana": 3030}) == ["PORT_GRAFANA", "PORT_SUPERSET"]  # 3030: the default
+    assert env_file.read_text() == ENV.replace("PORT_SUPERSET=8089 # moved\n", "")
+    assert list(env_file.parent.iterdir()) == [env_file]
+
+
+def test_rewrite_keeps_line_ends_and_removes_every_line_of_a_name():
+    assert cp.rewrite("A=1\r\nPORT_X=1\r\nexport PORT_X=2\r\nB=2", {"PORT_X": 3}) == "A=1\r\nPORT_X=3\r\nB=2"
+    assert cp.rewrite("B=2", {"PORT_X": 3}) == "B=2\nPORT_X=3\n"
+
+
+def test_a_failed_write_leaves_the_file_and_no_copy(env_file):
+    with mock.patch.object(cp.os, "replace", side_effect=OSError("disk full")), pytest.raises(OSError):
+        ports(env_file).save({"grafana": 3100})
+    assert env_file.read_text() == ENV
+    assert list(env_file.parent.iterdir()) == [env_file]
+
+
+def test_no_env_file_is_never_created(tmp_path):
+    with pytest.raises(cp.Invalid, match="no env file"):
+        ports(tmp_path / ".env").save({"grafana": 3100})
+    assert not (tmp_path / ".env").exists()
+
+
+def test_a_port_set_in_the_shell_cannot_be_changed(env_file):
+    with pytest.raises(cp.Invalid, match="set in the shell"):
+        ports(env_file, environ={"PORT_GRAFANA": "3200"}).save({"grafana": 3100})
+
+
+# ---------------------------------------------------------------- apply
+
+
+class Forward:
+    stopped = False
+
+    def poll(self):
+        return None
+
+    def terminate(self):
+        self.stopped = True
+
+    def wait(self):
+        pass
+
+
+def apply_of(env_file, fail=None, profiles=("core", "governance", "obs"), holder=None):
+    """An Apply with everything outside faked, and the list of what it ran."""
+    ran, listeners, forwards = [], {}, []
+
+    def run(argv, env):
+        assert env["LAKEHOUSE_ENV_FILE"] == str(env_file) and "MAKEFLAGS" not in env
+        step = argv[4] if argv[0] == "make" else "realm"
+        ran.append(step if step != "up" else f"up {argv[5]}")
+        return 1 if step == fail else 0
+
+    def spawn(namespace, svc, port, cport):
+        ran.append(f"forward {svc} {port}")
+        listeners[port] = holder or forward_of(namespace, svc, port, cport)
+        forwards.append(Forward())
+        return forwards[-1]
+
+    p = ports(env_file, listeners=listeners, environ={"MAKEFLAGS": "w"})
+    cluster = mock.Mock(ports=lambda: cp.labconfig.port_tables(ROOT, cp.labconfig.load(ROOT, env_file, {})))
+    apply = cp.Apply(
+        p,
+        cluster,
+        run=run,
+        profiles=lambda _: list(profiles),
+        spawn=spawn,
+        listening=lambda port: port in listeners,
+        answers=lambda port: True,
+        sleep=lambda _: None,
+    )
+    return apply, ran, forwards
+
+
+def finish(apply):
+    assert apply.start()
+    apply.thread.join()
+    return apply.status
+
+
+def test_apply_locks_runs_up_then_the_realm_on_the_new_keycloak_port_and_unlocks(env_file):
+    env_file.write_text("PORT_KEYCLOAK=8190\n")
+    apply, ran, forwards = apply_of(env_file)
+    status = finish(apply)
+    assert ran == ["stack-lock", "up PROFILES=core,governance,obs", "forward keycloak 8190", "realm", "stack-unlock"]
+    assert status["ok"] and "restart make forward" in status["message"].lower()
+    assert forwards[0].stopped
+
+
+@pytest.mark.parametrize("fail", ["up", "realm"])
+def test_apply_releases_the_lock_after_a_failure(env_file, fail):
+    apply, ran, forwards = apply_of(env_file, fail=fail)
+    assert finish(apply)["ok"] is False
+    assert ran[-1] == "stack-unlock"
+    assert ("realm" in ran) == (fail == "realm")
+    assert all(f.stopped for f in forwards)
+
+
+def test_a_held_lock_runs_nothing(env_file):
+    apply, ran, _ = apply_of(env_file, fail="stack-lock")
+    status = finish(apply)
+    assert ran == ["stack-lock"] and "lock is held" in status["message"] and status["ok"] is False
+
+
+def test_nothing_installed_runs_no_up(env_file):
+    apply, ran, _ = apply_of(env_file, profiles=())
+    assert finish(apply)["ok"] is False
+    assert ran == ["stack-lock", "stack-unlock"]
+
+
+def test_the_admin_password_is_not_sent_to_another_program_on_keycloaks_port(env_file):
+    apply, ran, _ = apply_of(env_file, holder="python3 evil.py")
+    assert "another program" in finish(apply)["message"]
+    assert "realm" not in ran and ran[-1] == "stack-unlock"
+
+
+def test_two_applies_cannot_run_at_once(env_file):
+    apply, _, _ = apply_of(env_file)
+    release = threading.Event()
+    apply.apply = lambda: release.wait(5) and "done"
+    assert apply.start()
+    assert not apply.start()
+    release.set()
+    apply.thread.join()
+    assert apply.start()
+    apply.thread.join()
+
+
+def test_installed_profiles_are_those_with_a_release():
+    cluster = mock.Mock()
+    cluster.helm.side_effect = lambda *a: f"lh-{a[2]}\n" if a[2].endswith(("core", "bi")) else ""
+    assert cp.installed_profiles(cluster) == ["core", "bi"]
+    cluster.guard.assert_called_once()
+
+
+# ---------------------------------------------------------------- request protection
+
+
+@pytest.fixture
+def server(env_file):
+    apply, _, _ = apply_of(env_file)
+    apply.start = mock.Mock(return_value=True)
+    server = cp.Server(apply.ports, apply)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    yield server
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
+def request(server, method, path, body=None, **headers):
+    host = f"127.0.0.1:{server.server_port}"
+    sent = {"Host": host, "Origin": f"http://{host}", "X-Token": server.token, "Content-Type": "application/json"}
+    sent |= {k.replace("_", "-"): v for k, v in headers.items()}
+    c = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+    try:
+        c.request(method, path, body, {k: v for k, v in sent.items() if v is not None})
+        r = c.getresponse()
+        return r.status, r.read().decode(), r.headers
+    finally:
+        c.close()
+
+
+def test_the_server_listens_on_loopback_and_the_token_is_new_each_start(server):
+    assert server.server_address[0] == "127.0.0.1"
+    assert server.url == f"http://127.0.0.1:{server.server_port}/#{server.token}"
+    other = cp.Server(server.ports, server.apply)
+    other.server_close()
+    assert other.token != server.token
+
+
+def test_the_page_and_the_state_serve_no_secret_and_no_token(server):
+    status, page, headers = request(server, "GET", "/", X_Token=None, Origin=None)
+    assert status == 200 and server.token not in page and "__NONCE__" not in page
+    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+    status, state, _ = request(server, "GET", "/api/state", Origin=None)
+    assert status == 200 and SECRET not in state and "grafana" in state
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"X_Token": None},
+        {"X_Token": "wrong"},
+        {"Origin": None},
+        {"Origin": "http://evil.example"},
+        {"Origin": "null"},
+        {"Host": "evil.example"},
+    ],
+)
+def test_a_request_from_elsewhere_is_refused(server, env_file, headers):
+    for path in ("/api/save", "/api/apply"):
+        assert request(server, "POST", path, '{"changes": {"grafana": 3100}}', **headers)[0] == 403
+    assert env_file.read_text() == ENV
+    server.apply.start.assert_not_called()
+
+
+@pytest.mark.parametrize("headers", [{"X_Token": None}, {"Host": "evil.example"}, {"Origin": "http://evil.example"}])
+def test_reading_is_protected_too(server, headers):
+    assert request(server, "GET", "/api/state", **headers)[0] == 403
+
+
+def test_save_and_apply_over_http(server, env_file):
+    status, body, _ = request(server, "POST", "/api/save", '{"changes": {"grafana": 9090}}')
+    assert status == 422 and "duplicate" in json.loads(body)["errors"]["grafana"]
+    status, body, _ = request(server, "POST", "/api/save", '{"changes": {"grafana": 3100}}')
+    assert status == 200 and json.loads(body) == {"written": ["PORT_GRAFANA"]}
+    assert request(server, "POST", "/api/apply", "{}")[0] == 202
+    server.apply.start.return_value = False
+    assert request(server, "POST", "/api/apply", "{}")[0] == 409
+    server.apply.busy.acquire()
+    assert request(server, "POST", "/api/save", '{"changes": {}}')[0] == 409
+    server.apply.busy.release()
+
+
+@pytest.mark.parametrize(
+    "body, headers", [("nonsense", {}), ("[]", {}), ('{"changes": 1}', {}), ("{}", {"Content_Type": "text/plain"})]
+)
+def test_only_the_expected_body_is_taken(server, body, headers):
+    assert request(server, "POST", "/api/save", body, **headers)[0] == 400

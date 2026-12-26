@@ -43,6 +43,17 @@ Keycloak builds its sign-in addresses from `PORT_CHAT`, `PORT_GRAFANA`, `PORT_OA
 `PORT_TRINO_HTTPS`. On an installed stack, after changing one of these also run `python3 governance/apply_realm.py` with
 `make forward` running in another terminal, or sign-in fails.
 
+`make config` does both for host ports, on a local page. Open the URL it prints (127.0.0.1 only, with a token that is new
+at each start); Ctrl-C stops it. From a worktree, run `LAKEHOUSE_ENV_FILE=<installing checkout>/.env make config`.
+
+- **Save** writes `PORT_<NAME>` lines into `.env` and leaves every other line as it is; **Reset** removes the line. A port
+  is refused if it is outside 1024-65535, reserved (80, 443, 5000, 7000), the port of another entry or in use. A port that
+  `make forward` holds does not block keeping that service on it; to give it to another service, stop `make forward` first.
+  A port that an exported `PORT_<NAME>` sets cannot be changed. The Ollama port is only shown.
+- **Apply** takes the stack lock, runs `make up` for the installed profiles and applies the Keycloak realm, forwarding
+  Keycloak's port for that if nothing does. The page shows the outcome; the output of the commands is in the terminal.
+  Restart `make forward` afterwards, and reopen the overview page on its new port if you moved it.
+
 An older `.env` still works; `make env` lists the lines that only repeat a default, which you may delete.
 
 No TLS files travel between checkouts: the cluster issues and keeps them (see "cert-manager and the lab CA").

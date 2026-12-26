@@ -251,3 +251,8 @@ def test_demo_m7_runs_the_module_and_the_old_compose_targets_are_gone():
 def test_demo_m7_passes_orders_as_a_separate_argument():
     out = make("-n", "demo-m7", "ORDERS=1000").stdout
     assert 'tests.e2e.demo_m7 ${ORDERS:+--orders "$ORDERS"}' in out
+
+
+def test_config_runs_the_page_of_the_makefile_directory(tmp_path):
+    r = make("-n", "config", cwd=tmp_path)
+    assert f"python3 -I {ROOT / 'scripts' / 'config_page.py'}" in r.stdout

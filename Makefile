@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help sync lint fmt test coverage check conventions pr-ready update-pr doctor env deps up forward smoke down reset trust-ca eval-ai metadata-ingest demo-m1 demo-m2 demo-m3 demo-m4 demo-m5 demo-m7 stack-lock stack-unlock
+.PHONY: help sync lint fmt test coverage check conventions pr-ready update-pr doctor env deps up forward config smoke down reset trust-ca eval-ai metadata-ingest demo-m1 demo-m2 demo-m3 demo-m4 demo-m5 demo-m7 stack-lock stack-unlock
 
 UV ?= uv
 BASE ?= origin/main
@@ -80,6 +80,9 @@ up: ## start minikube and install the profiles: make up PROFILES=etl (core and g
 forward: ## port-forward the host ports of deploy/ports.toml to the cluster (foreground; Ctrl-C stops): make forward PROFILES=etl
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
 		python3 -I "$(K8S_PY)" forward --profiles "$$PROFILES"
+
+config: ## local page to change the host ports of deploy/ports.toml (foreground; Ctrl-C stops; docs/runbooks/k8s.md)
+	python3 -I $(MAKEFILE_DIR)scripts/config_page.py
 
 smoke: ## smoke the cluster (core and governance, plus the profiles in PROFILES): pods, Jobs, Trino, Dagster, SSO, BI, chat, Prometheus and Grafana
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
