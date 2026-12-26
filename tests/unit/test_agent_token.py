@@ -8,7 +8,7 @@ import pytest
 
 from ai.agent.personas import agent_personas
 from governance import rules
-from scripts import gen_env
+from scripts import labconfig
 
 ROOT = Path(__file__).resolve().parents[2]
 CUBE = ROOT / "deploy" / "config" / "cube"
@@ -22,7 +22,7 @@ def test_python_agent_personas_match_cube_js():
     cube = (CUBE / "cube.js").read_text()
     not_agent = re.search(r"NOT_AGENT_PERSONAS = \[([^\]]*)\]", cube).group(1)
     not_agent = {p.strip().strip("\"'") for p in not_agent.split(",") if p.strip()}
-    env = gen_env.read_values(EXAMPLE)
+    env = labconfig.defaults()
     cube_side = {p for p in env["CUBE_SQL_PERSONAS"].split(",") if p not in not_agent}
     assert set(agent_personas(env)) == cube_side
     assert tuple(agent_personas(env)) and "auditor" not in cube_side
@@ -31,7 +31,7 @@ def test_python_agent_personas_match_cube_js():
 def test_the_agent_allow_list_matches_the_bi_personas_without_the_engineer_and_the_auditor():
     cube = (CUBE / "cube.js").read_text()
     assert re.search(r'NOT_AGENT_PERSONAS = \["data_engineer"\]', cube)  # the list itself is CUBE_SQL_PERSONAS
-    sql_personas = gen_env.read_values(EXAMPLE)["CUBE_SQL_PERSONAS"].split(",")
+    sql_personas = labconfig.defaults()["CUBE_SQL_PERSONAS"].split(",")
     assert set(sql_personas) - {"data_engineer"} == set(AGENT_PERSONAS)
     assert set(AGENT_PERSONAS) == set(rules.BI_PERSONAS) - {rules.ENGINEER}
     assert rules.AUDITOR not in AGENT_PERSONAS

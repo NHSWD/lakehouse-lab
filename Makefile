@@ -66,7 +66,7 @@ doctor: ## preflight: Docker, RAM, arch, ports, then tools and free disk for min
 			*) python3 -I "$(K8S_PY)" doctor || rc=1;; esac; \
 		exit $$rc
 
-env: ## generate the git-ignored .env (0600) or add missing PORT_* variables; never overwrites a value
+env: ## generate the git-ignored .env (0600, secrets only) or add missing secrets; never overwrites a value
 	python3 -I $(MAKEFILE_DIR)scripts/gen_env.py --env "$$LAKEHOUSE_ENV_FILE"
 
 deps: ## fetch the pinned upstream chart archives (git-ignored; Chart.lock is committed)

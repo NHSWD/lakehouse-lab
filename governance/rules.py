@@ -65,7 +65,7 @@ SVC_DBT, SVC_DAGSTER, SVC_E2E, SVC_NOTEBOOKS, SVC_AUDIT, SVC_CUBE, SVC_PROM, SVC
 AUDIT_SCHEMA = "audit"
 WRITERS = (SVC_DBT, SVC_DAGSTER, SVC_E2E)
 PERSONAS = (ENGINEER, ANALYST, REGIONAL, SCIENTIST, AUDITOR, BUSINESS)
-# The personas Cube may run a query as (`CUBE_SQL_PERSONAS` in .env.example, kept equal by a test). Not the auditor.
+# The personas Cube may run a query as (`CUBE_SQL_PERSONAS` of settings.toml, kept equal by a test). Not the auditor.
 BI_PERSONAS = (ENGINEER, ANALYST, REGIONAL, BUSINESS, SCIENTIST)
 # schema.table -> where the dbt PII list lives (`meta: {pii: true}` on the columns, see transform/)
 PII_SOURCES = {

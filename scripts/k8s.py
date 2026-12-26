@@ -53,7 +53,6 @@ from kube.render import (  # noqa: E402, F401
     fill,
     is_secret_key,
     quantity_mi,
-    read_env,
     render_alias,
     render_configmap,
     render_limitrange,

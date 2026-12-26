@@ -73,53 +73,38 @@ NAMES = [
 ]
 
 
-NON_SECRET = {
-    "S3_ENDPOINT": "http://seaweedfs-s3:8333",
-    "S3_REGION": "us-east-1",
-    "POLARIS_URL": "http://polaris:8181",
-    "POLARIS_CATALOG": "lakehouse",
-    "S3_BUCKET_LANDING": "landing",
-    "S3_BUCKET_WAREHOUSE": "warehouse",
-    "S3_BUCKET_CHECKPOINTS": "checkpoints",
-    "POLARIS_PIPELINE_PRINCIPAL": "pipeline",
-    "POLARIS_REALM": "POLARIS",
-    "POLARIS_DB_URL": "jdbc:postgresql://postgres:5432/polaris?currentSchema=polaris_schema",
-    "SPARK_REMOTE": "sc://spark:15002",
-    "TRINO_HOST": "trino",
-    "TRINO_PORT": "8080",
-    "SHOP_API_URL": "http://shop-api:8000",
-    "KAFKA_BROKERS": "redpanda:9092",
-    "RUNTIME__DLTHUB_TELEMETRY": "false",
-    "KEYCLOAK_REALM": "lakehouse",
-    "KEYCLOAK_ADMIN_USER": "admin",
-    "CUBE_SQL_PERSONAS": "data_engineer,analyst,regional_analyst,business_user,data_scientist",
-    "OLLAMA_URL": "http://host.docker.internal:11434",
-    "OLLAMA_CHAT_MODEL": "qwen2.5:7b",
-    "OLLAMA_EMBED_MODEL": "nomic-embed-text",
-    "ANTHROPIC_MODEL": "claude-sonnet-5-5",  # provider off by default, no key
-    "LANGSMITH_TRACING": "false",  # ADR-0009 s4: opt-in, off and keyless by default
-    "LANGSMITH_API_KEY": "",
-}
-
-
 def test_example_names_are_the_adr_contract():
     names = re.findall(r"^([A-Z][A-Z0-9_]*)=", (ROOT / ".env.example").read_text(), re.M)
-    assert names == NAMES + list(NON_SECRET)  # the ADR secrets (0003 s4, 0005 s7), then the non-secret settings
+    assert names == NAMES + ["LANGSMITH_API_KEY"]  # secrets only (ADR-0003 s4, 0005 s7) and the user's own key
 
 
-def test_creates_0600_with_values_and_never_overwrites(tmp_path, capsys):
+def test_creates_0600_with_secrets_only_and_never_overwrites(tmp_path, capsys):
     env = tmp_path / ".env"
     assert gen_env.main(["--example", str(ROOT / ".env.example"), "--env", str(env)]) == 0
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
     values = dict(line.split("=", 1) for line in env.read_text().splitlines() if "=" in line and line[0] != "#")
-    assert list(values) == NAMES + list(NON_SECRET) + list(gen_env.load_ports(ROOT / "deploy" / "ports.toml"))
-    assert {k: values[k] for k in NON_SECRET} == NON_SECRET
+    assert list(values) == NAMES + ["LANGSMITH_API_KEY"] and values["LANGSMITH_API_KEY"] == ""
     secrets_ = [values[n] for n in NAMES]
     assert all(len(v) >= 20 for v in secrets_) and len(set(secrets_)) == len(NAMES)
     before = env.read_text()
     assert gen_env.main(["--example", str(ROOT / ".env.example"), "--env", str(env)]) == 0
     assert env.read_text() == before
     assert "left untouched" in capsys.readouterr().out
+
+
+def test_lines_that_repeat_a_default_are_reported_by_name_and_kept(tmp_path, capsys):
+    env = tmp_path / ".env"
+    env.write_text("POSTGRES_PASSWORD=keep\n")
+    assert gen_env.main(["--env", str(env)]) == 0  # adds the late secrets
+    with open(env, "a") as f:
+        f.write("PORT_TRINO=8090\nPORT_SUPERSET=9999\nSPARK_REMOTE=sc://spark:15002\nS3_REGION=eu-north-9\n")
+    before = env.read_text()
+    capsys.readouterr()
+    assert gen_env.main(["--env", str(env)]) == 0
+    out = capsys.readouterr().out
+    assert env.read_text() == before
+    assert "removable, equal to the default: PORT_TRINO, SPARK_REMOTE" in out
+    assert not any(v in out for v in ("8090", "9999", "sc://", "eu-north-9", "keep"))
 
 
 @pytest.mark.parametrize("old", ["POSTGRES_PASSWORD=keep\n", "POSTGRES_PASSWORD=keep\nJUPYTER_TOKEN=\n"])
@@ -208,12 +193,13 @@ def test_guard_ignores_names_that_are_not_settings(line):
     assert not is_hard_coded(line)
 
 
-def test_no_hard_coded_endpoints_or_catalog_name_outside_env_example():
-    """Executive requirement: endpoints and the catalog name come from variables (.env.example is the only source)."""
+def test_no_hard_coded_endpoints_or_catalog_name_outside_the_settings():
+    """Executive requirement: endpoints and the catalog name come from variables (only settings.toml has them)."""
     offenders = []
     for base in ("deploy", "scripts"):
         for f in (ROOT / base).rglob("*"):
-            if f.is_file() and f.suffix not in {".md", ".pyc"} and "__pycache__" not in f.parts:
+            skip = f.suffix in {".md", ".pyc"} or "__pycache__" in f.parts or f == ROOT / "deploy" / "settings.toml"
+            if f.is_file() and not skip:
                 for n, line in enumerate(f.read_text(errors="ignore").splitlines(), 1):
                     if is_hard_coded(line):
                         offenders.append(f"{f.relative_to(ROOT)}:{n}: {line.strip()}")

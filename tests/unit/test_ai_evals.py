@@ -9,7 +9,7 @@ import pytest
 from ai.agent.cube import validate_query
 from ai.evals import __main__ as cli
 from ai.evals import harness, record
-from scripts import gen_env
+from scripts import labconfig
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = harness.load_cases()
@@ -18,9 +18,7 @@ GOLDEN = [c for c in CASES if c["kind"] == "golden"]
 
 @pytest.fixture(autouse=True)
 def _personas(monkeypatch):
-    monkeypatch.setenv(
-        "CUBE_SQL_PERSONAS", gen_env.read_values((ROOT / ".env.example").read_text())["CUBE_SQL_PERSONAS"]
-    )
+    monkeypatch.setenv("CUBE_SQL_PERSONAS", labconfig.defaults()["CUBE_SQL_PERSONAS"])
 
 
 def test_golden_set_shape():

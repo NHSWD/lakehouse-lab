@@ -6,7 +6,7 @@ Design: `docs/adr/0010-m6-kubernetes-architecture.md`; plans: `docs/milestones/M
 ## Prerequisites
 - Docker Desktop VM of 22 GiB (ADR-0010 s7; `[k8s] vm_gib` in `deploy/budgets.toml`), 20 GB free on its disk, 8 CPUs.
 - `minikube`, `kubectl`, `helm`, `kustomize`, `uv`; free host ports of `deploy/ports.toml`.
-- Ollama on the host with the two models of `.env` (profile `ai`).
+- Ollama on the host with the two models of `deploy/settings.toml` (profile `ai`).
 
 ## Run
 ```sh
@@ -22,6 +22,19 @@ make stack-unlock
 On a cluster that already has an install, `make up` does not create a missing env file: it stops and names the path it
 looked for. Another checkout or worktree has its own default `.env`, so point it at the one that installed the cluster:
 `make up LAKEHOUSE_ENV_FILE=<that checkout>/.env`.
+
+## Configuration
+
+| Where | Holds |
+|---|---|
+| `deploy/ports.toml` | host and container ports |
+| `deploy/settings.toml` | non-secret settings and flags (with default, allowed values and purpose) |
+| `.env` (git-ignored) | generated secrets, your API keys and your own overrides |
+
+A line `NAME=value` in `.env` overrides the two files, and an exported shell variable overrides `.env` for ports, settings and
+flags (not for secrets). For example `PORT_TRINO=18090` moves what `make forward` opens and what `make smoke` calls; run
+`make up` again so the pods and the overview page follow. An unknown name or a flag value that is not allowed is refused.
+An older `.env` still works; `make env` lists the lines that only repeat a default, which you may delete.
 
 No TLS files travel between checkouts: the cluster issues and keeps them (see "cert-manager and the lab CA").
 

@@ -30,7 +30,7 @@ from pathlib import Path
 
 from ingestion import clickstream as clicks
 from ingestion import orders as gen
-from scripts import budget, gen_env
+from scripts import budget, labconfig
 from tests.e2e import demo_m2, stack
 from tests.e2e.demo_m2 import Check, DemoError
 
@@ -139,7 +139,7 @@ def metadata_checks(wanted: tuple[tuple[str, str], ...] = METADATA_CRITERIA) -> 
     args = ("audit-writer", "python", "-", "--verify")
     # the audit-writer pod does not hold the OpenMetadata admin's secret: pass it on stdin
     name = "KEYCLOAK_SVC_OM_INGEST_SECRET"
-    secret = {name: gen_env.read_values(demo_m2.env_path().read_text()).get(name, "")}
+    secret = {name: labconfig.load(env_file=demo_m2.env_path()).get(name, "")}
     p = demo_m2.on_stack("exec", *args, stdin=INGEST.read_text(), env=secret, timeout=600)
     out = p.stdout + p.stderr
     print(out, flush=True)
@@ -242,9 +242,8 @@ def verify(*args: str) -> dict:
 
 def demo(orders: int, days: int, events: int) -> int:
     env_file = demo_m2.env_path()
-    env = gen_env.read_values(env_file.read_text())
-    default = gen_env.load_ports(ROOT / "deploy" / "ports.toml")["CPORT_DAGSTER"]
-    cport = env.get("CPORT_DAGSTER") or default
+    env = labconfig.load(env_file=env_file)
+    cport = env["CPORT_DAGSTER"]
     url = f"http://{demo_m2.on_stack('address', 'dagster-webserver', cport)}/graphql"
     ps = demo_m2.on_stack("ps")
     ids = {c["Name"]: c["Service"] for c in ps}

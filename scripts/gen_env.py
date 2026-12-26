@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Generate a git-ignored `.env` (mode 0600) from `.env.example`; never overwrites an existing value (ADR-0003 s4).
 
-Every variable in the template with an empty value gets a random value; a non-empty template value is kept.
-Each host port in deploy/ports.toml becomes `PORT_<NAME>`,
-each `[container]` port `CPORT_<NAME>`; a `${CPORT_<NAME>}` in a template default is written as that port. An existing
-file only gets the port variables, LATE_SECRETS and non-secret template defaults it lacks.
-Usage: gen_env.py [--example PATH] [--env PATH] [--ports-file PATH]. Exit 0 ok, 2 on usage error. Stdlib only.
+`.env` holds secrets: every variable in the template with an empty value gets a random one. Ports, settings and flags
+are not written; scripts/labconfig.py reads them from deploy/. An existing file only gets the LATE_SECRETS it lacks,
+and the names of its lines that repeat a default are reported as removable (never removed, no value is printed).
+Usage: gen_env.py [--example PATH] [--env PATH]. Exit 0 ok, 2 on usage error. Stdlib only.
 """
 
 from __future__ import annotations
@@ -140,17 +139,11 @@ def random_value(name: str) -> str:
     return secrets.token_hex(10 if name.endswith(("CLIENT_ID", "ACCESS_KEY")) else 24)
 
 
-def add_missing(env: Path, ports: dict[str, int], defaults: dict[str, str] | None = None) -> None:
-    """Append the port variables, late secrets and non-secret template defaults `env` lacks (or has empty)."""
+def add_missing(env: Path) -> None:
+    """Append the late secrets `env` lacks (or has empty)."""
     text = env.read_text()
     values = read_values(text)
-    defaults = defaults or {}
-    missing = {name: str(port) for name, port in ports.items() if not values.get(name)}
-    missing |= {name: random_value(name) for name in LATE_SECRETS if not values.get(name)}
-    missing |= {name: v for name, v in defaults.items() if not values.get(name)}
-    for name, port in ports.items():
-        if name not in missing and values[name] != str(port):
-            print(f"{env}: {name}={values[name]} kept (ports.toml: {port})")
+    missing = {name: random_value(name) for name in LATE_SECRETS if not values.get(name)}
     if not missing:
         print(f"{env} exists: left untouched")
         return
@@ -159,14 +152,17 @@ def add_missing(env: Path, ports: dict[str, int], defaults: dict[str, str] | Non
     print(f"{env}: added {', '.join(missing)}")
 
 
-def generate(example: str, ports: dict[str, int] | None = None) -> str:
+def removable(env: Path, defaults: dict[str, str]) -> list[str]:
+    """Names of the lines of `env` that only repeat what deploy/ already says."""
+    return [name for name, value in read_values(env.read_text()).items() if defaults.get(name) == value]
+
+
+def generate(example: str) -> str:
     out = []
     for line in example.splitlines():
         m = LINE.match(line)
         if m and not m.group(2).strip() and m.group(1) not in USER_SUPPLIED:
             line = f"{m.group(1)}={random_value(m.group(1))}"
-        elif m:
-            line = f"{m.group(1)}={expand_ports(m.group(2), ports or {})}"
         out.append(line)
     return "\n".join(out) + "\n"
 
@@ -175,31 +171,28 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--example", type=Path, default=ROOT / ".env.example")
     p.add_argument("--env", type=Path, default=ROOT / ".env")
-    p.add_argument("--ports-file", type=Path, default=ROOT / "deploy" / "ports.toml")
     a = p.parse_args(argv)
     try:
-        ports = load_ports(a.ports_file)
-    except (OSError, ValueError) as e:
-        print(f"gen_env: cannot use {a.ports_file}: {e}", file=sys.stderr)
-        return 2
-    try:
-        example = a.example.read_text()
-        text = generate(example, ports)
-        defaults = {k: expand_ports(v, ports) for k, v in read_values(example).items() if v}
+        text = generate(a.example.read_text())
     except (OSError, ValueError) as e:
         print(f"gen_env: cannot use {a.example}: {e}", file=sys.stderr)
         return 2
     try:
         fd = os.open(a.env, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves the script's directory off
+        import labconfig  # it imports this module, so not at the top
+
         try:
-            add_missing(a.env, ports, defaults)
-        except (OSError, UnicodeDecodeError) as e:
+            add_missing(a.env)
+            if names := removable(a.env, labconfig.defaults(ROOT)):
+                print(f"{a.env}: removable, equal to the default: {', '.join(names)}")
+        except (OSError, UnicodeDecodeError, labconfig.ConfigError) as e:
             print(f"gen_env: cannot update {a.env}: {e}", file=sys.stderr)
             return 2
         return 0
     with os.fdopen(fd, "w") as f:
-        f.write(text + assignments(ports))
+        f.write(text)
     print(f"{a.env} created (mode 0600)")
     return 0
 

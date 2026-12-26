@@ -25,12 +25,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def load_env() -> None:
-    from scripts import gen_env
+    from scripts import labconfig
 
-    env_file = Path(os.environ.get("LAKEHOUSE_ENV_FILE") or ROOT / ".env")
-    if env_file.exists():
-        for k, v in gen_env.read_values(env_file.read_text()).items():
-            os.environ.setdefault(k, v)
+    for k, v in labconfig.load(ROOT, derived=False).items():  # derived values are for pods (cluster addresses)
+        os.environ.setdefault(k, v)
 
 
 def host_env() -> None:

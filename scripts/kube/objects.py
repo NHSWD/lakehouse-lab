@@ -9,13 +9,13 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from .common import Refused, ns
+from .config import labconfig
 from .console import console_files
 from .portal import portal_files
 from .render import (
     DB_SCRIPTS,
     db_bootstrap,
     fill,
-    read_env,
     render_configmap,
     render_secret,
     s3_identities,
@@ -107,7 +107,7 @@ class Objects:
         return [render_secret("trino-ca", ns(p), {"ca.pem": ca}) for p in profiles if p in TRINO_CLIENTS]
 
     def config_objects(self, profiles: Sequence[str]) -> list[dict]:
-        values = read_env(Path(self.env_file()))
+        values = self.values()
         plain, secret = split_env(values)
         conf = self.root / "deploy" / "config"
         objs: list[dict] = []
@@ -145,7 +145,7 @@ class Objects:
                 },
             ),
             render_configmap("postgres-init", n, {"init.sh": txt(conf / "postgres/init.sh")}),
-            render_configmap("portal", n, portal_files(self.root)),
+            render_configmap("portal", n, portal_files(self.root, labconfig.port_tables(self.root, values))),
             render_configmap("polaris-console", n, console_files(self.root, values)),
             render_secret(
                 "polaris-persistence",

@@ -44,9 +44,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--env", default=os.environ.get("LAKEHOUSE_ENV_FILE", str(ROOT / ".env")))
     args = ap.parse_args(argv)
-    from scripts.gen_env import read_values
+    from scripts.labconfig import load
 
-    env = read_values(Path(args.env).read_text())
+    env = load(ROOT, Path(args.env))
     cube = f"http://localhost:{env['PORT_CUBE_API']}/cubejs-api/v1"
     agent_secret, api_secret = env["AI_AGENT_JWT_SECRET"], env["CUBE_API_SECRET"]
     now = int(time.time())

@@ -19,7 +19,7 @@ import os
 import time
 from pathlib import Path
 
-from scripts.gen_env import read_values
+from scripts.labconfig import load
 from tests.e2e import verify_m4, verify_m5
 from tests.e2e.verify_m4 import METRICS, PERSONAS, expect
 
@@ -141,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--env", default=os.environ.get("LAKEHOUSE_ENV_FILE", str(ROOT / ".env")))
     args = ap.parse_args(argv)
     verify_m4.failures.clear()
-    check(read_values(Path(args.env).read_text()))
+    check(load(env_file=Path(args.env)))
     return 1 if verify_m4.failures else 0
 
 

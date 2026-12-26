@@ -30,9 +30,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--env", default=os.environ.get("LAKEHOUSE_ENV_FILE", str(ROOT / ".env")))
     args = ap.parse_args(argv)
-    from scripts.gen_env import read_values
+    from scripts.labconfig import load
 
-    env = read_values(Path(args.env).read_text())
+    env = load(ROOT, Path(args.env))
     realm = env["KEYCLOAK_REALM"]
     keycloak = f"http://localhost:{env['PORT_KEYCLOAK']}"
     trino = f"https://localhost:{env['PORT_TRINO_HTTPS']}"

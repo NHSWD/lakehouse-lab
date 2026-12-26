@@ -25,7 +25,7 @@ from pathlib import Path
 
 from ingestion import clickstream as clicks
 from ingestion import orders as gen
-from scripts import budget, gen_env
+from scripts import budget, labconfig
 from tests.e2e import demo_m2, demo_m3, stack
 from tests.e2e.demo_m2 import Check, DemoError
 
@@ -49,7 +49,7 @@ def profiles(services: set[str], requested: str = DEFAULT_PROFILES) -> list[str]
 
 
 def pipeline(env: dict, ids: dict, orders: int, days: int, events: int) -> tuple[list[Check], list]:
-    cport = env.get("CPORT_DAGSTER") or gen_env.load_ports(ROOT / "deploy" / "ports.toml")["CPORT_DAGSTER"]
+    cport = env["CPORT_DAGSTER"]
     url = f"http://{demo_m2.on_stack('address', 'dagster-webserver', cport)}/graphql"
     runs = []
     earlier = demo_m2.clickstream_rows()
@@ -102,7 +102,7 @@ def render(checks: list[Check], runs: list, orders: int | None, memory: list[str
 
 def demo(orders: int, days: int, events: int, skip_pipeline: bool, requested: str = DEFAULT_PROFILES) -> int:
     env_file = demo_m2.env_path()
-    env = gen_env.read_values(env_file.read_text())
+    env = labconfig.load(env_file=env_file)
     ps = demo_m2.on_stack("ps")
     active = profiles({c["Service"] for c in ps}, requested)
     ids = {c["Name"]: c["Service"] for c in ps}

@@ -38,10 +38,15 @@ def _entry(item: dict, ports: dict[str, dict[str, int]]) -> dict:
     return out
 
 
-def catalogue(root: Path) -> dict:
+def _ports(root: Path, tables: dict | None) -> dict:
+    """The host ports by profile: of `tables` (with overrides), else of ports.toml."""
+    return (tables or tomllib.loads((root / "deploy" / "ports.toml").read_text()))["profiles"]
+
+
+def catalogue(root: Path, tables: dict | None = None) -> dict:
     """services.toml joined with ports.toml; `Refused` on a port name or profile that ports.toml does not have."""
     cat = tomllib.loads((root / "deploy" / "config" / "portal" / "services.toml").read_text())
-    ports = tomllib.loads((root / "deploy" / "ports.toml").read_text())["profiles"]
+    ports = _ports(root, tables)
     return {
         "repo": cat["repo"],
         "plant": cat["plant"],
@@ -56,12 +61,12 @@ def catalogue(root: Path) -> dict:
     }
 
 
-def signout_catalogue(root: Path) -> dict:
+def signout_catalogue(root: Path, tables: dict | None = None) -> dict:
     """What signout.html needs and no more, because it is served without a session (ADR-0017): where Keycloak is, and
     the logout URL of every app, the overview page's own proxy included."""
     cat = tomllib.loads((root / "deploy" / "config" / "portal" / "services.toml").read_text())
-    ports = tomllib.loads((root / "deploy" / "ports.toml").read_text())["profiles"]
-    services = catalogue(root)["services"]
+    ports = _ports(root, tables)
+    services = catalogue(root, tables)["services"]
     apps = [s for s in services if "logout" in s]
     apps.append(dict(cat["overview"], port=ports["core"][cat["overview"]["port"]]))
     keycloak = next(s for s in services if s["id"] == "keycloak")
@@ -73,12 +78,12 @@ def signout_catalogue(root: Path) -> dict:
     }
 
 
-def portal_files(root: Path) -> dict[str, str]:
+def portal_files(root: Path, tables: dict | None = None) -> dict[str, str]:
     """The data of the ConfigMap: file name -> text."""
     src = root / "deploy" / "config" / "portal"
     files = {name: (src / name).read_text() for name in STATIC}
-    host = tomllib.loads((root / "deploy" / "ports.toml").read_text())["profiles"]["core"]["portal"]
+    host = _ports(root, tables)["core"]["portal"]
     files["nginx.conf"] = files["nginx.conf"].replace("${PORT_PORTAL}", str(host))
-    files["services.json"] = json.dumps(catalogue(root), separators=(",", ":"))
-    files["signout.json"] = json.dumps(signout_catalogue(root), separators=(",", ":"))
+    files["services.json"] = json.dumps(catalogue(root, tables), separators=(",", ":"))
+    files["signout.json"] = json.dumps(signout_catalogue(root, tables), separators=(",", ":"))
     return files

@@ -37,8 +37,10 @@ class SignOutSmoke(SmokeBase):
     def sso_signout(self) -> None:
         """Signs one browser in to every running app, then signs it out: Keycloak first, then each logout URL."""
         running = {"core", "governance", *self.profiles}
-        stopped = {s["client"] for s in catalogue(self.c.root)["services"] if not set(s["profiles"]) <= running}
-        listed = signout_catalogue(self.c.root)["services"]
+        stopped = {
+            s["client"] for s in catalogue(self.c.root, self.ports)["services"] if not set(s["profiles"]) <= running
+        }
+        listed = signout_catalogue(self.c.root, self.ports)["services"]
         apps = {s["client"]: s for s in listed if "logout" in s and s["client"] not in stopped}
         jar = http.cookiejar.CookieJar()
         starts = {

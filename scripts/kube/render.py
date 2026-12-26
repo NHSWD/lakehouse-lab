@@ -253,12 +253,3 @@ def db_bootstrap(script: str) -> dict[str, str]:
 def fill(text: str, values: dict[str, str]) -> str:
     """Replace ${NAME} placeholders (Prometheus has no environment expansion of its own)."""
     return re.sub(r"\$\{([A-Z0-9_]+)\}", lambda m: values[m.group(1)] if m.group(1) in values else m.group(0), text)
-
-
-def read_env(path: Path) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for line in path.read_text().splitlines():
-        m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line)
-        if m:
-            out[m.group(1)] = m.group(2).split(" #")[0].strip().strip("\"'")
-    return out

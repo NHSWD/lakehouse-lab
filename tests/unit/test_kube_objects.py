@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts import labconfig
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import gen_env  # noqa: E402
@@ -51,7 +53,7 @@ def decoded(secret: dict) -> str:
 @pytest.mark.parametrize("profiles", [["core"], list(k8s.SUPPORTED)])
 def test_no_secret_value_reaches_a_config_map(env_file, monkeypatch, profiles):
     objs = render(env_file, monkeypatch, profiles)
-    secrets = {v for k, v in k8s.read_env(env_file).items() if k8s.is_secret_key(k) and len(v) >= 20}
+    secrets = {v for k, v in labconfig.load(ROOT, env_file).items() if k8s.is_secret_key(k) and len(v) >= 20}
     assert secrets
     for key, obj in objs.items():
         if key[0] == "ConfigMap":
@@ -175,7 +177,7 @@ def test_each_workload_gets_exactly_its_own_secret_keys(env_file, tmp_path, monk
 
 def test_every_listed_key_exists_in_env(env_file):
     listed = {k for p in WORKLOAD_SECRETS.values() for keys in p.values() for k in keys}
-    values = k8s.read_env(env_file)
+    values = labconfig.load(ROOT, env_file)
     assert {k for k in listed if k not in values} <= {"ANTHROPIC_API_KEY"}  # the user's own, not in .env.example
     assert all(k8s.is_secret_key(k) for k in listed)
 
@@ -209,7 +211,7 @@ def test_up_renders_no_key_and_clients_get_the_ca_certificate_only(env_file, mon
 
 def test_each_oauth2_proxy_gets_its_own_client_and_cookie_secret(env_file, monkeypatch):
     objs = render(env_file, monkeypatch, ["core", "governance"])
-    values = k8s.read_env(env_file)
+    values = labconfig.load(ROOT, env_file)
     for who, var in (("dagster", "DAGSTER"), ("jupyter", "JUPYTER")):
         secret = objs["Secret", "lakehouse-governance", f"oauth2-proxy-{who}"]
         assert values[f"KEYCLOAK_CLIENT_{var}_PROXY_SECRET"] in decoded(secret)
@@ -232,7 +234,7 @@ def test_only_polaris_signs_as_the_s3_admin_and_the_client_key_cannot_reach_the_
     decode = lambda name, key: base64.b64decode(objs["Secret", k8s.ns("core"), name]["data"][key]).decode()  # noqa: E731
     config = json.loads(decode("seaweedfs-s3-config", "seaweedfs_s3_config"))
     identities = {i["name"]: i for i in config["identities"]}
-    values = k8s.read_env(env_file)
+    values = labconfig.load(ROOT, env_file)
     admin, client = identities["polaris"], identities["lab"]
     assert "Admin" in admin["actions"]
     assert client["credentials"][0]["accessKey"] == values["S3_ACCESS_KEY"] != values["S3_ADMIN_ACCESS_KEY"]

@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import ssl
 import sys
-import tomllib
 import urllib.error
 import urllib.request
 from collections.abc import Sequence
@@ -13,8 +12,8 @@ from pathlib import Path
 
 from ..cluster import Cluster
 from ..common import Refused, ns
+from ..config import labconfig
 from ..forward import forwarding
-from ..render import read_env
 
 # what the checks run in pods: one file per script, so lint sees them
 POD_SCRIPTS = Path(__file__).parent / "pod"
@@ -32,15 +31,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class SmokeBase:
     def __init__(self, c: Cluster, profiles: Sequence[str]):
         self.c, self.profiles = c, profiles
-        self.env = read_env(Path(self.c.env_file()))
-        self.host_ports = {
-            name: port
-            for group in tomllib.loads((c.root / "deploy" / "ports.toml").read_text())["profiles"].values()
-            for name, port in group.items()
-        }
+        self.env = labconfig.load(c.root, Path(self.c.env_file()))
+        self.ports = labconfig.port_tables(c.root, self.env)
+        self.host_ports = {name: port for group in self.ports["profiles"].values() for name, port in group.items()}
 
     def url(self, name: str, path: str = "", scheme: str = "http") -> str:
-        """A forwarded host port of deploy/ports.toml."""
+        """A forwarded host port of deploy/ports.toml, or its override."""
         return f"{scheme}://localhost:{self.host_ports[name]}{path}"
 
     def http(

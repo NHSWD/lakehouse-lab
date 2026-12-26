@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from governance import apply_realm, check_personas, rules
+from scripts import labconfig
 
 ROOT = Path(__file__).resolve().parents[2]
 REALM = json.loads((ROOT / "deploy" / "config" / "keycloak" / "realm.json").read_text())
@@ -102,9 +103,8 @@ def test_impersonation_is_the_agent_as_analyst_and_cube_as_a_bi_persona_only():
     assert len(RULES["impersonation"]) == 2
 
 
-def test_cube_personas_in_env_example_are_the_bi_personas():
-    example = (ROOT / ".env.example").read_text()
-    listed = re.search(r"^CUBE_SQL_PERSONAS=(.+)$", example, re.M).group(1).split(",")
+def test_cube_personas_in_the_settings_are_the_bi_personas():
+    listed = labconfig.defaults()["CUBE_SQL_PERSONAS"].split(",")
     assert set(listed) == set(rules.BI_PERSONAS)
 
 

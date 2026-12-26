@@ -179,7 +179,7 @@ def test_static_service_map_matches_the_charts_workloads():
 
 
 def test_every_env_url_host_resolves_in_every_namespace():
-    env = (ROOT / ".env.example").read_text()
+    env = (ROOT / "deploy" / "settings.toml").read_text()
     for host in ("postgres", "polaris", "seaweedfs-s3", "trino"):
         if host + ":" in env:
             assert host in k8s.alias_map(list(k8s.SUPPORTED))["etl"]
@@ -576,6 +576,7 @@ def test_up_gives_the_clients_the_clusters_ca_before_their_releases_and_replaces
     monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
     c = k8s.Cluster(runner=fake)
     c.root = tmp_path  # up writes the host's CA there
+    copy_config(tmp_path)
     for name in ("guard", "pin_recreate", "ensure_env_file", "ensure_ca", "refresh_lib", "check_chart_dependencies"):
         monkeypatch.setattr(c, name, lambda *a: None)
     for name in ("start_minikube", "enable_metrics", "ensure_om_jwt_keys", "ensure_polaris_token_keys"):
@@ -1000,6 +1001,7 @@ def test_up_reports_a_cluster_without_encryption_and_keeps_it(tmp_path, monkeypa
     c.trino_config = lambda path, values: path
     c.root = tmp_path
     (tmp_path / "deploy/k8s/core/charts").mkdir(parents=True)
+    copy_config(tmp_path)
     c.up(["core"])
     assert ("without encryption at rest" in capsys.readouterr().out) == (not flag)
     assert not any("delete" in argv for argv in calls if argv[0] == "minikube")
@@ -1103,11 +1105,19 @@ def is_gen_env(argv: list[str]) -> bool:
     return any(a.endswith("gen_env.py") for a in argv)
 
 
+def copy_config(root: Path) -> None:
+    """The declared ports and settings in a throwaway checkout: `up` reads its configuration from there."""
+    (root / "deploy").mkdir(exist_ok=True)
+    for name in ("ports.toml", "settings.toml"):
+        (root / "deploy" / name).write_text((ROOT / "deploy" / name).read_text())
+
+
 def cluster_with_charts(tmp_path, monkeypatch, namespaces: str, env: Path) -> tuple[k8s.Cluster, list]:
     calls: list = []
     monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
     c = k8s.Cluster(runner=up_runner(calls, namespaces))
     c.root = tmp_path
+    copy_config(tmp_path)
     monkeypatch.setattr(c, "guard", lambda: None)
     return c, calls
 

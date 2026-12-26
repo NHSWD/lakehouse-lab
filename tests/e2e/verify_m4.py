@@ -29,7 +29,7 @@ import urllib.request
 from pathlib import Path
 
 from governance.check_personas import statement, token
-from scripts.gen_env import read_values
+from scripts.labconfig import load
 from tests.e2e import stack
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -311,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--audit-window needs START,END")
     if unknown := set(wanted) - set(PARTS):
         ap.error(f"unknown parts: {sorted(unknown)}")
-    env = read_values(Path(args.env).read_text())
+    env = load(env_file=Path(args.env))
     failures.clear()
     checks = {
         "parity": lambda: parity(env),
