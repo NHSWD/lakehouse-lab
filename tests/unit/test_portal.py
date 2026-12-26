@@ -13,8 +13,8 @@ import yaml
 
 from ai.agent.personas import agent_personas
 from scripts.kube import forward
-from scripts.kube.common import Refused
-from scripts.kube.forward import FORWARDS
+from scripts.kube.common import Refused, ns
+from scripts.kube.forward import FORWARDS, forward_plan
 from scripts.kube.portal import STATIC, catalogue, portal_files
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -137,7 +137,7 @@ def test_an_unknown_port_or_profile_is_refused(tmp_path, change, message):
 def test_nginx_serves_the_container_port_with_the_security_headers():
     conf = (SRC / "nginx.conf").read_text()
     assert "listen 127.0.0.1:8081;" in conf  # the sign-in proxy holds the pod's port
-    assert conf.count("listen ") == 1
+    assert conf.count("listen ") == 2  # the other one is OpenMetadata's proxy
     assert "large_client_header_buffers 4 32k;" in conf
     csp = "default-src 'self'; connect-src 'self' http://localhost:*; font-src data:; frame-ancestors 'none'"
     assert f'add_header Content-Security-Policy "{csp}" always;' in conf
@@ -164,7 +164,7 @@ def test_sign_out_everywhere_and_keycloak_call_the_same_logout_urls():
     }
     assert listed == front
     proxies = {f"oauth2-proxy-{who}" for who in ("dagster", "jupyter", "portal")}
-    assert set(listed) == {"superset", "grafana", "chat", *proxies}
+    assert set(listed) == {"superset", "grafana", "chat", "openmetadata", *proxies}
 
 
 def test_the_portal_client_is_public_with_pkce_and_only_the_portal_origin():
@@ -349,3 +349,28 @@ def test_goods_in_closes_for_all_but_the_engineer_and_holds_no_ui():
     assert not inside(zones["Goods in"]) and zones["Goods in"]["roles"] == ["data_engineer"]
     assert inside(zones["Storage and inventory"]) == {"polaris", "seaweedfs-master"}
     assert {f["id"] for f in CATALOGUE["fixture"] if "roles" in f} == {"dlt", "rp"}
+
+
+def _om_server() -> str:
+    return portal_files(ROOT)["nginx.conf"].split("map $http_upgrade")[1]
+
+
+def test_openmetadatas_host_port_goes_through_the_portal_proxy():
+    """#450: its own logout cannot redirect and knows nothing of the other UIs, so the proxy adds that."""
+    conf = _om_server()
+    port = PORTS["container"]["om-proxy"]
+    assert port == PORTS["profiles"]["governance"]["openmetadata"] and f"listen {port};" in conf
+    assert f"openmetadata.{ns('governance')}.svc.cluster.local:{PORTS['container']['openmetadata']};" in conf
+    plan = forward_plan(PORTS, ["core", "governance"])
+    assert (ns("core"), "portal-openmetadata", port, port) in plan
+    assert f"return 302 http://localhost:{PORTS['profiles']['core']['portal']}/signout.html;" in conf
+
+
+def test_only_the_uis_own_logout_marks_the_next_sign_in_and_the_sweep_clears_storage_only():
+    conf = _om_server()
+    signout = conf.split("location = /_signout {")[1]
+    assert "proxy_method POST;" in signout and "proxy_pass http://$om/api/v1/auth/logout;" in signout
+    assert "om_marker" not in signout
+    # "cookies" would clear every app on localhost
+    assert re.findall(r"add_header Clear-Site-Data (.+?) always;", conf) == ["'\"storage\"'"]
+    assert conf.count("add_header Set-Cookie $om_marker;") == 1

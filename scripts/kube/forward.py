@@ -29,7 +29,7 @@ FORWARDS = {
     "spark-ui": ("etl", "spark"),
     "jupyterlab": ("etl", "jupyterlab"),
     "keycloak": ("governance", "keycloak"),
-    "openmetadata": ("governance", "openmetadata"),
+    "openmetadata": ("governance", "portal-openmetadata"),  # through its proxy (ADR-0017)
     "oauth2-proxy-dagster": ("governance", "oauth2-proxy-dagster"),
     "oauth2-proxy-jupyter": ("governance", "oauth2-proxy-jupyter"),
     "superset": ("bi", "superset"),
@@ -44,7 +44,10 @@ MAX_FAILURES = 24  # in a row, so about 2 minutes: long enough for a replaced po
 CONTAINER_KEY = {
     "oauth2-proxy-dagster": "oauth2-proxy",
     "oauth2-proxy-jupyter": "oauth2-proxy",
+    "openmetadata": "om-proxy",
 }  # ports.toml [container]  # noqa: E501
+# the Services that are not in the namespace of their host port's profile
+SERVED_BY = {"openmetadata": "core"}
 
 
 def forward_plan(ports: dict, running: Sequence[str]) -> list[tuple[str, str, int, int]]:
@@ -54,7 +57,7 @@ def forward_plan(ports: dict, running: Sequence[str]) -> list[tuple[str, str, in
     for name, (prof, svc) in FORWARDS.items():
         key = CONTAINER_KEY.get(name, name)
         if prof in running and name in host and key in ports["container"]:
-            out.append((ns(prof), svc, host[name], ports["container"][key]))
+            out.append((ns(SERVED_BY.get(name, prof)), svc, host[name], ports["container"][key]))
     return out
 
 

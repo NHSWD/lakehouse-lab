@@ -78,10 +78,7 @@ def chat(new_page) -> None:
 def openmetadata(new_page) -> None:
     page = new_page(1600, 900, scale=3)
     page.goto(OPENMETADATA)
-    button = page.get_by_role("button", name=re.compile("Keycloak", re.I))
-    button.or_(page.locator("#username")).first.wait_for(timeout=60_000)
-    if button.count():
-        button.click()
+    page.locator("#username").wait_for(timeout=60_000)  # the sign-in starts by itself (#450)
     keycloak_form(page, "data_engineer")
     page.wait_for_url(re.compile(re.escape(OPENMETADATA) + r"/(?!callback|signin).*"), timeout=60_000)
     page.wait_for_timeout(3000)

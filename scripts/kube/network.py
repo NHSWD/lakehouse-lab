@@ -80,7 +80,7 @@ ALLOW: dict[str, list[tuple[tuple[int, ...], str]]] = {
     ],
     "audit-writer": [((8700,), "trino")],
     "opensearch": [((9200,), "openmetadata")],
-    "openmetadata": [((8585,), "openmetadata-ingestion audit-writer")],
+    "openmetadata": [((8585,), "openmetadata-ingestion audit-writer portal")],  # portal: its proxy
     "cube": [((4000,), "chat superset"), ((15432,), "superset superset-init postgres")],
     "superset": [((8088,), "openmetadata-ingestion")],
     "prometheus": [((9090,), "grafana")],

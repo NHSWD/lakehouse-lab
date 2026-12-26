@@ -77,6 +77,8 @@ def portal_files(root: Path) -> dict[str, str]:
     """The data of the ConfigMap: file name -> text."""
     src = root / "deploy" / "config" / "portal"
     files = {name: (src / name).read_text() for name in STATIC}
+    host = tomllib.loads((root / "deploy" / "ports.toml").read_text())["profiles"]["core"]["portal"]
+    files["nginx.conf"] = files["nginx.conf"].replace("${PORT_PORTAL}", str(host))
     files["services.json"] = json.dumps(catalogue(root), separators=(",", ":"))
     files["signout.json"] = json.dumps(signout_catalogue(root), separators=(",", ":"))
     return files
