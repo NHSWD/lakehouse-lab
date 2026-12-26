@@ -149,7 +149,11 @@ GUARDED = [
     Dashboard(roles=[role("Audit")], slices=[]),
     Dashboard(roles=[], slices=[Slice(datasource_type="table", datasource_id=2)]),
 ]
-OPEN = [CUBE_DATASET, Slice(datasource_type="table", datasource_id=1), Dashboard(roles=[], slices=[Slice(datasource_type="table", datasource_id=1)])]
+OPEN = [
+    CUBE_DATASET,
+    Slice(datasource_type="table", datasource_id=1),
+    Dashboard(roles=[], slices=[Slice(datasource_type="table", datasource_id=1)]),
+]
 
 
 @pytest.mark.parametrize("admin", [True, False])
@@ -214,7 +218,7 @@ def test_a_limited_role_is_its_base_without_data_access_plus_one_database(import
 
 def test_an_earlier_admin_is_one_no_more(import_assets):
     def user(name, *roles):
-        return types.SimpleNamespace(username=name, roles=[role(r) for r in roles])
+        return types.SimpleNamespace(username=name, roles=[role(r) for r in roles], groups=["planted"])
 
     users = [
         user("data_engineer", "Admin", "sql_lab"),
@@ -223,7 +227,10 @@ def test_an_earlier_admin_is_one_no_more(import_assets):
         user("admin"),
         user("svc-om", "Admin"),
     ]
-    import_assets.reset_grants(types.SimpleNamespace(find_role=role), users)
+    public = types.SimpleNamespace(permissions=["can_write Database"])
+    manager = types.SimpleNamespace(find_role=lambda name: public if name == "Public" else role(name))
+    import_assets.reset_grants(manager, users)
+    assert public.permissions == [] and not any(u.groups for u in users)
     assert {u.username: [r.name for r in u.roles] for u in users} == {
         "data_engineer": ["sql_lab"],
         "planted": [],
@@ -245,7 +252,9 @@ def test_the_repo_alone_says_what_is_on_the_audit_side(import_assets):
     chart.uuid = load("charts/audit_failures.yaml")["uuid"]
     fake_chart = Slice(datasource_type="table", datasource_id=1, uuid="planted", owners=owner)
     other_chart = Slice(datasource_type="table", datasource_id=3, uuid="business", owners=owner)
-    board = Dashboard(slug="audit", uuid=load("dashboards/audit.yaml")["uuid"], owners=owner, roles=[role("Gamma")], slices=[chart])
+    board = Dashboard(
+        slug="audit", uuid=load("dashboards/audit.yaml")["uuid"], owners=owner, roles=[role("Gamma")], slices=[chart]
+    )
     lookalike = Dashboard(slug="audit-2", uuid="planted", owners=owner, roles=[audit_role], slices=[chart, other_chart])
     database = types.SimpleNamespace(id=2, encrypted_extra='{"oauth2_client_info": {}}', server_cert="cert")
     deleted = []
@@ -262,4 +271,10 @@ def test_the_repo_alone_says_what_is_on_the_audit_side(import_assets):
     assert database.encrypted_extra is None and database.server_cert is None
     assert deleted == [fake_chart, planted]
     assert (ours.owners, chart.owners, board.owners, board.roles) == ([], [], [], [audit_role])
-    assert lookalike.roles == [] and lookalike.slices == [other_chart] and board.slices == [chart] and business.owners == owner and other_chart.owners == owner
+    assert (
+        lookalike.roles == []
+        and lookalike.slices == [other_chart]
+        and board.slices == [chart]
+        and business.owners == owner
+        and other_chart.owners == owner
+    )

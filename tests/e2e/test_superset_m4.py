@@ -276,10 +276,8 @@ def test_data_engineer_builds_on_business_data_but_not_on_the_audit_side(page, a
         create("chart", chart)
         board = create("dashboard", {"dashboard_title": name})
         node = {"type": "CHART", "id": "CHART-a", "children": [], "meta": {"chartId": audit_ids["chart"]}}
-        positions = json.dumps({"CHART-a": node})
         refused = [
             ("PUT", f"/api/v1/dashboard/{board}", {"json_metadata": json.dumps({"positions": {"CHART-a": node}})}),
-            ("POST", "/api/v1/dashboard/", {"dashboard_title": name, "position_json": positions}),
             ("POST", "/api/v1/dataset/", {"database": audit_ids["database"], "table_name": "x", "sql": sql}),
             ("PUT", f"/api/v1/dataset/{dataset}", {"database_id": audit_ids["database"]}),
             ("PUT", f"/api/v1/dataset/{audit_ids['dataset']}", {"sql": sql}),

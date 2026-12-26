@@ -61,8 +61,11 @@ def limited_role(security_manager, name: str, base: str, database):
 
 def reset_grants(security_manager, users) -> None:
     """The local accounts hold their one role; every other account keeps only roles a Keycloak login can give, so no
-    login stays Admin. The next login sets the roles of a persona again."""
+    login stays Admin. The next login sets the roles of a persona again. Neither a user group nor the Public role
+    (which every login holds) gives anything."""
+    security_manager.find_role("Public").permissions = []
     for user in users:
+        user.groups = []  # a group carries roles of its own, which a login does not replace
         if user.username in USERS:
             user.roles = [security_manager.find_role(USERS[user.username][0])]
         else:

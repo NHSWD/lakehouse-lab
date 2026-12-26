@@ -91,8 +91,8 @@ database, `trino_audit`, that goes to Trino directly. Decisions:
   changes a dataset or chart on `trino_audit`, or a dashboard that holds such a chart or is shown to `Audit`.
 - **The OAuth2 callback must come from the user who started it.** Superset stores the token for the user named in the
   signed `state`, so a link started by one user and opened by the auditor would hand over the auditor's token.
-- **Every `superset-init` resets what an earlier Admin left**: other accounts keep only roles a Keycloak login can give,
-  extra datasets and charts on `trino_audit` are deleted, and its stored tokens are dropped (one click to authorize again).
+- **Every `superset-init` resets what an earlier Admin left**: other accounts keep only roles a Keycloak login can give
+  and leave every user group, the `Public` role is emptied, extra datasets and charts on `trino_audit` are deleted, and its stored tokens are dropped (one click to authorize again).
 - **Limits.** Whoever holds `.env` (local `admin` password) or the cluster can still change all of this. A Builder can still
   send the auditor a link to an unsaved view; its query runs as the auditor and the result stays in the auditor's browser.
 - **Two workarounds for Superset 6.1** in `superset_config.py`: the lab CA is set on the token session (the Trino client
