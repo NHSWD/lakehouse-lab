@@ -9,6 +9,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from .common import Refused, ns
+from .console import console_files
 from .portal import portal_files
 from .render import (
     DB_SCRIPTS,
@@ -145,6 +146,7 @@ class Objects:
             ),
             render_configmap("postgres-init", n, {"init.sh": txt(conf / "postgres/init.sh")}),
             render_configmap("portal", n, portal_files(self.root)),
+            render_configmap("polaris-console", n, console_files(self.root, values)),
             render_secret(
                 "polaris-persistence",
                 n,

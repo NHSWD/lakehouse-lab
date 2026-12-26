@@ -36,6 +36,7 @@ MAP = {
     ),
     "trino": ("core", "Deployment", "trino-coordinator", "trino-coordinator", ["trino"]),
     "portal": ("core", "Deployment", "portal", None, ["portal"]),
+    "polaris-console": ("core", "Deployment", "polaris-console", None, ["polaris-console"]),
     "polaris-bootstrap": ("core", "Job", "polaris-bootstrap", None, []),
     "polaris-catalog-init": ("core", "Job", "polaris-catalog-init", None, []),
     "spark": ("etl", "Deployment", "spark", None, ["spark-ui", "spark-connect"]),
