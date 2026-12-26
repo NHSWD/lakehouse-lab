@@ -31,7 +31,7 @@ from pathlib import Path
 
 from ingestion import clickstream as clicks
 from ingestion import orders as gen
-from scripts import budget, gen_env
+from scripts import budget, labconfig
 from tests.e2e import stack
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -485,8 +485,7 @@ def run_notebooks() -> list[Check]:
 
 def demo(orders: int, days: int, events: int) -> int:
     env_file = env_path()
-    default = gen_env.load_ports(ROOT / "deploy" / "ports.toml")["CPORT_DAGSTER"]
-    cport = gen_env.read_values(env_file.read_text()).get("CPORT_DAGSTER") or default
+    cport = labconfig.load(env_file=env_file)["CPORT_DAGSTER"]
     url = f"http://{on_stack('address', 'dagster-webserver', cport)}/graphql"
     ps = on_stack("ps")
     ids = {c["Name"]: c["Service"] for c in ps}

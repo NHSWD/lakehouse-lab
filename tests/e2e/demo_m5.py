@@ -29,7 +29,7 @@ from pathlib import Path
 
 from ingestion import clickstream as clicks
 from ingestion import orders as gen
-from scripts import budget, doctor, gen_env
+from scripts import budget, doctor, labconfig
 from tests.e2e import demo_m2, demo_m3, demo_m4, stack
 from tests.e2e.demo_m2 import Check, DemoError
 
@@ -134,7 +134,7 @@ def render(checks: list[Check], runs: list, orders: int | None, memory: list[str
 
 def demo(orders: int, days: int, events: int, skip_pipeline: bool, skip_eval: bool, requested: str) -> int:
     env_file = demo_m2.env_path()
-    env = gen_env.read_values(env_file.read_text())
+    env = labconfig.load(env_file=env_file)
     ps = demo_m2.on_stack("ps")
     active = profiles({c["Service"] for c in ps}, requested)
     ids = {c["Name"]: c["Service"] for c in ps}

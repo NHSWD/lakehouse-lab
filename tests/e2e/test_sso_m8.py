@@ -9,21 +9,20 @@ Reads LAKEHOUSE_ENV_FILE (default: the repo-root .env). Not part of `make test` 
 
 from __future__ import annotations
 
-import os
 import re
 import urllib.parse
 from pathlib import Path
 
 import pytest
 
-from scripts.gen_env import read_values
+from scripts.labconfig import load
 
 pytest.importorskip("playwright")
 
 from playwright.sync_api import expect  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-ENV = read_values(Path(os.environ.get("LAKEHOUSE_ENV_FILE", ROOT / ".env")).read_text())
+ENV = load()
 
 
 def url(port: str, path: str = "/", scheme: str = "http") -> str:

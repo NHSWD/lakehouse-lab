@@ -10,7 +10,6 @@ Reads LAKEHOUSE_ENV_FILE (default: the repo-root .env). Not part of `make test` 
 from __future__ import annotations
 
 import json
-import os
 import re
 import time
 import uuid
@@ -18,12 +17,12 @@ from pathlib import Path
 
 import pytest
 
-from scripts.gen_env import read_values
+from scripts.labconfig import load
 
 pytest.importorskip("playwright")
 
 ROOT = Path(__file__).resolve().parents[2]
-ENV = read_values(Path(os.environ.get("LAKEHOUSE_ENV_FILE", ROOT / ".env")).read_text())
+ENV = load()
 SUPERSET = f"http://localhost:{ENV['PORT_SUPERSET']}"
 # dashboard slug -> number of charts (deploy/config/superset/assets)
 DASHBOARDS = {"sales": 6, "funnel": 6}

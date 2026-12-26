@@ -87,7 +87,7 @@ class CoreSmoke(SmokeBase):
                 who = json.loads(r.read()).get("preferredUsername")
         except (OSError, ValueError) as e:
             self.fail(f"portal: signed in as analyst: {e}")
-        if served != catalogue(self.c.root):
+        if served != catalogue(self.c.root, self.ports):
             self.fail("portal: services.json is not the catalogue with the ports of deploy/ports.toml (rerun make up)")
         if who != "analyst":
             self.fail(f"portal: /oauth2/userinfo names {who!r}, want 'analyst' (the page shows it)")

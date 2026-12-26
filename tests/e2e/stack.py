@@ -13,7 +13,6 @@ import functools
 import json
 import os
 import subprocess
-import tomllib
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 
@@ -163,7 +162,7 @@ class K8s:
 
     def address(self, service: str, container_port: str) -> str:
         """The `make forward` address of a container port."""
-        ports = tomllib.loads((ROOT / "deploy" / "ports.toml").read_text())
+        ports = k8s.Cluster().ports()
         for _, svc, host, port in k8s.forward_plan(ports, k8s.SUPPORTED):
             if svc == service and port == int(container_port):
                 return f"127.0.0.1:{host}"

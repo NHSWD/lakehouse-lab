@@ -80,9 +80,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--env", default=os.environ.get("LAKEHOUSE_ENV_FILE", str(ROOT / ".env")))
     args = ap.parse_args(argv)
     sys.path.insert(0, str(ROOT))
-    from scripts.gen_env import read_values
+    from scripts.labconfig import load
 
-    env = read_values(Path(args.env).read_text())
+    env = load(ROOT, Path(args.env))
     realm = render(REALM_FILE.read_text(), env)
     base = f"http://localhost:{env['PORT_KEYCLOAK']}"
     form = {

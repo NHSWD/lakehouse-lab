@@ -6,7 +6,6 @@ import contextlib
 import socket
 import subprocess
 import time
-import tomllib
 from collections.abc import Iterator, Sequence
 
 from .cluster import Cluster
@@ -63,7 +62,7 @@ def forward_plan(ports: dict, running: Sequence[str]) -> list[tuple[str, str, in
 
 def start(c: Cluster, profiles: Sequence[str]) -> list[tuple[str, str, int, int, subprocess.Popen]]:
     """One `kubectl port-forward` on 127.0.0.1 per entry of the plan."""
-    ports = tomllib.loads((c.root / "deploy" / "ports.toml").read_text())
+    ports = c.ports()
     if "core" in profiles:
         c.write_host_ca()  # any checkout can forward: its host scripts verify Trino with this cluster's CA
     return [(n, svc, hp, cp, _spawn(n, svc, hp, cp)) for n, svc, hp, cp in forward_plan(ports, profiles)]
@@ -104,7 +103,7 @@ def listening(port: int) -> bool:
 @contextlib.contextmanager
 def forwarding(c: Cluster, profiles: Sequence[str], timeout: float = 60) -> Iterator[None]:
     """The forwards for the length of a block. A port that already answers is refused: it may not be the cluster."""
-    ports = tomllib.loads((c.root / "deploy" / "ports.toml").read_text())
+    ports = c.ports()
     busy = [hp for _, _, hp, _ in forward_plan(ports, profiles) if listening(hp)]
     if busy:
         raise Refused(f"ports {busy} are in use: stop make forward first")

@@ -19,16 +19,14 @@ from ai.agent.personas import PersonaError, agent_personas, persona_from_roles
 from ai.llm import factory
 from ai.rag import index as rag_index
 from ai.rag import store as rag_store
-from scripts import gen_env
+from scripts import labconfig
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture(autouse=True)
 def _personas_from_env_example(monkeypatch):
-    monkeypatch.setenv(
-        "CUBE_SQL_PERSONAS", gen_env.read_values((ROOT / ".env.example").read_text())["CUBE_SQL_PERSONAS"]
-    )
+    monkeypatch.setenv("CUBE_SQL_PERSONAS", labconfig.defaults()["CUBE_SQL_PERSONAS"])
 
 
 SECRET = "agent-secret-0123456789abcdef0123456789"
@@ -303,9 +301,9 @@ def test_tracing_is_off_unless_the_flag_and_the_key_are_both_set():
 
 
 def test_factory_defaults_to_ollama_and_anthropic_is_off_without_a_key():
-    env = gen_env.read_values(
-        (ROOT / ".env.example").read_text()
-    )  # the values come from .env.example, not from the code
+    env = labconfig.defaults()  # the values come from deploy/settings.toml, not from the code
+    assert labconfig.read_settings(ROOT)[1]["AI_LLM_PROVIDER"]["default"] == "ollama"  # the factory's own default
+    env.pop("AI_LLM_PROVIDER")
     m = factory.get_chat_model(env)
     assert type(m).__name__ == "ChatOllama" and m.model == env["OLLAMA_CHAT_MODEL"] and m.temperature == 0
     with pytest.raises(RuntimeError):
@@ -316,8 +314,8 @@ def test_factory_defaults_to_ollama_and_anthropic_is_off_without_a_key():
     assert factory.get_embeddings(env).model == env["OLLAMA_EMBED_MODEL"]
 
 
-def test_anthropic_model_from_env_example_builds_and_invokes_without_parameter_errors():
-    example = gen_env.read_values((ROOT / ".env.example").read_text())
+def test_anthropic_model_from_the_settings_builds_and_invokes_without_parameter_errors():
+    example = labconfig.defaults()
     env = {**example, "AI_LLM_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "fake-key"}
     reply = Message(
         id="msg_1",

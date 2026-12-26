@@ -21,7 +21,7 @@ CORE_TAG = next(tag for tag, (_, _, profile) in k8s.IMAGES.items() if profile ==
 def cluster(tmp_path, answer=lambda argv: (0, "", "")):
     """A Cluster on a copy of the budgets in tmp_path that records the commands instead of running them."""
     (tmp_path / "deploy").mkdir(exist_ok=True)
-    for name in ("budgets.toml", "ports.toml"):
+    for name in ("budgets.toml", "ports.toml", "settings.toml"):
         (tmp_path / "deploy" / name).write_text((ROOT / "deploy" / name).read_text())
     calls = []
 

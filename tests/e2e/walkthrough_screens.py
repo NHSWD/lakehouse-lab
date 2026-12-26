@@ -19,7 +19,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from governance import ingest
-from scripts import gen_env
+from scripts import labconfig
 from tests.e2e import demo_m2, stack, walkthrough_demo, walkthrough_redact
 from tests.e2e.test_chat_m5 import ANSWER_TIMEOUT, CHAT, QUESTION
 from tests.e2e.test_chat_m5 import login as chat_login
@@ -27,7 +27,7 @@ from tests.e2e.test_superset_m4 import VIEWERS, keycloak_login, open_dashboard
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "docs" / "walkthrough"
-ENV = gen_env.read_values(demo_m2.env_path().read_text())
+ENV = labconfig.load(env_file=demo_m2.env_path())
 SECRETS = walkthrough_redact.secret_values(ENV)
 OPENMETADATA = f"http://localhost:{ENV['PORT_OPENMETADATA']}"
 GRAFANA = f"http://localhost:{ENV['PORT_GRAFANA']}"

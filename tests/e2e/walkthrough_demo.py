@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from governance import check_personas as trino
-from scripts import gen_env
+from scripts import labconfig
 from tests.e2e import demo_m2, stack
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,7 +38,7 @@ def shorten(value: object) -> str:
 
 def results() -> list[dict]:
     """Per persona: the query, the rows Trino returned (or its refusal) and the customers visible in silver."""
-    env = gen_env.read_values(demo_m2.env_path().read_text())
+    env = labconfig.load(env_file=demo_m2.env_path())
     keycloak = f"http://localhost:{env['PORT_KEYCLOAK']}"
     base = f"https://localhost:{env['PORT_TRINO_HTTPS']}"
     out = []

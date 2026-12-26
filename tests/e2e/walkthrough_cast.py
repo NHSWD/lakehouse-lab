@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from scripts import gen_env
+from scripts import labconfig
 from tests.e2e import demo_m2, walkthrough_redact
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,7 +33,7 @@ COMMANDS = (
 
 def secrets() -> list[str]:
     path = demo_m2.env_path()
-    return walkthrough_redact.secret_values(gen_env.read_values(path.read_text())) if path.exists() else []
+    return walkthrough_redact.secret_values(labconfig.load(env_file=path, derived=False))
 
 
 def session() -> int:

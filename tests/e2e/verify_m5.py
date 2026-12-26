@@ -29,7 +29,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
-from scripts.gen_env import read_values
+from scripts.labconfig import load
 from semantic import check_pii
 from tests.e2e import stack, verify_m4
 from tests.e2e.verify_m4 import expect, http, rest
@@ -294,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if len(window) != 2:
         ap.error("--audit-window needs START,END")
-    env = read_values(Path(args.env).read_text())
+    env = load(env_file=Path(args.env))
     verify_m4.failures.clear()
     checks = {
         "scope": lambda: scope(env),

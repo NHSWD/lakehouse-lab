@@ -28,6 +28,7 @@ from .common import (
     require_minikube,
     run,
 )
+from .config import labconfig
 from .images import Images
 from .metadata import Metadata
 from .network import OWNER, network_policies
@@ -35,7 +36,6 @@ from .objects import Objects
 from .render import (
     alias_map,
     budget_guard,
-    read_env,
     render_alias,
     render_default_serviceaccount,
     render_limitrange,
@@ -262,6 +262,23 @@ class Cluster(Images, Metadata, Objects, Rollout):
     def env_file(self) -> str:
         return os.environ.get("LAKEHOUSE_ENV_FILE") or str(self.root / ".env")
 
+    def values(self) -> dict[str, str]:
+        """The configuration of an install: its env file over deploy/ports.toml and deploy/settings.toml."""
+        if not Path(self.env_file()).exists():
+            raise self.missing_env_file("its secrets are needed")
+        try:
+            return labconfig.load(self.root, Path(self.env_file()))
+        except ValueError as e:
+            raise Refused(str(e)) from e
+
+    def ports(self) -> dict:
+        """deploy/ports.toml with the `PORT_<NAME>` overrides of the env file and the shell; no env file is needed."""
+        try:
+            values = labconfig.load(self.root, Path(self.env_file()))
+        except ValueError as e:
+            raise Refused(str(e)) from e
+        return labconfig.port_tables(self.root, values)
+
     def missing_env_file(self, why: str) -> Refused:
         return Refused(
             f"no env file at {os.path.abspath(self.env_file())}, and {why}. Nothing in the cluster was changed. Set "
@@ -282,6 +299,8 @@ class Cluster(Images, Metadata, Objects, Rollout):
         print(out + err, end="", flush=True)
         if rc:
             raise Refused(f"cannot prepare the env file {os.path.abspath(self.env_file())}")
+        if Path(self.env_file()).exists():
+            self.values()  # an unknown name or a flag value that is not allowed is refused here
 
     def check_chart_dependencies(self, profiles: Sequence[str]) -> None:
         if not all((self.root / "deploy" / "k8s" / p / "charts").is_dir() for p in profiles):
@@ -447,7 +466,7 @@ class Cluster(Images, Metadata, Objects, Rollout):
         self.apply(*objs)
         self.apply(*[render_alias(n, o, p) for p, names in alias_map(profiles).items() for n, o in names.items()])
         catalog = self.root / "deploy/config/trino/catalog/catalog.properties.tmpl"
-        values = read_env(Path(self.env_file()))
+        values = self.values()
         for p in profiles:
             chart = self.root / "deploy" / "k8s" / p
             self.refresh_lib(chart)

@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from ai.agent.personas import agent_personas
+from scripts import labconfig
 from scripts.kube import forward
 from scripts.kube.common import Refused, ns
 from scripts.kube.forward import FORWARDS, forward_plan
@@ -80,8 +81,8 @@ def test_grafana_dashboard_links_match_the_dashboards():
     assert {link["path"] for link in _service("grafana")["links"]} == {f"/d/{uid}" for uid in uids}
 
 
-def test_every_named_variable_and_the_realm_are_in_the_env_example():
-    env = dict(re.findall(r"^([A-Z0-9_]+)=(.*)$", (ROOT / ".env.example").read_text(), re.M))
+def test_every_named_variable_and_the_realm_are_declared():
+    env = labconfig.load(env_file=ROOT / ".env.example", environ={})
     named = {v for item in LISTED for v in item.get("vars", [])}
     assert named and named <= set(env), named - set(env)
     (account,) = [link["path"] for link in _service("keycloak")["links"]]
@@ -181,12 +182,9 @@ def _proxy() -> tuple[dict, dict]:
     """The portal's sign-in proxy: its values.yaml container and its environment."""
     import yaml
 
-    from scripts.gen_env import generate, load_ports, read_values
     from scripts.kube.cluster import Cluster
 
-    ports = load_ports(ROOT / "deploy" / "ports.toml")
-    values = read_values(generate((ROOT / ".env.example").read_text(), ports))
-    values |= {name: str(port) for name, port in ports.items()}
+    values = labconfig.load(env_file=ROOT / ".env.example", environ={})
     objs = Cluster().profile_objects(["core", "governance"], values, ROOT / "deploy/config", lambda p: p.read_text())
     env = next(o for o in objs if o["metadata"]["name"] == "oauth2-proxy-portal-env")
     chart = yaml.safe_load((ROOT / "deploy/k8s/core/values.yaml").read_text())
@@ -264,7 +262,7 @@ def _objects() -> str:
 
 def _chat_roles() -> set[str]:
     """cube.js and ai/agent/personas.py: the CUBE_SQL_PERSONAS, without data_engineer and the auditor."""
-    env = dict(re.findall(r"^([A-Z0-9_]+)=(.*)$", (ROOT / ".env.example").read_text(), re.M))
+    env = labconfig.defaults()
     return {f"chat-{p}" for p in agent_personas(env)}
 
 

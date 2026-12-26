@@ -102,7 +102,7 @@ documents and query results then leave your machine. Set these in `.env`, then r
 ```sh
 AI_LLM_PROVIDER=anthropic
 ANTHROPIC_API_KEY=<your key>
-ANTHROPIC_MODEL=claude-sonnet-5-5   # the default in .env.example
+ANTHROPIC_MODEL=claude-sonnet-5-5   # the default in deploy/settings.toml; no need to set it
 ```
 
 Ollama is still needed, because embeddings always run there. The tests use no Claude calls, so this path has not been run

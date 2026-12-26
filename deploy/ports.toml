@@ -1,5 +1,5 @@
 # Single source of truth for host ports, read by scripts/doctor.py,
-# scripts/gen_env.py (.env) and scripts/k8s.py.
+# scripts/labconfig.py (every reader of the configuration) and scripts/k8s.py.
 # Mapping decided in ADR-0002 section 5, one table per profile. Services whose ADR is still pending are left out (see comments).
 # `[host_native.<profile>]` lists ports owned by host processes outside Docker (e.g. Ollama): doctor never probes them,
 # so a running host service is not reported as a conflict. They still count for the no-duplicates unit test.
@@ -47,7 +47,7 @@ grafana = 3030
 ollama = 11434
 
 # Container-side ports (what the process listens on inside the container), one source for the charts, the
-# entrypoints and Trino. Generated into `.env` as `CPORT_<NAME>`; doctor never probes them. Every port this repo
+# entrypoints and Trino. scripts/labconfig.py names them `CPORT_<NAME>`; doctor never probes them. Every port this repo
 # publishes, probes or references across services is listed; the image-internal ones are in [container_internal].
 [container]
 seaweedfs-master = 9333

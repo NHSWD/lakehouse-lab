@@ -46,6 +46,9 @@ DEFAULT_PORTS_FILE = ROOT / "deploy" / "ports.toml"
 _spec = importlib.util.spec_from_file_location("gen_env", Path(__file__).with_name("gen_env.py"))
 gen_env = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gen_env)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import labconfig  # noqa: E402
+
 GIB = 2**30
 TIMEOUT = 15
 
@@ -374,21 +377,19 @@ def load_ports(path: Path, profile: str) -> dict[str, int]:
 
 def apply_overrides(ports: dict[str, int], env_file: Path, environ: Mapping[str, str] = os.environ) -> dict[str, int]:
     try:
-        values = gen_env.read_values(env_file.read_text())
-    except FileNotFoundError:
-        values = {}
+        values = labconfig.overrides(ROOT, env_file, environ)
+    except labconfig.ConfigError as e:
+        raise UsageError(str(e)) from e
     except (OSError, UnicodeDecodeError) as e:
         raise UsageError(f"cannot read env file {env_file}: {e}") from e
     out = dict(ports)
     for name in ports:
         var = gen_env.port_var(name)
-        raw, source = environ.get(var, ""), "the shell environment"
-        if not raw:
-            raw, source = values.get(var, ""), str(env_file)
+        raw = values.get(var) or environ.get(var)
         if not raw:
             continue
         if not raw.isdecimal() or not 1 <= int(raw) <= 65535:
-            raise UsageError(f"invalid {var} in {source}: {raw!r}")
+            raise UsageError(f"invalid {var} in the shell environment: {raw!r}")
         out[name] = int(raw)
     return out
 
@@ -532,9 +533,10 @@ def run_checks(
 
 
 def read_env_values(env_file: Path) -> dict[str, str]:
+    """The configuration as the stack would see it; empty if the env file cannot be used."""
     try:
-        return gen_env.read_values(env_file.read_text())
-    except OSError, UnicodeDecodeError:
+        return labconfig.load(ROOT, env_file)
+    except OSError, ValueError:
         return {}
 
 

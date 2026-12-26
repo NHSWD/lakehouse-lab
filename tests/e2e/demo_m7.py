@@ -23,7 +23,7 @@ from pathlib import Path
 
 from ingestion import clickstream as clicks
 from ingestion import orders as gen
-from scripts import budget, gen_env, k8s
+from scripts import budget, k8s, labconfig
 from tests.e2e import demo_m2, demo_m3, demo_m4, demo_m5, stack
 from tests.e2e.demo_m2 import Check, DemoError
 
@@ -164,7 +164,7 @@ def node_size() -> str:
 def maintenance(env: dict, ids: dict[str, str]) -> list[Check]:
     """The rest of verify_m2: a dropped file fails loudly; maintenance changes no result."""
     checks = [demo_m2.drop_check(demo_m2.verify("drop-manifest-file"))]
-    cport = env.get("CPORT_DAGSTER") or gen_env.load_ports(ROOT / "deploy" / "ports.toml")["CPORT_DAGSTER"]
+    cport = env["CPORT_DAGSTER"]
     url = f"http://{demo_m2.on_stack('address', 'dagster-webserver', cport)}/graphql"
     before = demo_m2.verify("tables")
     demo_m2.run_job(url, demo_m2.MAINTENANCE_JOB, demo_m2.maintenance_config(), ids, "maintenance")
@@ -179,7 +179,7 @@ def k8s_side(orders: int, days: int, events: int, resume: bool, skip_eval: bool,
     sh(sys.executable, "-I", "scripts/k8s.py", "budget")
     sh("make", "up", f"PROFILES={K8S_PROFILES}", timeout=5400)
     sh("make", "smoke", f"PROFILES={K8S_PROFILES}")
-    env = gen_env.read_values(env_file.read_text())
+    env = labconfig.load(env_file=env_file)
     with stack.forwarded(K8S_PROFILES.split(",")):
         ids = {c["Name"]: c["Service"] for c in demo_m2.on_stack("ps")}
         with demo_m3.Watcher(ids) as watch:
