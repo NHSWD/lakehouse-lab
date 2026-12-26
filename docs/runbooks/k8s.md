@@ -34,6 +34,12 @@ looked for. Another checkout or worktree has its own default `.env`, so point it
 A line `NAME=value` in `.env` overrides the two files, and an exported shell variable overrides `.env` for ports, settings and
 flags (not for secrets). For example `PORT_TRINO=18090` moves what `make forward` opens and what `make smoke` calls; run
 `make up` again so the pods and the overview page follow. An unknown name or a flag value that is not allowed is refused.
+
+Keycloak builds its sign-in addresses from `PORT_CHAT`, `PORT_GRAFANA`, `PORT_OAUTH2_PROXY_DAGSTER`,
+`PORT_OAUTH2_PROXY_JUPYTER`, `PORT_OPENMETADATA`, `PORT_POLARIS_CONSOLE`, `PORT_PORTAL`, `PORT_SUPERSET` and
+`PORT_TRINO_HTTPS`. On an installed stack, after changing one of these also run `python3 governance/apply_realm.py` with
+`make forward` running in another terminal, or sign-in fails.
+
 An older `.env` still works; `make env` lists the lines that only repeat a default, which you may delete.
 
 No TLS files travel between checkouts: the cluster issues and keeps them (see "cert-manager and the lab CA").
