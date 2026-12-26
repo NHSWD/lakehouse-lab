@@ -38,7 +38,7 @@ UIS = {
     "superset": (url("SUPERSET"), lambda page: page.locator("#app .ant-menu").first),
     "grafana": (url("GRAFANA"), lambda page: page.get_by_role("button", name="Profile")),
     "chat": (url("CHAT"), lambda page: page.get_by_role("button", name="Log out")),
-    "flipt": (url("FLIPT"), lambda page: page.get_by_text("RUNTIME__DLTHUB_TELEMETRY")),
+    "flipt": (url("FLIPT"), lambda page: page.locator("a[href='#/namespaces/default/flags']").first),
     "console": (url("POLARIS_CONSOLE"), lambda page: page.get_by_role("button", name=re.compile(PERSONA))),
     "dagster": (url("OAUTH2_PROXY_DAGSTER"), lambda page: page.get_by_role("link", name=re.compile("Runs"))),
     "jupyter": (
@@ -114,7 +114,7 @@ def test_one_sign_in_opens_every_ui(page):
         open_signed_in(page, name)
 
 
-@pytest.mark.parametrize("source", [name for name in COVERED if name != "dagster"])  # Dagster has no logout
+@pytest.mark.parametrize("source", [n for n in COVERED if n not in ("dagster", "flipt")])  # no logout of their own
 def test_a_logout_signs_out_of_every_other_ui(source, page):
     sign_in(page)
     for name in COVERED:

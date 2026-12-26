@@ -122,7 +122,9 @@ of `[flags]` in `deploy/settings.toml` that Flipt does not have and never change
 stays; a changed `default` or `allowed` in that file therefore does not reach an existing flag (edit it in the UI, or
 delete it there and rerun `make up`). The services do not read the flags yet.
 
-Evaluation (`/ofrep`, `/evaluate`) needs no credential; everything else needs `FLIPT_API_TOKEN`, which the proxy adds for
+Its card on the overview page carries a flag: ![the overview page with the Flipt card](../walkthrough/portal-flipt.png)
+
+Evaluation (`/ofrep`, `/evaluate`) needs no credential, from inside the cluster (from the host only the proxy answers); everything else needs `FLIPT_API_TOKEN`, which the proxy adds for
 a signed-in browser. After changing that token run `make up` again. `make down` keeps the volume with the flags, `make reset`
 deletes it. Flipt's history (a git repository on the volume) records what changed and when, not who.
 
