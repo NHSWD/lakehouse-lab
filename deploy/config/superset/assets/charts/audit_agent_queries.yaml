@@ -1,0 +1,27 @@
+slice_name: Agent queries
+viz_type: table
+params:
+  viz_type: table
+  query_mode: raw
+  groupby: []
+  metrics: []
+  all_columns:
+  - event_time
+  - user_name
+  - principal
+  - agent_account
+  - source
+  - state
+  - query
+  order_by_cols:
+  - '["event_time", false]'
+  row_limit: 200
+  adhoc_filters:
+  - expressionType: SQL
+    clause: WHERE
+    sqlExpression: event_type = 'query' AND (client_tags LIKE '%ai-agent%' OR agent_account LIKE '%ai-agent')
+  time_range: No filter
+cache_timeout: null
+uuid: 7769e0f7-6ba0-5848-8ce9-e555e78d2ea1
+dataset_uuid: d10d21c2-84ec-5026-8927-41aa0a04e6b8
+version: 1.0.0

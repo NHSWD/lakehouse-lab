@@ -1,0 +1,27 @@
+slice_name: Masked or filtered reads
+viz_type: table
+params:
+  viz_type: table
+  query_mode: raw
+  groupby: []
+  metrics: []
+  all_columns:
+  - event_time
+  - user_name
+  - principal
+  - masked
+  - filtered
+  - tables
+  - query
+  order_by_cols:
+  - '["event_time", false]'
+  row_limit: 200
+  adhoc_filters:
+  - expressionType: SQL
+    clause: WHERE
+    sqlExpression: masked OR filtered
+  time_range: No filter
+cache_timeout: null
+uuid: d0f66b77-efda-5655-ad71-0ec2c3c62a8b
+dataset_uuid: d10d21c2-84ec-5026-8927-41aa0a04e6b8
+version: 1.0.0

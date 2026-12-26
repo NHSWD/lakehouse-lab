@@ -1,0 +1,28 @@
+slice_name: Failed queries and logins
+viz_type: table
+params:
+  viz_type: table
+  query_mode: raw
+  groupby: []
+  metrics: []
+  all_columns:
+  - event_time
+  - event_type
+  - user_name
+  - principal
+  - state
+  - failure
+  - client_id
+  - query
+  order_by_cols:
+  - '["event_time", false]'
+  row_limit: 200
+  adhoc_filters:
+  - expressionType: SQL
+    clause: WHERE
+    sqlExpression: (event_type = 'query' AND state = 'FAILED') OR (event_type = 'login' AND state LIKE '%ERROR')
+  time_range: No filter
+cache_timeout: null
+uuid: d0ec6a61-c335-5834-acf3-1b870b047859
+dataset_uuid: d10d21c2-84ec-5026-8927-41aa0a04e6b8
+version: 1.0.0
