@@ -16,7 +16,11 @@ how Polaris authenticates.
   an `oauth` segment, so no token is issued through it, and a patch removes the client ID and secret form from the login page.
 - **Polaris authentication `mixed`:** its own tokens (pipelines, Trino, jobs) keep working; it also accepts Keycloak's.
   A Keycloak token is accepted only with the audience `polaris`, which only the public client `polaris-console`
-  (authorization code with PKCE) adds. Access tokens live 30 minutes; a page reload signs out.
+  (authorization code with PKCE) adds. Access tokens live 30 minutes and are held in memory only.
+- **Sign-in and logout (amendment, 2026-12-26, #449, ADR-0017):** the patch drops `prompt=login`, so the Keycloak session
+  signs in without a password, and the login page starts that sign-in by itself unless a sign-in just failed (the error
+  is shown instead, so it does not loop). A page reload therefore signs in again. Logout goes to the sign-out page
+  (`VITE_SIGNOUT_URL` in `config.js`, a setting the patch adds).
 - **Who is who:** the Keycloak user name must be a Polaris principal. Its active roles are those that the realm roles
   `polaris-<role>` name **and** that Polaris has granted to the principal.
 

@@ -102,7 +102,7 @@ def env_sources(container: dict) -> Iterator[str]:
 
 
 # mounted code that its process reads only at start: the kubelet updates the file, the process never reads it again
-CODE_CONFIGMAPS = ("audit-writer-code", "dagster-proxy", "polaris-console", "portal", "spark-scripts")
+CODE_CONFIGMAPS = ("ai-code", "audit-writer-code", "dagster-proxy", "polaris-console", "portal", "spark-scripts")
 
 
 def volume_sources(spec: dict) -> Iterator[str]:
