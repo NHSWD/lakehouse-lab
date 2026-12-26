@@ -27,15 +27,17 @@ looked for. Another checkout or worktree has its own default `.env`, so point it
 
 | Where | Holds |
 |---|---|
-| `deploy/ports.toml` | host and container ports |
-| `deploy/settings.toml` | non-secret settings and flags (with default, allowed values and purpose) |
+| `deploy/ports.toml` | host and container ports (seeds of Flipt) |
+| `deploy/settings.toml` | non-secret settings and flags, with default, allowed values and purpose (seeds of Flipt) |
+| `deploy/budgets.toml` | RAM budget (seeds of Flipt) |
+| Flipt | the value in force of every entry of the three files above (see "Feature flags") |
 | `deploy/secrets.toml` | every secret by name, with its kind and purpose; no values |
 | `.env` (git-ignored) | generated secrets, your API keys and your own overrides |
 
 A new secret is declared in `deploy/secrets.toml` (and given to a workload in `scripts/kube/scoping.py`).
 
-A line `NAME=value` in `.env` overrides `ports.toml` and `settings.toml`, and an exported shell variable overrides `.env` for ports, settings and
-flags (not for secrets). For example `PORT_TRINO=18090` moves what `make forward` opens and what `make smoke` calls; run
+A line `NAME=value` in `.env` overrides Flipt and the files, and an exported shell variable overrides `.env` for ports, settings and
+flags (not for secrets). The three flags that the services read from Flipt are refused in `.env`. For example `PORT_TRINO=18090` moves what `make forward` opens and what `make smoke` calls; run
 `make up` again so the pods and the overview page follow. An unknown name or a flag value that is not allowed is refused.
 
 Keycloak builds its sign-in addresses from `PORT_CHAT`, `PORT_GRAFANA`, `PORT_OAUTH2_PROXY_DAGSTER`,
@@ -46,7 +48,9 @@ Keycloak builds its sign-in addresses from `PORT_CHAT`, `PORT_GRAFANA`, `PORT_OA
 `make config` does both for host ports, on a local page. Open the URL it prints (127.0.0.1 only, with a token that is new
 at each start); Ctrl-C stops it. From a worktree, run `LAKEHOUSE_ENV_FILE=<installing checkout>/.env make config`.
 
-- **Save** writes `PORT_<NAME>` lines into `.env` and leaves every other line as it is; **Reset** removes the line. A port
+- **Save** writes to Flipt and removes the `PORT_<NAME>` line from `.env`; **Reset** puts the file's port into Flipt.
+  Where Flipt is not installed yet, Save writes the line into `.env` and Reset removes it, and the first `make up` seeds
+  Flipt from those lines and names them for removal. A port
   is refused if it is outside 1024-65535, reserved (80, 443, 5000, 7000), the port of another entry or in use. A port that
   `make forward` holds does not block keeping that service on it; to give it to another service, stop `make forward` first.
   A port that an exported `PORT_<NAME>` sets cannot be changed. The Ollama port is only shown.
@@ -118,13 +122,21 @@ run `python3 governance/apply_realm.py` once with `make forward` running in anot
 ## Feature flags (Flipt)
 http://localhost:8060 (with `make forward`) is Flipt, the feature-flag service (pod `flipt` in `core`, ADR-0018). Only
 `data_engineer` gets in, with the Keycloak sign-in of the other UIs; `make config` links to it. It holds every setting and
-flag of `deploy/settings.toml` and every value of `deploy/budgets.toml`, grouped in namespaces (the switcher at the top
-right; `default` is empty). The groups are `deploy/config/flipt/groups.toml`: a new setting needs a place there.
+flag of `deploy/settings.toml`, every port of `deploy/ports.toml` and every value of `deploy/budgets.toml`, grouped in
+namespaces (the switcher at the top left; `default` is empty). The groups are `deploy/config/flipt/groups.toml`: a new
+setting needs a place there.
 
-**Changing a value there can break the running stack.** Today nothing reads Flipt, so a change takes effect nowhere yet:
-the stack and `make up` use the two files. `make up` creates what Flipt does not have and never changes what it has, so
-a value set in the UI stays, and after editing a file the flag still shows the old value (edit it in the UI, or delete it
-there and rerun `make up`). A free-form value is a variant flag with one variant; add another in the UI to change it.
+**Changing a value there can break the running stack.** `AI_LLM_PROVIDER` and `LANGSMITH_TRACING` (group `ai`) apply with
+the next chat question and `RUNTIME__DLTHUB_TELEMETRY` (group `pipelines`) with the next pipeline run; they are no
+longer set in `.env`. Everything else applies on the next `make up`, which prints each value where Flipt differs from the
+files. Precedence, lowest first: the files of `deploy/`, Flipt, `.env`, the shell. The files only seed flags that do not
+exist, so after editing a file, change the flag in the UI too (or delete it there and rerun `make up`). A free-form value
+is a variant flag with one variant; add another in the UI to change it. Container ports are fixed by the charts: `make up`
+refuses another value. A host port that moved needs `make forward` restarted.
+
+If `make up` refuses a value, it names the flag. If Flipt itself cannot come up because of it, or you want the files for
+one run, use `FLIPT=off make up`. When Flipt is installed but cannot be reached, `make up` warns and uses the files.
+If it is stopped, chat answers with `ollama`, and tracing and telemetry are off.
 To evaluate a flag, a reader names its namespace (`X-Flipt-Namespace` header for OFREP).
 
 Its card on the overview page carries a flag: ![the overview page with the Flipt card](../walkthrough/portal-flipt.png)

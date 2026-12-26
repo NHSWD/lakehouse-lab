@@ -40,9 +40,6 @@ OPTIONAL = (
     "LANGSMITH_PROJECT",
     "OPENMETADATA_ADMIN_EMAIL",  # no longer used, still in older files
 )
-# flags whose default is the code's own (ai/llm/factory.py): put into the configuration only when somebody sets them,
-# so that the pods' ConfigMap does not change for an install that never did
-CODE_DEFAULTED = ("AI_LLM_PROVIDER",)
 
 
 class ConfigError(ValueError):
@@ -119,10 +116,14 @@ def _ports(root: Path) -> dict[str, str]:
         raise ConfigError(f"{path}: {e}") from e
 
 
-def defaults(root: Path = ROOT, ports: Mapping[str, str] | None = None) -> dict[str, str]:
-    """Ports, settings and flag defaults; `ports` replaces port values before `${CPORT_<NAME>}` is expanded."""
+def defaults(
+    root: Path = ROOT, ports: Mapping[str, str] | None = None, replaced: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """Ports, settings and flag defaults; `ports` replaces port values before `${CPORT_<NAME>}` is expanded, and
+    `replaced` setting templates."""
     merged = _ports(root) | dict(ports or {})
     settings, flags = read_settings(root)
+    settings |= {name: value for name, value in (replaced or {}).items() if name in settings}
     try:
         expanded = {name: expand_ports(value, merged) for name, value in settings.items()}
     except ValueError as e:
@@ -144,12 +145,13 @@ def overrides(root: Path = ROOT, env_file: Path | None = None, environ: Mapping[
     values = read_values(env_file.read_text()) if env_file.exists() else {}
     if unknown := sorted(n for n in values if n not in known and not PORT_NAME.match(n)):
         raise ConfigError(f"{env_file}: unknown name(s): {', '.join(unknown)}")
+    flags = read_settings(root)[1]
+    refuse_live_flags(env_file, values, flags, declared)
     out = {name: v for name, v in values.items() if v or name not in declared}
     source = {name: str(env_file) for name in out}
     for name in declared:
         if environ.get(name):
             out[name], source[name] = environ[name], "the shell environment"
-    flags = read_settings(root)[1]
     for name, value in out.items():
         if PORT_NAME.match(name) and value and not (value.isdecimal() and 1 <= int(value) <= 65535):
             raise ConfigError(f"invalid {name} in {source[name]}: not a port number")
@@ -158,18 +160,53 @@ def overrides(root: Path = ROOT, env_file: Path | None = None, environ: Mapping[
     return out
 
 
+def refuse_live_flags(env_file: Path, values: Mapping[str, str], flags: Mapping, declared: Mapping) -> None:
+    """The flags the services read from Flipt are no longer set in the env file (ADR-0018)."""
+    held = [n for n in labflipt().LIVE if n in values]
+    if not held:
+        return
+    lines = env_file.read_text().splitlines()
+    where = []
+    for name in held:
+        numbers = [str(i) for i, line in enumerate(lines, 1) if line.split("=")[0].strip().endswith(name)]
+        note = " (it holds the default, so nothing is lost)" if values[name] in ("", declared.get(name)) else ""
+        where.append(f"remove {name} from line {', '.join(numbers)}{note}")
+    raise ConfigError(
+        f"{env_file}: flags are changed in the Flipt UI (http://localhost:{declared['PORT_FLIPT']}, group switcher "
+        f"top left), no longer in this file: {'; '.join(where)}"
+    )
+
+
+def labflipt():
+    import labflipt as module  # it imports this module, so not at the top
+
+    return module
+
+
 def load(
     root: Path = ROOT,
     env_file: Path | None = None,
     environ: Mapping[str, str] | None = None,
     derived: bool = True,
+    flipt: bool = True,
 ) -> dict[str, str]:
-    """Name -> value: ports and settings, then `.env`, then the shell, plus the values derived from the result."""
+    """Name -> value: ports and settings of deploy/, then Flipt, `.env` and the shell, plus the values derived from the
+    result. The three flags the services read from Flipt are here only when the env file or the shell sets them."""
     over = overrides(root, env_file, environ)
-    base = defaults(root, {name: v for name, v in over.items() if PORT_NAME.match(name) and v})
-    for name in CODE_DEFAULTED:
+    stored = {}
+    if flipt:
+        module = labflipt()
+        stored = module.stack_values(root, module.reading(root))
+    live = labflipt().LIVE
+    stored = {n: v for n, v in stored.items() if n not in live}
+    given = {name: v for name, v in (stored | over).items() if v}
+    ports = {name: v for name, v in given.items() if PORT_NAME.match(name)}
+    base = defaults(root, ports, stored)
+    for name in live:
         base.pop(name, None)
-    values = base | over
+    values = base | ports | over
+    if stored:
+        labflipt().check_duplicate_ports(root, stored, values)
     if derived:
         for name, value in derived_env(values).items():
             values.setdefault(name, value)

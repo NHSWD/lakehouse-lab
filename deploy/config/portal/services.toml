@@ -446,7 +446,7 @@ profile = "core"
 logout = "/oauth2/sign_out"
 client = "oauth2-proxy-flipt"
 probe = "/ping"
-text = "Feature flags, and every setting and memory budget of the lab, grouped by namespace (top right). Changing one can break the running stack once it is read; nothing reads Flipt yet."
+text = "Feature flags, and every setting, port and memory budget of the lab, grouped by namespace (top left). Changing one can break the running stack."
 hint = "Keycloak as data_engineer only."
 vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER"]
 

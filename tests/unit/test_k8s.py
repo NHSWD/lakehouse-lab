@@ -137,6 +137,7 @@ def test_secrets_split_from_plain_values():
             "S3_ACCESS_KEY": "a",
             "POLARIS_DB_PASSWORD": "p",
             "PORT_TRINO": "8090",
+            "CPORT_FLIPT": "8080",
             "CPORT_TRINO": "8080",
             "CPORT_TRINO_HTTPS": "8443",
             "CPORT_DAGSTER_GRPC": "4000",
@@ -369,7 +370,7 @@ def up_calls(tmp_path, monkeypatch, releases: str) -> list:
     env.write_text("POLARIS_CATALOG=lakehouse\n")
     monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
     c = k8s.Cluster(runner=fake)
-    for name in ("guard", "apply", "pin_recreate"):
+    for name in ("guard", "apply", "pin_recreate", "create_flags"):
         monkeypatch.setattr(c, name, lambda *a: None)
     monkeypatch.setattr(c, "mem_total", lambda: 64 * GIB)
     monkeypatch.setattr(c, "sync_images", lambda *a: {"lakehouse/superset:6.1.0": "sha256:b"})
@@ -533,7 +534,7 @@ def up_with_env(
     env.write_text("POLARIS_CATALOG=lakehouse\n")
     monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
     c = k8s.Cluster(runner=fake)
-    for name in ("guard", "pin_recreate"):
+    for name in ("guard", "pin_recreate", "create_flags"):
         monkeypatch.setattr(c, name, lambda *a: None)
     monkeypatch.setattr(c, "mem_total", lambda: 64 * GIB)
     n = "lakehouse-core"
@@ -1006,6 +1007,7 @@ def test_up_reports_a_cluster_without_encryption_and_keeps_it(tmp_path, monkeypa
     c.env_file = lambda: str(tmp_path / ".env")
     (tmp_path / ".env").write_text("POLARIS_CATALOG=lake\n")
     c.trino_config = lambda path, values: path
+    c.create_flags = lambda values: None
     c.root = tmp_path
     (tmp_path / "deploy/k8s/core/charts").mkdir(parents=True)
     copy_config(tmp_path)

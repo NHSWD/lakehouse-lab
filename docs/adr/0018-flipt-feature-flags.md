@@ -1,8 +1,8 @@
 # ADR-0018: Flipt for feature flags
 
-- Status: proposed (the executive accepts it by merging its PR)
+- Status: accepted
 - Date: 2026-12-26
-- Issue: #462
+- Issue: #462, #464, #466
 
 ## Context
 Flags are declared in `deploy/settings.toml` (#456) and change only with a new `make up`. The executive wants to change
@@ -55,7 +55,7 @@ Decided by the executive during the build of #464.
   `make up` reads these two files and `groups.toml`, never `.env`.
 - **Types:** a `false`/`true` flag is a boolean flag. A free-form value is a variant flag with one variant, the current
   value, so another can be added in the UI. A list of profiles is one comma-separated string.
-- **Nothing reads Flipt yet.** The two files remain the source for the stack and `make up` until a later task, and each
+- **Nothing reads Flipt yet** (until #466, see below). The two files remain the source for the stack and `make up` until a later task, and each
   description says so. `make up` never changes an existing flag, so after a file is edited its flag shows the old value.
 - **Groups:** Flipt v2 namespaces, which the UI offers in its switcher; segments and metadata do not group the flag list.
   `deploy/config/flipt/groups.toml` declares them once; `make up` refuses a name without a group. `default` stays empty.
@@ -83,3 +83,24 @@ Still to verify in the build PR:
 - One more UI, port, secret and volume. `make reset` deletes the volume, and flags return to their defaults.
 - Once services read Flipt, flags are refused in `.env`, so there is one place to look.
 - The Flipt pod needs the token in its configuration; a new token means a restart.
+
+## Amendment 2026-12-26 (#466): everything is read from Flipt, ports too
+Decided by the executive. Every setting, flag, budget, host port and container port is a flag, and `make up`, the host
+scripts and the services read them from Flipt.
+
+- **Precedence**, lowest first: the files of `deploy/` (they only seed missing flags), Flipt, `.env`, the shell. The three
+  flags the services read (`AI_LLM_PROVIDER`, `LANGSMITH_TRACING`, `RUNTIME__DLTHUB_TELEMETRY`) are refused in `.env`.
+- **When it applies:** the three flags with the next chat question or pipeline run, everything else on the next `make up`.
+- **A value in Flipt masks a later edit of the file.** `make up` prints every value where Flipt differs from the files.
+  Change it in the UI, or delete the flag there and rerun `make up` to seed it again.
+- **No Flipt:** not installed (first install, CI) means the files. Installed but unreachable means the files too, with a
+  warning. `FLIPT=off` does the same on purpose, and is the way out of a bad value.
+- **Checks:** a bad value is refused before anything changes, naming the flag. A host port is checked for range, reserved
+  numbers, duplicates and, when it moved, for being free.
+- **Container ports cannot be changed:** the charts and NetworkPolicies hold them literally, so `make up` refuses a value
+  that differs from `deploy/ports.toml`.
+- **Readers:** pods use the OpenFeature SDK with its OFREP provider, behind `featureflags/`, and evaluate on each use.
+  NetworkPolicy admits `chat` and `dagster-daemon`. The host scripts use a port-forward of their own to the pod, so a
+  moved host port does not lock the lab out. dlt's setting is applied by the pipeline before each run.
+- **Writers:** `make up` creates missing flags and replaces outdated descriptions, never values. `make config` changes
+  host ports.

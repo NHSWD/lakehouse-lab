@@ -1,0 +1,122 @@
+"""scripts/labflipt.py: what Flipt holds, how it is checked, and where it sits between the files and `.env`."""
+
+import contextlib
+from pathlib import Path
+
+import pytest
+
+import featureflags
+from scripts import config_page
+from scripts.kube.config import labconfig, labflipt
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture
+def flipt(monkeypatch):
+    """(group, flag) -> value, served as what Flipt holds."""
+    values: dict[tuple[str, str], str] = {}
+    monkeypatch.setattr(labflipt, "reading", lambda root=ROOT: labflipt.Reading("ok", values))
+    return values
+
+
+def load(tmp_path, text: str = "", **environ):
+    path = tmp_path / ".env"
+    path.write_text(text)
+    return labconfig.load(env_file=path, environ=environ)
+
+
+def test_flipt_replaces_the_file_and_env_and_shell_replace_flipt(tmp_path, flipt):
+    flipt["storage", "S3_REGION"] = "from-flipt"
+    flipt["host-ports", "PORT_TRINO"] = "9100"
+    assert (load(tmp_path)["S3_REGION"], load(tmp_path)["PORT_TRINO"]) == ("from-flipt", "9100")
+    assert load(tmp_path, "PORT_TRINO=9200\n")["PORT_TRINO"] == "9200"
+    assert load(tmp_path, S3_REGION="shell")["S3_REGION"] == "shell"
+
+
+def test_a_setting_seeded_with_its_ports_filled_in_still_follows_the_port(tmp_path, flipt):
+    flipt["storage", "S3_ENDPOINT"] = "http://seaweedfs-s3:8333"
+    assert load(tmp_path, "CPORT_SEAWEEDFS_S3=9999\n")["S3_ENDPOINT"] == "http://seaweedfs-s3:9999"
+
+
+def test_a_budget_of_flipt_replaces_the_file(flipt):
+    flipt["memory-limits", "core"] = "8.5"
+    flipt["combinations", "m4-full"] = "core, etl"
+    budgets = labflipt.budgets(ROOT)
+    assert budgets["profiles"]["core"] == 8.5
+    assert ["core", "etl"] in [c["profiles"] for c in budgets["combination"]]
+
+
+@pytest.mark.parametrize(
+    ("group", "name", "value"),
+    [
+        ("host-ports", "PORT_TRINO", "80"),
+        ("host-ports", "PORT_TRINO", "5000"),
+        ("host-ports", "PORT_TRINO", "70000"),
+        ("host-ports", "PORT_TRINO", "abc"),
+        ("container-ports", "CPORT_FLIPT", "9000"),
+        ("ai", "LANGSMITH_TRACING", "yes"),
+        ("storage", "S3_REGION", " "),
+        ("storage", "S3_ENDPOINT", "http://x:${CPORT_NONE}"),
+        ("memory-limits", "core", "-1"),
+        ("memory-limits", "core", "much"),
+        ("vm-sizing", "vm_gib", "nan"),
+        ("memory-requests", "core", "999"),
+        ("combinations", "m4-full", "core,nothing"),
+    ],
+)
+def test_a_bad_value_is_refused_naming_the_flag_and_where_to_fix_it(tmp_path, flipt, group, name, value):
+    flipt[group, name] = value
+    with pytest.raises(ValueError, match=f"group {group}, flag {name}") as e:
+        load(tmp_path)
+        labflipt.budgets(ROOT)
+    assert "group switcher top left" in str(e.value) and "FLIPT=off" in str(e.value)
+
+
+def test_two_ports_of_flipt_on_one_number_are_refused(tmp_path, flipt):
+    flipt["host-ports", "PORT_TRINO"] = labflipt.port_values(ROOT)["host"]["PORT_FLIPT"]
+    with pytest.raises(ValueError, match="also the port of PORT_FLIPT"):
+        load(tmp_path)
+
+
+def run_as(found: str, rolled_out: int = 0):
+    def run(argv, stdin=None, timeout=60):
+        return (0, found, "") if "get" in argv else (rolled_out, "", "not ready")
+
+    return run
+
+
+def test_without_flipt_the_files_are_used_and_an_unreachable_one_is_said_loudly(monkeypatch, capsys):
+    assert labflipt.fetch(ROOT, run=run_as("")).state == "absent"
+    assert capsys.readouterr().err == ""
+    assert labflipt.fetch(ROOT, run=run_as("8080", rolled_out=1)).state == "unreachable"
+    assert "WARNING: Flipt is installed but cannot be reached" in capsys.readouterr().err
+
+
+def test_flipt_off_asks_nothing(monkeypatch):
+    monkeypatch.setattr(labflipt, "fetch", lambda *a: pytest.fail("asked Flipt"))
+    assert labflipt.reading(ROOT).state == "off"
+
+
+def test_the_services_fall_back_to_the_safe_values_when_flipt_does_not_answer():
+    env = {"FLIPT_URL": "http://127.0.0.1:1"}
+    assert featureflags.provider(env) == "ollama"
+    assert featureflags.tracing(env) is False and featureflags.dlt_telemetry(env) is False
+
+
+def test_an_explicit_value_wins_over_flipt():
+    env = {"FLIPT_URL": "http://127.0.0.1:1", "AI_LLM_PROVIDER": "FAKE", "LANGSMITH_TRACING": "true"}
+    assert featureflags.provider(env) == "fake" and featureflags.tracing(env) is True
+
+
+def test_make_config_writes_to_an_installed_flipt_and_drops_the_env_line(tmp_path, monkeypatch, flipt):
+    env_file = tmp_path / ".env"
+    env_file.write_text("FLIPT_API_TOKEN=t\nPORT_TRINO=9000\n")
+    written = []
+    monkeypatch.setattr(labflipt, "set_value", lambda request, *args: written.append(args))
+    ports = config_page.Ports(env_file=env_file, environ={})
+    ports.held = lambda name, port: None
+    ports.connect = lambda port: contextlib.nullcontext("http://127.0.0.1:1")
+    assert ports.save({"PORT_TRINO": 9100}) == ["PORT_TRINO"]
+    assert written == [("host-ports", "PORT_TRINO", "9100")]
+    assert env_file.read_text() == "FLIPT_API_TOKEN=t\n"

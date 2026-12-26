@@ -4,7 +4,7 @@
 a direct Trino query on gold. It needs `make up PROFILES=ai,bi` + `make forward`
 (the reference is read over HTTPS as the svc-e2e service account).
 --replay (CI): FakeProvider-style scripted model and recorded rows, no network, no tracing.
-LangSmith: with LANGSMITH_TRACING=true and a key (opt-in, ADR-0009 s4) each case becomes a redacted trace in the
+LangSmith: with the LANGSMITH_TRACING flag on and a key (opt-in, ADR-0009 s4) each case becomes a redacted trace in the
 `lakehouse-evals` project, tagged with the case id and kind. It is off otherwise and never used in replay.
 """
 
@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import sys
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -29,6 +30,23 @@ def load_env() -> None:
 
     for k, v in labconfig.load(ROOT, derived=False).items():  # derived values are for pods (cluster addresses)
         os.environ.setdefault(k, v)
+
+
+@contextmanager
+def flipt_url() -> Iterator[None]:
+    """Let the flags be read from the cluster's Flipt, through a port-forward of its own (ADR-0018)."""
+    from scripts import labconfig
+
+    labflipt = labconfig.labflipt()
+    if "FLIPT_URL" in os.environ or labflipt.reading(ROOT).state != "ok":
+        yield
+        return
+    with labflipt.connect(int(os.environ["CPORT_FLIPT"])) as url:
+        os.environ["FLIPT_URL"] = url
+        try:
+            yield
+        finally:
+            del os.environ["FLIPT_URL"]
 
 
 def host_env() -> None:
@@ -89,9 +107,7 @@ def live_maker(model):
 def _trace(case: dict):
     from langsmith.run_helpers import tracing_context
 
-    with tracing_context(
-        enabled=True, tags=["eval", case["kind"]], metadata={"case": case["id"], "kind": case["kind"]}
-    ):
+    with tracing_context(tags=["eval", case["kind"]], metadata={"case": case["id"], "kind": case["kind"]}):
         yield
 
 
@@ -104,21 +120,21 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     cases = harness.load_cases()
     if args.replay:
-        os.environ.pop("LANGSMITH_TRACING", None)  # CI never traces
-        tracing.configure(tracing.EVALS_PROJECT)
         os.environ.setdefault(
             "CUBE_SQL_PERSONAS", "data_engineer,analyst,regional_analyst,business_user,data_scientist"
         )
-        make, wrap = harness.replay_maker(json.loads(harness.RECORDINGS.read_text())), None
+        make = harness.replay_maker(json.loads(harness.RECORDINGS.read_text()))
+        with tracing.scope(tracing.EVALS_PROJECT, env={}):  # CI never traces
+            traced, results = False, harness.run_all(cases, make, None)
     else:
         load_env()
         host_env()
-        traced = tracing.configure(tracing.EVALS_PROJECT)
-        make, wrap = live_maker(get_chat_model()), (_trace if traced else None)
-    results = harness.run_all(cases, make, wrap)
+        with flipt_url(), tracing.scope(tracing.EVALS_PROJECT) as traced:
+            make = live_maker(get_chat_model())
+            results = harness.run_all(cases, make, _trace if traced else None)
     summary = harness.summarise(results)
     print(harness.report(results, summary))
-    print(f"tracing: {'LangSmith project ' + tracing.EVALS_PROJECT if wrap else 'off'}")
+    print(f"tracing: {'LangSmith project ' + tracing.EVALS_PROJECT if traced else 'off'}")
     if args.json:
         Path(args.json).write_text(harness.as_json(results, summary))
     return 0 if summary["passed"] else 1

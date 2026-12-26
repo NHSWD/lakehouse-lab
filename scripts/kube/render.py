@@ -129,6 +129,7 @@ def derived_env(values: dict[str, str]) -> dict[str, str]:
     realm = values.get("KEYCLOAK_REALM", "")
     cp = lambda n: values[f"CPORT_{n}"]  # noqa: E731
     out = {
+        "FLIPT_URL": f"http://flipt:{cp('FLIPT')}",
         "DAGSTER_GRPC_PORT": cp("DAGSTER_GRPC"),
         "SPARK_UI_PORT": cp("SPARK_UI"),
         "SPARK_CONNECT_PORT": cp("SPARK_CONNECT"),

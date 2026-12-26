@@ -33,15 +33,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves 
 
 import doctor  # noqa: E402
 import labconfig  # noqa: E402
+import labflipt  # noqa: E402
 from gen_env import ASSIGN, port_var, read_values  # noqa: E402
 from kube.cluster import Cluster  # noqa: E402
 from kube.common import SUPPORTED, Refused, ns  # noqa: E402
 from kube.forward import forward_plan, listening, spawn  # noqa: E402
+from labflipt import HIGHEST, LOWEST, RESERVED  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "scripts" / "config_page.html"
-RESERVED = {80: "HTTP", 443: "HTTPS", 5000: "AirPlay on macOS", 7000: "AirPlay on macOS"}
-LOWEST, HIGHEST = 1024, 65535
 MAX_BODY = 16 * 1024
 PROFILES = tuple(p for p in SUPPORTED if p != "cert-manager")
 KEYCLOAK_WAIT_SECONDS = 300
@@ -104,17 +104,19 @@ class Ports:
         self.env_file = Path(env_file) if env_file else labconfig.env_path(root)
         self.environ = dict(os.environ) if environ is None else environ
         self.factory, self.runner, self.has_ipv6 = factory, runner, has_ipv6
+        self.connect = labflipt.connect
 
     def rows(self) -> list[dict]:
         """One row per host port: default, `.env` override, shell override and the value in effect."""
         tables, native = port_tables(self.root)
         labconfig.overrides(self.root, self.env_file, self.environ)  # an env file the loader refuses is refused here
         file = read_values(self.env_file.read_text()) if self.env_file.exists() else {}
+        stored = self.stored()
         rows = []
         for profile, table in tables.items():
             for name, default in table.items():
                 var = port_var(name)
-                override = int(file[var]) if file.get(var) else None
+                override = int(file[var]) if file.get(var) else stored.get(var)
                 shell = int(self.environ[var]) if self.environ.get(var) else None
                 rows.append(
                     {
@@ -141,7 +143,12 @@ class Ports:
             )
         return rows
 
-    def _held(self, name: str, port: int) -> str | None:
+    def stored(self) -> dict[str, int]:
+        """PORT_<NAME> -> port, where Flipt moved it off the file's."""
+        values = labflipt.stack_values(self.root, labflipt.reading(self.root))
+        return {name: int(v) for name, v in values.items() if name.startswith("PORT_")}
+
+    def held(self, name: str, port: int) -> str | None:
         """Why `port` cannot be given to `name` because something listens on it, or None."""
         state = doctor.probe_port(port, self.factory, self.has_ipv6)
         if state == "free":
@@ -199,20 +206,45 @@ class Ports:
                 errors[name] = f"out of range: use {LOWEST} to {HIGHEST}"
             elif twins := [other for other, p in final.items() if p == port and other != name]:
                 errors[name] = f"duplicate: port {port} is also the port of {', '.join(twins)}"
-            elif reason := self._held(name, port):
+            elif reason := self.held(name, port):
                 errors[name] = reason
         if errors:
             raise Invalid(errors)
         return writes
 
     def save(self, changes: dict) -> list[str]:
-        """Check and write `changes`; returns the names of the variables written or removed."""
+        """Check and write `changes`, to Flipt where it is installed and to the env file otherwise; returns the names
+        of the variables written or removed."""
         if not self.env_file.exists():
             raise Invalid({"": f"no env file at {self.env_file}: run make up, or set LAKEHOUSE_ENV_FILE"})
+        labflipt.forget()
+        state = labflipt.reading(self.root).state
+        if state == "unreachable":
+            raise Invalid({"": "Flipt is installed but cannot be reached: nothing was saved. Run make up first"})
         writes = self.plan_changes(changes)
-        if writes:
-            write_env(self.env_file, writes)
+        if not writes:
+            return []
+        if state == "ok":
+            self.save_to_flipt(writes)
+            writes_to_file = dict.fromkeys(writes)  # a line left in the env file would override Flipt
+        else:
+            writes_to_file = writes
+        write_env(self.env_file, writes_to_file)
         return sorted(writes)
+
+    def save_to_flipt(self, writes: dict[str, int | None]) -> None:
+        values = labconfig.load(self.root, self.env_file, self.environ)
+        defaults = labflipt.port_values(self.root)["host"]
+        group = next(g["key"] for g in labflipt.read_groups(self.root) if g.get("ports") == "host")
+        try:
+            with self.connect(int(values["CPORT_FLIPT"])) as base:
+                request = labflipt.http_request(base, values["FLIPT_API_TOKEN"])
+                for name, port in writes.items():
+                    labflipt.set_value(request, group, name, str(port or defaults[name]))
+        except labflipt.Unreachable as e:
+            raise Invalid({"": f"Flipt refused the change: {e}"}) from e
+        finally:
+            labflipt.forget()
 
 
 def rewrite(text: str, writes: dict[str, int | None]) -> str:

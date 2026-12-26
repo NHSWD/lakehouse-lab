@@ -48,6 +48,7 @@ gen_env = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gen_env)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import labconfig  # noqa: E402
+import labflipt  # noqa: E402
 
 GIB = 2**30
 TIMEOUT = 15
@@ -228,6 +229,15 @@ def check_arch(plat: PlatformInfo, info: DockerInfo) -> Result:
 # ---------------------------------------------------------------- ram
 
 
+def k8s_size(gib: float) -> bool:
+    """Whether the VM has the Kubernetes size: `[k8s] vm_gib`, which Flipt may hold."""
+    try:
+        vm = labflipt.budgets(ROOT)["k8s"]["vm_gib"]
+    except ValueError:
+        return RAM_K8S_MIN_GIB <= gib <= RAM_K8S_MAX_GIB
+    return vm - 1 <= gib <= vm + 0.5
+
+
 def check_ram(plat: PlatformInfo, info: DockerInfo) -> Result:
     # Never read MemTotal from a failed `docker info`: it is a zeroed 0 there.
     if not info.ok:
@@ -245,7 +255,7 @@ def check_ram(plat: PlatformInfo, info: DockerInfo) -> Result:
             f"Docker VM has {gib:.1f} GiB (< {RAM_FAIL_BELOW_GIB})",
             "Docker Desktop > Settings > Resources: raise Memory to 26 GB",
         )
-    elif RAM_K8S_MIN_GIB <= gib <= RAM_K8S_MAX_GIB:
+    elif k8s_size(gib):
         res = Result(
             "ram",
             PASS,
@@ -377,7 +387,8 @@ def load_ports(path: Path, profile: str) -> dict[str, int]:
 
 def apply_overrides(ports: dict[str, int], env_file: Path, environ: Mapping[str, str] = os.environ) -> dict[str, int]:
     try:
-        values = labconfig.overrides(ROOT, env_file, environ)
+        stored = labflipt.stack_values(ROOT, labflipt.reading(ROOT))
+        values = stored | labconfig.overrides(ROOT, env_file, environ)
     except labconfig.ConfigError as e:
         raise UsageError(str(e)) from e
     except (OSError, UnicodeDecodeError) as e:
@@ -451,7 +462,7 @@ def check_langsmith(env_values: Mapping[str, str], environ: Mapping[str, str] = 
             "langsmith",
             WARN,
             "LangSmith tracing is on: questions, prompts, queries and answers leave this host (rows are redacted)",
-            "set LANGSMITH_TRACING=false in .env to keep everything local",
+            "switch LANGSMITH_TRACING off in the Flipt UI (group ai) to keep everything local",
         )
     return Result("langsmith", PASS, "LangSmith tracing is off: nothing leaves the host")
 
@@ -535,7 +546,9 @@ def run_checks(
 def read_env_values(env_file: Path) -> dict[str, str]:
     """The configuration as the stack would see it; empty if the env file cannot be used."""
     try:
-        return labconfig.load(ROOT, env_file)
+        values = labconfig.load(ROOT, env_file)
+        stored = labflipt.stack_values(ROOT, labflipt.reading(ROOT))
+        return {name: v for name, v in stored.items() if name in labflipt.LIVE} | values
     except OSError, ValueError:
         return {}
 

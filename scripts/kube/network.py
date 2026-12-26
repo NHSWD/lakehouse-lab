@@ -80,8 +80,8 @@ ALLOW: dict[str, list[tuple[tuple[int, ...], str]]] = {
             "oauth2-proxy-flipt",
         )
     ],
-    # only the sign-in proxy; a service that reads flags gets its row when it does (ADR-0018)
-    "flipt": [((8080,), "oauth2-proxy-flipt")],
+    # the sign-in proxy, and the services that read flags (evaluation only, ADR-0018)
+    "flipt": [((8080,), "oauth2-proxy-flipt chat dagster-daemon")],
     "audit-writer": [((8700,), "trino")],
     "opensearch": [((9200,), "openmetadata")],
     "openmetadata": [((8585,), "openmetadata-ingestion audit-writer portal")],  # portal: its proxy

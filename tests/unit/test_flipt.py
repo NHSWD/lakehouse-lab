@@ -2,7 +2,6 @@
 
 import json
 import shutil
-import subprocess
 import tomllib
 from pathlib import Path
 
@@ -10,8 +9,7 @@ import pytest
 import yaml
 
 from scripts.kube import flipt
-from scripts.kube.common import Refused
-from scripts.kube.config import labconfig
+from scripts.kube.config import labconfig, labflipt
 
 ROOT = Path(__file__).resolve().parents[2]
 BOOL = {"about": "b", "default": "false", "allowed": ["false", "true"]}
@@ -27,61 +25,86 @@ def test_a_false_true_flag_is_boolean_and_any_other_a_variant():
     assert [v["key"] for v in variant["variants"]] == ["ollama", "fake"]
 
 
-def test_all_of_settings_and_budgets_is_declared_in_a_group_with_the_warning():
+def test_all_of_settings_ports_and_budgets_is_declared_in_a_group_with_the_warning():
     groups = {group["key"]: found for group, found in flipt.declared(ROOT)}
     settings, flags = labconfig.read_settings(ROOT)
     budgets = tomllib.loads((ROOT / "deploy/budgets.toml").read_text())
+    ports = labflipt.port_values(ROOT)
     names = [name for found in groups.values() for name in found]
     sizing = len(budgets["k8s"]) - 1  # requests is a table of its own
-    assert len(names) == len(settings) + len(flags) + len(budgets["profiles"]) + sizing + len(
-        budgets["k8s"]["requests"]
-    ) + len(budgets["combination"])
-    assert all(
-        f["about"].startswith("WARNING: changing this can break the running stack")
-        and "nothing reads Flipt" in f["about"]
-        for found in groups.values()
-        for f in found.values()
-    )
+    assert len(names) == len(settings) + len(flags) + len(ports["host"]) + len(ports["container"]) + len(
+        budgets["profiles"]
+    ) + sizing + len(budgets["k8s"]["requests"]) + len(budgets["combination"])
+    for found in groups.values():
+        for flag in found.values():
+            assert flag["about"].startswith("WARNING: changing this can break the running stack")
+            assert "A change here takes effect" in flag["about"] and "nothing reads" not in flag["about"]
+    assert "with the next chat question" in groups["ai"]["LANGSMITH_TRACING"]["about"]
     assert groups["memory-limits"]["core"]["default"] == str(budgets["profiles"]["core"])
-    assert groups["storage"]["S3_ENDPOINT"]["default"] == "http://seaweedfs-s3:8333"  # the port resolved
+    assert groups["storage"]["S3_ENDPOINT"]["default"] == "http://seaweedfs-s3:${CPORT_SEAWEEDFS_S3}"
+    assert groups["host-ports"]["PORT_FLIPT"]["default"] == ports["host"]["PORT_FLIPT"]
     assert groups["combinations"]["m4-full"]["default"] == "core,etl,governance,bi,obs"
     assert not set(names) & set(labconfig.secret_names(ROOT))
 
 
+def test_an_env_file_port_seeds_its_flag():
+    groups = {group["key"]: found for group, found in flipt.declared(ROOT, {"PORT_TRINO": "9000"})}
+    assert groups["host-ports"]["PORT_TRINO"]["default"] == "9000"
+
+
 def test_a_name_without_a_group_stops_make_up(tmp_path):
     shutil.copytree(ROOT / "deploy", tmp_path / "deploy")
-    shutil.copy(ROOT / ".env.example", tmp_path)
     path = tmp_path / "deploy/settings.toml"
     path.write_text(path.read_text().replace("[settings]\n", '[settings]\nNEW_ONE = "x"\n'))
-    with pytest.raises(Refused, match="NEW_ONE"):
+    with pytest.raises(ValueError, match="NEW_ONE"):
         flipt.declared(tmp_path)
 
 
-def test_namespaces_come_first_and_only_new_flags_are_reported():
-    sent = {}
+class FakeFlipt:
+    """The management and evaluation API, as far as labflipt uses it."""
 
-    def kubectl(*args, stdin):
-        sent["args"], sent["lines"] = args, [line.split("\t") for line in stdin.splitlines()]
-        return "namespace:ai\nai/AI_LLM_PROVIDER\n"
+    def __init__(self):
+        self.flags: dict[tuple[str, str], dict] = {}
+        self.writes: list[tuple[str, str]] = []
 
-    assert flipt.create_flags(kubectl, ROOT, "8080") == ["ai/AI_LLM_PROVIDER"]
-    labels = [label for label, _, _ in sent["lines"]]
-    assert labels[0] == "namespace:ai" and labels[1] == "ai/AI_LLM_PROVIDER"
-    # the token stays in the pod's environment: it is in no argument
-    assert "$FLIPT_API_TOKEN" in " ".join(sent["args"])
+    def request(self, method, path, body=None, headers=None):
+        parts = path.split("/")
+        if method == "POST" and path == labflipt.NAMESPACES:
+            return 200, {}
+        if path == "/ofrep/v1/evaluate/flags":
+            namespace = headers["X-Flipt-Namespace"]
+            found = [
+                {"key": name, "value": p["enabled"] if p["type"] == "BOOLEAN_FLAG_TYPE" else p["defaultVariant"]}
+                for (ns, name), p in self.flags.items()
+                if ns == namespace
+            ]
+            return (200, {"flags": found}) if found else (404, {})
+        namespace = parts[6]
+        if method == "GET":
+            payload = self.flags[namespace, parts[-1]]
+            return 200, {"resource": {"payload": json.loads(json.dumps(payload))}, "revision": "r"}
+        if method == "POST" and (namespace, body["key"]) in self.flags:
+            return 409, {}
+        self.flags[namespace, body["key"]] = body["payload"]
+        self.writes.append((method, body["key"]))
+        return 200, {}
 
 
-@pytest.mark.parametrize(("answer", "stops"), [("409 Conflict", False), ("401 Unauthorized", True)])
-def test_the_create_script_leaves_an_existing_flag_and_stops_on_any_other_refusal(tmp_path, answer, stops):
-    wget = tmp_path / "wget"
-    wget.write_text(f"#!/bin/sh\necho 'wget: server returned error: HTTP/1.1 {answer}' >&2\nexit 1\n")
-    wget.chmod(0o755)
-    env = {"PATH": f"{tmp_path}:/bin:/usr/bin", "FLIPT_API_TOKEN": "tok"}
-    script = flipt.CREATE.replace("/tmp/create.json", str(tmp_path / "create.json"))
-    lines = "a\tu\t{}\nb\tu\t{}\n"
-    ran = subprocess.run(["sh", "-c", script], input=lines, env=env, capture_output=True, text=True)
-    assert ran.returncode == (1 if stops else 0) and not ran.stdout
-    assert ("a: " in ran.stderr) is stops
+def test_only_missing_flags_are_created_and_an_old_description_is_replaced_without_the_value():
+    fake = FakeFlipt()
+    assert "ai/AI_LLM_PROVIDER" in flipt.create_flags(fake.request, ROOT)
+    held = fake.flags["ai", "AI_LLM_PROVIDER"]
+    held |= {"defaultVariant": "fake", "description": "old text"}
+    fake.writes.clear()
+    assert flipt.create_flags(fake.request, ROOT) == []
+    assert fake.writes == [("PUT", "AI_LLM_PROVIDER")]
+    held = fake.flags["ai", "AI_LLM_PROVIDER"]
+    assert held["defaultVariant"] == "fake" and held["description"].startswith("WARNING")
+
+
+def test_any_other_refusal_stops():
+    with pytest.raises(labflipt.Unreachable, match="HTTP 401"):
+        flipt.create_flags(lambda *a, **k: (401, {}), ROOT)
 
 
 def test_server_config_keeps_telemetry_off_and_protects_all_but_evaluation():

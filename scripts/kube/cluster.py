@@ -9,7 +9,6 @@ import re
 import sys
 import tempfile
 import time
-import tomllib
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -28,7 +27,7 @@ from .common import (
     require_minikube,
     run,
 )
-from .config import labconfig
+from .config import labconfig, labflipt, read_values
 from .images import Images
 from .metadata import Metadata
 from .network import OWNER, network_policies
@@ -137,7 +136,22 @@ SETUP_JOBS = {"core": ("polaris-bootstrap", "polaris-catalog-init")}
 class Cluster(Images, Metadata, Objects, Rollout):
     def __init__(self, runner: Runner = run, root: Path = ROOT):
         self.run, self.root = runner, root
-        self.budgets = tomllib.loads((root / "deploy" / "budgets.toml").read_text())
+        self._budgets: dict | None = None
+        self.connect = labflipt.connect
+
+    @property
+    def budgets(self) -> dict:
+        """deploy/budgets.toml with what Flipt holds (ADR-0018)."""
+        if self._budgets is None:
+            try:
+                self._budgets = labflipt.budgets(self.root)
+            except ValueError as e:
+                raise Refused(str(e)) from e
+        return self._budgets
+
+    def ask_flipt_again(self) -> None:
+        labflipt.forget()
+        self._budgets = None
 
     # every external command goes through one of these three, each pinned to the minikube context
     def kubectl(self, *args: str, stdin: str | None = None, timeout: int = 900) -> str:
@@ -201,10 +215,71 @@ class Cluster(Images, Metadata, Objects, Rollout):
         # here, not only at the end of `up`: the later releases' pods need the catalog as this run leaves it
         self.kubectl("-n", namespace, "wait", "--for=condition=complete", "job/polaris-catalog-init", "--timeout=10m")
 
+    def read_flipt(self) -> labflipt.Reading:
+        """Ask Flipt afresh and refuse what it holds wrong, before anything in the cluster changes."""
+        self.ask_flipt_again()
+        try:
+            found = labflipt.reading(self.root)
+            _ = self.budgets
+            self.values()
+            for line in labflipt.differences(self.root, found):
+                print(f"flipt: {line}")
+        except ValueError as e:
+            raise Refused(str(e)) from e
+        return found
+
+    def check_moved_ports(self, record: dict) -> None:
+        """A host port that Flipt moved since the last `up` must be free, or held by this lab's own forward."""
+        stored = labflipt.stack_values(self.root, labflipt.reading(self.root))
+        before = record.get("ports") or {}
+        moved = {n: v for n, v in stored.items() if n.startswith("PORT_") and before.get(n) != v}
+        if not moved:
+            return
+        import config_page  # it imports this module, so not at the top
+
+        ports = config_page.Ports(Path(self.env_file()), root=self.root)
+        for name, value in moved.items():
+            row = name.removeprefix("PORT_").lower().replace("_", "-")
+            if reason := ports.held(row, int(value)):
+                raise Refused(f"{name} of Flipt: {reason}. Free it, or change the port in the Flipt UI")
+
     def create_flags(self, values: dict[str, str]) -> None:
-        """Every setting, flag and budget value of deploy/ that Flipt does not have yet (ADR-0018)."""
-        created = flipt.create_flags(self.kubectl, self.root, values["CPORT_FLIPT"])
-        print(f"flags: created {', '.join(created)}" if created else "flags: all exist, none changed")
+        """Every setting, flag, port and budget value of deploy/ that Flipt does not have yet (ADR-0018). The PORT_
+        lines of the env file seed their flags."""
+        env_file = Path(self.env_file())
+        lines = read_values(env_file.read_text()) if env_file.exists() else {}
+        seeds = {n: v for n, v in lines.items() if v and n.startswith("PORT_")}
+        try:
+            with self.connect(int(values["CPORT_FLIPT"])) as base:
+                request = labflipt.http_request(base, values.get("FLIPT_API_TOKEN", ""))
+                created = flipt.create_flags(request, self.root, seeds)
+        except (labflipt.Unreachable, ValueError) as e:
+            raise Refused(f"cannot create the flags in Flipt: {e}") from e
+        print(f"flags: created {', '.join(created)}" if created else "flags: all exist, no value changed")
+        if seeds:
+            print(
+                f"flags: {env_file} still holds {', '.join(sorted(seeds))}. Flipt has these ports now and these lines "
+                "override it: remove them, or a change in the Flipt UI has no effect."
+            )
+
+    def apply_ports(self, profiles: Sequence[str], values: dict[str, str], record: dict) -> None:
+        """After a host port moved: give Keycloak the new sign-in addresses, and say to restart `make forward`."""
+        if labflipt.reading(self.root).state != "ok" or "governance" not in profiles:
+            return
+        defaults = labflipt.port_values(self.root)["host"]
+        now = {name: values[name] for name in defaults}
+        if now == record.get("ports", defaults):
+            return
+        self.update_realm()
+        record["ports"] = now
+        self.save_rollout(record)
+        print("up: host ports changed: restart make forward (Ctrl-C, then run it again)")
+
+    def update_realm(self) -> None:
+        import config_page  # it imports this module, so not at the top
+
+        ports = config_page.Ports(Path(self.env_file()), root=self.root)
+        config_page.Apply(ports, cluster=self).apply_realm()
 
     def helm(self, *args: str, timeout: int = 1200) -> str:
         rc, out, err = self.run(["helm", "--kube-context", CONTEXT, *args], None, timeout)
@@ -439,6 +514,7 @@ class Cluster(Images, Metadata, Objects, Rollout):
             self.start_minikube()
             self.guard()
             self.ensure_env_file()  # before anything in the cluster changes
+            found = self.read_flipt()  # again: a stopped minikube has just started
             self.enable_metrics()
         if not self.secrets_encrypted():
             print(
@@ -447,6 +523,7 @@ class Cluster(Images, Metadata, Objects, Rollout):
                 "(destroys all its data and .env)."
             )
         budget_guard(profiles, self.budgets, self.mem_total())
+        self.check_moved_ports(self.read_rollout() if found.state == "ok" else {})
         self.apply(
             *[
                 o
@@ -521,6 +598,13 @@ class Cluster(Images, Metadata, Objects, Rollout):
                 self.save_rollout(record)
                 if p == "core":
                     self.create_flags(values)
+                    if found.state == "absent":
+                        # a volume kept by `make down` may hold other values than the files: only now readable
+                        before = values, self.budgets
+                        self.ask_flipt_again()
+                        if (self.values(), self.budgets) != before:
+                            print("flags: Flipt held other values than the files: applying them")
+                            return self._up(profiles)
                 if p == CERT_MANAGER:
                     self.ensure_ca()
                     trust = self.trust_objects(profiles, self.ensure_trino_certificate())
@@ -542,6 +626,7 @@ class Cluster(Images, Metadata, Objects, Rollout):
                 "--timeout=10m",
             )
         self.remove_shared_secrets(profiles)
+        self.apply_ports(profiles, values, record)
         # only now: until the releases are upgraded, pods of a renamed workload still need their old policy
         # not where a release was left as it is: its pods may run under a name the current policies no longer have
         prunable = [ns(p) for p in SUPPORTED if p in profiles or self.has_no_release(p)]

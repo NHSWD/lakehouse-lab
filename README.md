@@ -98,13 +98,13 @@ A new install has no data. Stop `make forward` first; `make demo-m5` installs wh
 ### Optional: answer with Claude
 
 The chat model can be switched to the Claude API. This is off by default, and Anthropic bills each call. Questions, retrieved
-documents and query results then leave your machine. Set these in `.env`, then run `make up` again with the `ai` profile:
+documents and query results then leave your machine. Set the key in `.env` and run `make up` again with the `ai` profile:
 
 ```sh
-AI_LLM_PROVIDER=anthropic
 ANTHROPIC_API_KEY=<your key>
-ANTHROPIC_MODEL=claude-sonnet-5-5   # the default in deploy/settings.toml; no need to set it
 ```
+
+Then switch `AI_LLM_PROVIDER` to `anthropic` in the Flipt UI (http://localhost:8060, group `ai`). The next question uses it.
 
 Ollama is still needed, because embeddings always run there. The tests use no Claude calls, so this path has not been run
 against the real API.

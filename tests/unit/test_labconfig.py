@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from scripts import gen_env, k8s, labconfig
+from scripts.kube.config import labflipt
 from scripts.kube.portal import catalogue
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,8 +22,15 @@ def test_no_env_file_gives_ports_settings_flags_and_derived_values(tmp_path):
     values = labconfig.load(env_file=tmp_path / "none", environ={})
     assert values["PORT_TRINO"] == "8090" and values["CPORT_TRINO"] == "8080"
     assert values["TRINO_PORT"] == "8080" and values["SPARK_REMOTE"] == "sc://spark:15002"
-    assert values["LANGSMITH_TRACING"] == "false" and values["TRINO_HTTP_PORT"] == "8080"
-    assert "AI_LLM_PROVIDER" not in values  # the code's default applies until somebody sets it
+    assert values["TRINO_HTTP_PORT"] == "8080"
+    assert not set(labflipt.LIVE) & set(values)  # the services read these from Flipt
+
+
+def test_a_live_flag_in_the_env_file_is_refused_naming_the_line_and_the_group_switcher(tmp_path):
+    path = env(tmp_path, "PORT_TRINO=9000\nLANGSMITH_TRACING=false\n")
+    with pytest.raises(ValueError, match="remove LANGSMITH_TRACING from line 2 .it holds the default"):
+        labconfig.load(env_file=path, environ={})
+    assert labconfig.load(env_file=tmp_path / "none", environ={"AI_LLM_PROVIDER": "fake"})["AI_LLM_PROVIDER"] == "fake"
 
 
 def test_env_file_replaces_defaults_and_the_shell_replaces_both(tmp_path):
@@ -50,8 +58,8 @@ def test_names_an_existing_env_file_holds_are_accepted(tmp_path):
     ("line", "match"),
     [
         ("TRINO_HSOT=hidden-value", "unknown name.*TRINO_HSOT"),
-        ("LANGSMITH_TRACING=hidden-value", "invalid LANGSMITH_TRACING"),
-        ("AI_LLM_PROVIDER=hidden-value", "invalid AI_LLM_PROVIDER"),
+        ("LANGSMITH_TRACING=hidden-value", "remove LANGSMITH_TRACING from line 1"),
+        ("AI_LLM_PROVIDER=hidden-value", "remove AI_LLM_PROVIDER from line 1"),
         ("PORT_TRINO=hidden-value", "invalid PORT_TRINO"),
     ],
 )
@@ -132,7 +140,7 @@ def test_an_env_file_with_every_old_line_renders_what_a_secrets_only_one_does(tm
     """The old `.env` repeated every port and setting; the objects of the cluster do not change without them."""
     slim = tmp_path / "slim.env"
     assert gen_env.main(["--env", str(slim)]) == 0
-    old = {k: v for k, v in DEFAULTS.items() if k != "AI_LLM_PROVIDER"}
+    old = {k: v for k, v in DEFAULTS.items() if k not in labflipt.LIVE}
     full = env(tmp_path, slim.read_text() + "".join(f"{k}={v}\n" for k, v in old.items()))
     objs = render(slim, monkeypatch)
     assert objs == render(full, monkeypatch)

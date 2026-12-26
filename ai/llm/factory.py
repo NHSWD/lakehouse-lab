@@ -1,7 +1,7 @@
 """Pick the chat model and the embeddings from the environment (ADR-0009 s1). No custom provider protocol.
 
-`AI_LLM_PROVIDER`: `ollama` (default, host-native), `anthropic` (off: needs ANTHROPIC_API_KEY, paid use is a `decision`
-issue) or `fake` (unit tests and CI).
+The `AI_LLM_PROVIDER` flag (ADR-0018, see featureflags): `ollama` (default, host-native), `anthropic` (off: needs
+ANTHROPIC_API_KEY, paid use is a `decision` issue) or `fake` (unit tests and CI).
 Model names and the Ollama URL have no defaults here: they come from .env (see .env.example; the chart passes them).
 Heavy imports are lazy so the chat container only loads what it uses.
 """
@@ -15,6 +15,8 @@ from typing import Any
 from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, BaseMessage
+
+import featureflags
 
 NUM_CTX = 8192
 
@@ -35,7 +37,7 @@ def fake_chat_model(replies: Iterable[BaseMessage | str]) -> ScriptedChatModel:
 
 def get_chat_model(env: Mapping[str, str] | None = None) -> BaseChatModel:
     env = os.environ if env is None else env
-    provider = env.get("AI_LLM_PROVIDER", "ollama").lower()
+    provider = featureflags.provider(env)
     if provider == "ollama":
         from langchain_ollama import ChatOllama
 

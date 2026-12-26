@@ -99,7 +99,7 @@ trust-ca: ## macOS: trust the lab CA in your login keychain, so that browsers ac
 	@[ -f "$(CA_PEM)" ] || { echo "no $(CA_PEM): run make up or make forward first"; exit 2; }
 	security add-trusted-cert -r trustRoot -p ssl -k "$$HOME/Library/Keychains/login.keychain-db" "$(CA_PEM)"
 
-eval-ai: ## run the agent on the Ollama model against the live Cube and score it vs Trino on gold (needs the etl, bi and ai profiles up and Ollama; LangSmith only if LANGSMITH_TRACING=true)
+eval-ai: ## run the agent on the Ollama model against the live Cube and score it vs Trino on gold (needs the etl, bi and ai profiles up and Ollama; LangSmith only if the LANGSMITH_TRACING flag is on)
 	$(UV) run python -m ai.evals --live
 
 metadata-ingest: ## ingest Trino, dbt and Dagster metadata into OpenMetadata and add the landing lineage (needs etl and a pipeline run)
