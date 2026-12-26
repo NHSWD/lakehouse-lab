@@ -24,7 +24,7 @@ def flag_resource(name: str, flag: Mapping) -> dict:
     return {"key": name, "payload": payload}
 
 
-def create_flags(request, root: Path, seeds: Mapping[str, str] | None = None) -> list[str]:
+def create_flags(request, root: Path) -> list[str]:
     """Creates each namespace and flag that Flipt does not have and returns the new flags as namespace/name. An existing
     one keeps its value, so what was set in the UI is never overwritten; only an outdated description is replaced.
     `request` is labflipt's, holding the token."""
@@ -36,7 +36,7 @@ def create_flags(request, root: Path, seeds: Mapping[str, str] | None = None) ->
         return status, answer
 
     created = []
-    for group, found in declared(root, seeds):
+    for group, found in declared(root):
         namespace = group["key"]
         call("POST", NAMESPACES, {"key": namespace, "name": group["name"]}, ok=(200, 409))
         for name, flag in found.items():

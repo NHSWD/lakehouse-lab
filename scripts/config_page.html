@@ -22,7 +22,7 @@
 </head>
 <body>
 <h1>Host ports</h1>
-<p>Save writes the ports to Flipt (before the first <code>make up</code>: <code>PORT_&lt;NAME&gt;</code> lines in the env file). Apply runs <code>make up</code> for the installed
+<p>Save writes the ports to Flipt, so it needs an installed lab (<code>make up</code>). Apply runs <code>make up</code> for the installed
 profiles and updates the Keycloak sign-in addresses; then restart <code>make forward</code>.</p>
 <p id="flags" hidden>Flags, settings and budgets are changed in the <a id="flags-link" target="_blank" rel="noreferrer">Flipt UI</a>
 (with <code>make forward</code> running), not here.</p>
@@ -32,7 +32,7 @@ profiles and updates the Keycloak sign-in addresses; then restart <code>make for
 </div>
 <p id="message" role="status"></p>
 <table>
-  <thead><tr><th>Name</th><th>Default</th><th>Override</th><th>Port</th><th></th></tr></thead>
+  <thead><tr><th>Name</th><th>Default</th><th>Moved to</th><th>Port</th><th></th></tr></thead>
   <tbody id="ports"></tbody>
 </table>
 <script nonce="__NONCE__">
@@ -80,13 +80,13 @@ function draw(ports) {
     const row = document.createElement("tr");
     cell(row, port.name);
     cell(row, String(port.default));
-    cell(row, port.shell !== null ? port.shell + " (shell)" : port.override !== null ? String(port.override) : "");
+    cell(row, port.override !== null ? String(port.override) : "");
     const input = document.createElement("input");
     input.type = "number";
     input.value = port.port;
     input.dataset.name = port.name;
     input.dataset.was = port.port;
-    input.disabled = !port.editable || port.shell !== null;
+    input.disabled = !port.editable;
     input.setAttribute("aria-label", "port of " + port.name);
     const where = cell(row, input);
     const error = document.createElement("div");
@@ -154,7 +154,7 @@ $("save").addEventListener("click", () => {
   const invalid = [];
   for (const input of document.querySelectorAll("input[data-name]")) {
     $("error-" + input.dataset.name).textContent = "";
-    // text that is no number also reads as "", which would remove the override
+    // text that is no number also reads as "", which would reset the port
     if (input.validity.badInput) {
       $("error-" + input.dataset.name).textContent = "not a number";
       invalid.push(input.dataset.name);

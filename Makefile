@@ -81,7 +81,7 @@ forward: ## port-forward the host ports of deploy/ports.toml to the cluster (for
 	@case "$$PROFILES" in *[!a-z0-9,\ -]*) echo "invalid PROFILES (allowed: a-z 0-9 comma space dash)"; exit 2;; esac; \
 		python3 -I "$(K8S_PY)" forward --profiles "$$PROFILES"
 
-config: ## local page to change the host ports of deploy/ports.toml (foreground; Ctrl-C stops; docs/runbooks/k8s.md)
+config: ## local page to change the host ports Flipt holds (foreground; Ctrl-C stops; docs/runbooks/k8s.md)
 	python3 -I $(MAKEFILE_DIR)scripts/config_page.py
 
 smoke: ## smoke the cluster (core and governance, plus the profiles in PROFILES): pods, Jobs, Trino, Dagster, SSO, BI, chat, Prometheus and Grafana

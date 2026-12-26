@@ -1,8 +1,8 @@
+import contextlib
 import errno
 import http.client
 import json
 import signal
-import stat
 import subprocess
 import sys
 import threading
@@ -16,7 +16,7 @@ from scripts import config_page as cp
 
 ROOT = Path(__file__).resolve().parents[2]
 SECRET = "s3cr3t-value-never-served"
-ENV = f"# mine\nKEYCLOAK_ADMIN_PASSWORD={SECRET}\n\nPORT_SUPERSET=8089 # moved\n"
+ENV = f"# mine\nKEYCLOAK_ADMIN_PASSWORD={SECRET}\nFLIPT_API_TOKEN=token\n"
 
 
 def sockets(busy):
@@ -55,7 +55,12 @@ def forward_of(namespace, svc, host, container):
 
 
 @pytest.fixture
-def env_file(tmp_path):
+def env_file(tmp_path, flipt, monkeypatch):
+    """A secrets-only env file, next to a Flipt that moved Superset and takes what is saved."""
+    flipt["host-ports", "PORT_SUPERSET"] = "8089"
+    monkeypatch.setattr(
+        cp.labflipt, "set_value", lambda request, group, name, value: flipt.__setitem__((group, name), value)
+    )
     path = tmp_path / ".env"
     path.write_text(ENV)
     path.chmod(0o600)
@@ -63,7 +68,7 @@ def env_file(tmp_path):
 
 
 def ports(env_file, busy=(), listeners=None, environ=None):
-    return cp.Ports(
+    out = cp.Ports(
         ROOT,
         env_file,
         environ or {},
@@ -71,6 +76,8 @@ def ports(env_file, busy=(), listeners=None, environ=None):
         runner({} if listeners is None else listeners),
         has_ipv6=False,
     )
+    out.connect = lambda port: contextlib.nullcontext("http://127.0.0.1:1")
+    return out
 
 
 def row(p, name):
@@ -118,12 +125,12 @@ def test_a_refused_change_says_why_and_writes_nothing(env_file, changes, reason)
     assert env_file.read_text() == ENV
 
 
-def test_a_port_held_by_the_labs_forward_does_not_block_keeping_it(env_file):
+def test_a_port_held_by_the_labs_forward_does_not_block_keeping_it(env_file, flipt):
     """Grafana was moved, make forward still holds the old port: going back to it is fine."""
-    env_file.write_text("PORT_GRAFANA=3100\n")
+    flipt["host-ports", "PORT_GRAFANA"] = "3100"
     held = {3030: forward_of("lakehouse-obs", "grafana", 3030, 3000)}
     assert ports(env_file, busy=[3030], listeners=held).save({"grafana": None}) == ["PORT_GRAFANA"]
-    assert env_file.read_text() == ""
+    assert flipt["host-ports", "PORT_GRAFANA"] == "3030"
 
 
 @pytest.mark.parametrize(
@@ -140,41 +147,26 @@ def test_any_other_holder_blocks_the_port(env_file, command):
         ports(env_file, busy=[3100], listeners={3100: command}).save({"grafana": 3100})
 
 
-def test_save_writes_only_changed_ports_and_keeps_every_other_line(env_file):
+def test_save_writes_only_changed_ports_to_flipt_and_never_the_env_file(env_file, flipt):
     p = ports(env_file)
     assert p.save({"grafana": 3100, "superset": 8089, "trino": 8090}) == ["PORT_GRAFANA"]
-    assert env_file.read_text() == ENV + "PORT_GRAFANA=3100\n"
-    assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
-    assert p.save({"superset": 8099}) == ["PORT_SUPERSET"]
-    assert (
-        env_file.read_text() == ENV.replace("PORT_SUPERSET=8089 # moved", "PORT_SUPERSET=8099") + "PORT_GRAFANA=3100\n"
-    )
+    assert flipt["host-ports", "PORT_GRAFANA"] == "3100"
     assert p.save({"superset": None, "grafana": 3030}) == ["PORT_GRAFANA", "PORT_SUPERSET"]  # 3030: the default
-    assert env_file.read_text() == ENV.replace("PORT_SUPERSET=8089 # moved\n", "")
-    assert list(env_file.parent.iterdir()) == [env_file]
+    assert (flipt["host-ports", "PORT_GRAFANA"], flipt["host-ports", "PORT_SUPERSET"]) == ("3030", "8088")
+    assert env_file.read_text() == ENV
 
 
-def test_rewrite_keeps_line_ends_and_removes_every_line_of_a_name():
-    assert cp.rewrite("A=1\r\nPORT_X=1\r\nexport PORT_X=2\r\nB=2", {"PORT_X": 3}) == "A=1\r\nPORT_X=3\r\nB=2"
-    assert cp.rewrite("B=2", {"PORT_X": 3}) == "B=2\nPORT_X=3\n"
-
-
-def test_a_failed_write_leaves_the_file_and_no_copy(env_file):
-    with mock.patch.object(cp.os, "replace", side_effect=OSError("disk full")), pytest.raises(OSError):
+def test_without_a_flipt_nothing_is_saved(env_file, monkeypatch):
+    monkeypatch.setattr(cp.labflipt, "reading", lambda *a: cp.labflipt.Reading("absent"))
+    with pytest.raises(cp.Invalid, match="run make up first"):
         ports(env_file).save({"grafana": 3100})
     assert env_file.read_text() == ENV
-    assert list(env_file.parent.iterdir()) == [env_file]
 
 
 def test_no_env_file_is_never_created(tmp_path):
     with pytest.raises(cp.Invalid, match="no env file"):
         ports(tmp_path / ".env").save({"grafana": 3100})
     assert not (tmp_path / ".env").exists()
-
-
-def test_a_port_set_in_the_shell_cannot_be_changed(env_file):
-    with pytest.raises(cp.Invalid, match="set in the shell"):
-        ports(env_file, environ={"PORT_GRAFANA": "3200"}).save({"grafana": 3100})
 
 
 # ---------------------------------------------------------------- apply
@@ -210,7 +202,7 @@ def apply_of(env_file, fail=None, profiles=("core", "governance", "obs"), holder
         return forwards[-1]
 
     p = ports(env_file, listeners=listeners, environ={"MAKEFLAGS": "w"})
-    cluster = mock.Mock(ports=lambda: cp.labconfig.port_tables(ROOT, cp.labconfig.load(ROOT, env_file, {})))
+    cluster = mock.Mock(ports=lambda: cp.labconfig.port_tables(ROOT, cp.labconfig.load(ROOT, env_file)))
     apply = cp.Apply(
         p,
         cluster,
@@ -230,8 +222,8 @@ def finish(apply):
     return apply.status
 
 
-def test_apply_locks_runs_up_then_the_realm_on_the_new_keycloak_port_and_unlocks(env_file):
-    env_file.write_text("PORT_KEYCLOAK=8190\n")
+def test_apply_locks_runs_up_then_the_realm_on_the_new_keycloak_port_and_unlocks(env_file, flipt):
+    flipt["host-ports", "PORT_KEYCLOAK"] = "8190"
     apply, ran, forwards = apply_of(env_file)
     status = finish(apply)
     assert ran == ["stack-lock", "up PROFILES=core,governance,obs", "forward keycloak 8190", "realm", "stack-unlock"]
@@ -264,6 +256,26 @@ def test_the_admin_password_is_not_sent_to_another_program_on_keycloaks_port(env
     apply, ran, _ = apply_of(env_file, holder="python3 evil.py")
     assert "another program" in finish(apply)["message"]
     assert "realm" not in ran and ran[-1] == "stack-unlock"
+
+
+def test_one_look_without_an_owner_does_not_stop_the_realm(env_file):
+    """make forward restarts its forwards while pods are replaced."""
+    apply, ran, _ = apply_of(env_file)
+    looks = []
+
+    def run(argv, timeout):
+        looks.append(argv)
+        return (1, "", "") if len(looks) == 1 else inner(argv, timeout)
+
+    inner = apply.ports.runner
+    apply.ports.runner = run
+    apply.listening = lambda port: True
+    namespace, svc, port, cport = next(
+        f for f in cp.forward_plan(apply.cluster.ports(), ["governance"]) if f[1] == "keycloak"
+    )
+    inner = runner({port: forward_of(namespace, svc, port, cport)})
+    apply.apply_realm()
+    assert ran == ["realm"]
 
 
 def test_two_applies_cannot_run_at_once(env_file):

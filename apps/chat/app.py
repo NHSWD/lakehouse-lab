@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st  # noqa: E402
 from langgraph.errors import GraphRecursionError  # noqa: E402
 
+import featureflags  # noqa: E402
 from ai.agent import tracing  # noqa: E402
 from ai.agent.cube import CubeClient, CubeError  # noqa: E402
 from ai.agent.graph import ask, new_session  # noqa: E402
@@ -65,8 +66,11 @@ def main() -> None:
     if not question:
         return
     st.chat_message("user").write(question)
-    with tracing.scope(tracing.CHAT_PROJECT):
-        answer(question, persona)
+    try:
+        with tracing.scope(tracing.CHAT_PROJECT):
+            answer(question, persona)
+    except featureflags.FlagsUnavailable as e:
+        st.error(f"{e}. Nothing was sent")
 
 
 def answer(question: str, persona: str) -> None:

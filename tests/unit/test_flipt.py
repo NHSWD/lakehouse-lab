@@ -47,11 +47,6 @@ def test_all_of_settings_ports_and_budgets_is_declared_in_a_group_with_the_warni
     assert not set(names) & set(labconfig.secret_names(ROOT))
 
 
-def test_an_env_file_port_seeds_its_flag():
-    groups = {group["key"]: found for group, found in flipt.declared(ROOT, {"PORT_TRINO": "9000"})}
-    assert groups["host-ports"]["PORT_TRINO"]["default"] == "9000"
-
-
 def test_a_name_without_a_group_stops_make_up(tmp_path):
     shutil.copytree(ROOT / "deploy", tmp_path / "deploy")
     path = tmp_path / "deploy/settings.toml"

@@ -367,7 +367,7 @@ def up_calls(tmp_path, monkeypatch, releases: str) -> list:
         return 0, "Running" if "status" in argv else "", ""
 
     env = tmp_path / ".env"
-    env.write_text("POLARIS_CATALOG=lakehouse\n")
+    env.write_text("")
     monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
     c = k8s.Cluster(runner=fake)
     for name in ("guard", "apply", "pin_recreate", "create_flags"):
@@ -531,7 +531,7 @@ def up_with_env(
         return 0, "Running" if "status" in argv else "", ""
 
     env = tmp_path / ".env"
-    env.write_text("POLARIS_CATALOG=lakehouse\n")
+    env.write_text("")
     monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
     c = k8s.Cluster(runner=fake)
     for name in ("guard", "pin_recreate", "create_flags"):
@@ -580,7 +580,7 @@ def test_up_gives_the_clients_the_clusters_ca_before_their_releases_and_replaces
         return 0, "Running" if "status" in argv else "", ""
 
     env = tmp_path / ".env"
-    env.write_text("POLARIS_CATALOG=lakehouse\n")
+    env.write_text("")
     monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
     c = k8s.Cluster(runner=fake)
     c.root = tmp_path  # up writes the host's CA there
@@ -1005,7 +1005,7 @@ def test_up_reports_a_cluster_without_encryption_and_keeps_it(tmp_path, monkeypa
     c.sync_images = lambda *a: {}
     c.config_objects = lambda profiles: []
     c.env_file = lambda: str(tmp_path / ".env")
-    (tmp_path / ".env").write_text("POLARIS_CATALOG=lake\n")
+    (tmp_path / ".env").write_text("")
     c.trino_config = lambda path, values: path
     c.create_flags = lambda values: None
     c.root = tmp_path

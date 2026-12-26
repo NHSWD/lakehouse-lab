@@ -54,7 +54,6 @@ EXCEPTIONS = {
     "SMOKE_AI_OLLAMA": HOST,
     "PORT_OLLAMA": "doctor's probe of the host's Ollama, which is not a port this repo publishes",
     "CUBE_URL": USER,
-    "FLIPT": USER,
     "LANGSMITH_PROJECT": USER,
 }
 

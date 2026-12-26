@@ -447,28 +447,35 @@ def test_host_native_ollama_is_not_probed_for_conflicts():
     assert list(d.load_ports(PORTS_FILE, "ai")) == ["chat"]
 
 
-@pytest.mark.parametrize(
-    "env_text,environ,expected",
-    [
-        (None, {}, 8080),
-        (None, {"PORT_TRINO": "9001"}, 9001),
-        ("PORT_TRINO=9000\n", {}, 9000),
-        ("PORT_TRINO=9000\n", {"PORT_TRINO": "9001"}, 9001),
-        ("PORT_TRINO=9000\n", {"PORT_TRINO": ""}, 9000),
-        ("PORT_TRINO=nope\n", {"PORT_TRINO": "9001"}, 9001),
-    ],
-)
-def test_apply_overrides_precedence(tmp_path, env_text, environ, expected):
+def test_apply_overrides_takes_flipts_port_and_the_shell_only_for_a_name_flipt_does_not_hold(tmp_path, flipt):
     env = tmp_path / ".env"
-    if env_text is not None:
-        env.write_text(env_text)
-    assert d.apply_overrides({"trino": 8080}, env, environ) == {"trino": expected}
+    ports = {"trino": 8080, "ollama": 11434}
+    shell = {"PORT_TRINO": "9001", "PORT_OLLAMA": "11500"}
+    assert d.apply_overrides(ports, env, shell) == {"trino": 8080, "ollama": 11500}
+    flipt["host-ports", "PORT_TRINO"] = "9000"
+    assert d.apply_overrides(ports, env, shell) == {"trino": 9000, "ollama": 11500}
+
+
+def test_apply_overrides_refuses_a_port_line_in_the_env_file(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("PORT_TRINO=9000\n")
+    with pytest.raises(d.UsageError, match="PORT_TRINO"):
+        d.apply_overrides({"trino": 8080}, env, {})
+
+
+def test_apply_overrides_fails_when_flipt_cannot_be_read(tmp_path, monkeypatch):
+    def unreadable(*a):
+        raise d.labconfig.ConfigError("cannot read Flipt")
+
+    monkeypatch.setattr(d.labflipt, "reading", unreadable)
+    with pytest.raises(d.UsageError, match="cannot read Flipt"):
+        d.apply_overrides({"trino": 8080}, tmp_path / ".env", {})
 
 
 @pytest.mark.parametrize("raw", ["abc", "0", "65536", "-1"])
 def test_apply_overrides_invalid_shell_value(tmp_path, raw):
-    with pytest.raises(d.UsageError, match="invalid PORT_TRINO in the shell environment"):
-        d.apply_overrides({"trino": 8080}, tmp_path / ".env", {"PORT_TRINO": raw})
+    with pytest.raises(d.UsageError, match="invalid PORT_OLLAMA in the shell environment"):
+        d.apply_overrides({"ollama": 11434}, tmp_path / ".env", {"PORT_OLLAMA": raw})
 
 
 # ---- ollama (ai profile, ADR-0008)

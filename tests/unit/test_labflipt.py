@@ -1,4 +1,4 @@
-"""scripts/labflipt.py: what Flipt holds, how it is checked, and where it sits between the files and `.env`."""
+"""scripts/labflipt.py: what Flipt holds, how it is checked, and that nothing stands in for it."""
 
 import contextlib
 from pathlib import Path
@@ -12,31 +12,28 @@ from scripts.kube.config import labconfig, labflipt
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.fixture
-def flipt(monkeypatch):
-    """(group, flag) -> value, served as what Flipt holds."""
-    values: dict[tuple[str, str], str] = {}
-    monkeypatch.setattr(labflipt, "reading", lambda root=ROOT: labflipt.Reading("ok", values))
-    return values
+REAL_FETCH, REAL_READ = labflipt.fetch, featureflags._read  # conftest replaces both
 
 
-def load(tmp_path, text: str = "", **environ):
+def load(tmp_path, text: str = ""):
     path = tmp_path / ".env"
     path.write_text(text)
-    return labconfig.load(env_file=path, environ=environ)
+    return labconfig.load(env_file=path)
 
 
-def test_flipt_replaces_the_file_and_env_and_shell_replace_flipt(tmp_path, flipt):
+def test_flipt_replaces_the_file_and_the_shell_and_env_file_never_replace_flipt(tmp_path, flipt, monkeypatch):
     flipt["storage", "S3_REGION"] = "from-flipt"
     flipt["host-ports", "PORT_TRINO"] = "9100"
+    monkeypatch.setenv("S3_REGION", "shell")
+    monkeypatch.setenv("PORT_TRINO", "9200")
     assert (load(tmp_path)["S3_REGION"], load(tmp_path)["PORT_TRINO"]) == ("from-flipt", "9100")
-    assert load(tmp_path, "PORT_TRINO=9200\n")["PORT_TRINO"] == "9200"
-    assert load(tmp_path, S3_REGION="shell")["S3_REGION"] == "shell"
+    with pytest.raises(labconfig.ConfigError, match="PORT_TRINO"):
+        load(tmp_path, "PORT_TRINO=9200\n")
 
 
 def test_a_setting_seeded_with_its_ports_filled_in_still_follows_the_port(tmp_path, flipt):
     flipt["storage", "S3_ENDPOINT"] = "http://seaweedfs-s3:8333"
-    assert load(tmp_path, "CPORT_SEAWEEDFS_S3=9999\n")["S3_ENDPOINT"] == "http://seaweedfs-s3:9999"
+    assert load(tmp_path)["S3_ENDPOINT"] == "http://seaweedfs-s3:8333"
 
 
 def test_a_budget_of_flipt_replaces_the_file(flipt):
@@ -70,7 +67,7 @@ def test_a_bad_value_is_refused_naming_the_flag_and_where_to_fix_it(tmp_path, fl
     with pytest.raises(ValueError, match=f"group {group}, flag {name}") as e:
         load(tmp_path)
         labflipt.budgets(ROOT)
-    assert "group switcher top left" in str(e.value) and "FLIPT=off" in str(e.value)
+    assert "group switcher top left" in str(e.value) and "docs/runbooks/k8s.md" in str(e.value)
 
 
 def test_two_ports_of_flipt_on_one_number_are_refused(tmp_path, flipt):
@@ -86,32 +83,62 @@ def run_as(found: str, rolled_out: int = 0):
     return run
 
 
-def test_without_flipt_the_files_are_used_and_an_unreachable_one_is_said_loudly(monkeypatch, capsys):
-    assert labflipt.fetch(ROOT, run=run_as("")).state == "absent"
-    assert capsys.readouterr().err == ""
-    assert labflipt.fetch(ROOT, run=run_as("8080", rolled_out=1)).state == "unreachable"
-    assert "WARNING: Flipt is installed but cannot be reached" in capsys.readouterr().err
+def unreadable(*a, **k):
+    raise labconfig.ConfigError("cannot read Flipt: gone")
 
 
-def test_flipt_off_asks_nothing(monkeypatch):
-    monkeypatch.setattr(labflipt, "fetch", lambda *a: pytest.fail("asked Flipt"))
-    assert labflipt.reading(ROOT).state == "off"
+def test_an_installed_flipt_that_cannot_be_read_is_an_error_and_a_missing_one_is_not():
+    assert REAL_FETCH(ROOT, run=run_as("")).state == "absent"
+    with pytest.raises(labconfig.ConfigError, match="cannot read Flipt: not ready.*Nothing was changed"):
+        REAL_FETCH(ROOT, run=run_as("8080", rolled_out=1))
 
 
-def test_the_services_fall_back_to_the_safe_values_when_flipt_does_not_answer():
-    env = {"FLIPT_URL": "http://127.0.0.1:1"}
-    assert featureflags.provider(env) == "ollama"
-    assert featureflags.tracing(env) is False and featureflags.dlt_telemetry(env) is False
+def test_a_cluster_that_does_not_answer_is_not_read_as_not_installed(tmp_path, monkeypatch):
+    def down(argv, stdin=None, timeout=60):
+        return 1, "", "connection refused"
+
+    monkeypatch.setenv("MINIKUBE_HOME", str(tmp_path))
+    assert REAL_FETCH(ROOT, run=down).state == "absent"  # no minikube profile: there is no lab
+    profile = labflipt.encryption.minikube_home() / "profiles" / labflipt.CONTEXT
+    profile.mkdir(parents=True)
+    (profile / "config.json").write_text("{}")
+    with pytest.raises(labconfig.ConfigError, match="is minikube stopped"):
+        REAL_FETCH(ROOT, run=down)
 
 
-def test_an_explicit_value_wins_over_flipt():
-    env = {"FLIPT_URL": "http://127.0.0.1:1", "AI_LLM_PROVIDER": "FAKE", "LANGSMITH_TRACING": "true"}
-    assert featureflags.provider(env) == "fake" and featureflags.tracing(env) is True
+def test_nothing_reads_the_files_instead_of_a_flipt_that_cannot_be_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(labflipt, "reading", unreadable)
+    monkeypatch.setenv("FLIPT", "off")  # the old switch does nothing
+    for read in (lambda: load(tmp_path), lambda: labflipt.budgets(ROOT)):
+        with pytest.raises(labconfig.ConfigError, match="cannot read Flipt"):
+            read()
 
 
-def test_make_config_writes_to_an_installed_flipt_and_drops_the_env_line(tmp_path, monkeypatch, flipt):
+@pytest.mark.parametrize("env", [{}, {"FLIPT_URL": "http://127.0.0.1:1"}])
+def test_the_services_have_no_value_without_flipt_whatever_the_environment_says(env):
+    env = env | {"AI_LLM_PROVIDER": "fake", "LANGSMITH_TRACING": "true", "RUNTIME__DLTHUB_TELEMETRY": "true"}
+    for name in ("AI_LLM_PROVIDER", "LANGSMITH_TRACING", "RUNTIME__DLTHUB_TELEMETRY"):
+        with pytest.raises(featureflags.FlagsUnavailable):
+            REAL_READ(env, "ai", name, str)
+
+
+def test_the_environment_does_not_override_what_flipt_answers(monkeypatch):
+    monkeypatch.setattr(featureflags, "_read", lambda env, namespace, flag, kind: {str: "anthropic", bool: False}[kind])
+    env = {"AI_LLM_PROVIDER": "fake", "LANGSMITH_TRACING": "true"}
+    assert featureflags.provider(env) == "anthropic" and featureflags.tracing(env) is False
+
+
+@pytest.mark.parametrize("name, least", [("profiles", None), ("k8s.requests", None)])
+def test_core_cannot_be_given_less_than_the_file_so_that_flipt_can_start(flipt, name, least):
+    group = {"profiles": "memory-limits", "k8s.requests": "memory-requests"}[name]
+    flipt[group, "core"] = "0.1"
+    with pytest.raises(labconfig.ConfigError, match="core runs Flipt"):
+        labflipt.budgets(ROOT)
+
+
+def test_make_config_writes_to_flipt_and_not_to_the_env_file(tmp_path, monkeypatch, flipt):
     env_file = tmp_path / ".env"
-    env_file.write_text("FLIPT_API_TOKEN=t\nPORT_TRINO=9000\n")
+    env_file.write_text("FLIPT_API_TOKEN=t\n")
     written = []
     monkeypatch.setattr(labflipt, "set_value", lambda request, *args: written.append(args))
     ports = config_page.Ports(env_file=env_file, environ={})
@@ -136,19 +163,17 @@ def test_up_checks_a_moved_port_and_updates_the_sign_in_addresses(tmp_path, monk
     (tmp_path / ".env").write_text("")
     cluster.env_file = lambda: str(tmp_path / ".env")
     cluster.check_moved_ports({})
-    cluster.update_realm({})
+    cluster.update_realm()
     assert seen == [("grafana", 13030), ROOT]
 
 
-@pytest.mark.parametrize("state", ["off", "unreachable"])
-def test_ports_back_at_the_files_values_update_the_realm_without_flipt(tmp_path, monkeypatch, state):
+def test_a_port_put_back_updates_the_sign_in_addresses_and_never_without_flipt(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     import config_page  # the module `make up` imports
     import k8s
 
-    monkeypatch.setattr(config_page.labflipt, "reading", lambda root=ROOT: config_page.labflipt.Reading(state))
     realm = []
-    monkeypatch.setattr(config_page.Apply, "apply_realm", lambda self: realm.append(self.ports.environ))
+    monkeypatch.setattr(config_page.Apply, "apply_realm", lambda self: realm.append(self.ports.root))
     (tmp_path / ".env").write_text("")
     cluster = k8s.Cluster(root=ROOT)
     cluster.env_file = lambda: str(tmp_path / ".env")
@@ -156,11 +181,14 @@ def test_ports_back_at_the_files_values_update_the_realm_without_flipt(tmp_path,
     cluster.save_rollout = saved.append
     defaults = labflipt.port_values(ROOT)["host"]
     record = {"ports": defaults | {"PORT_FLIPT": "18999"}}
-    cluster.apply_ports(["core", "governance"], cluster.values(), record)
-    assert [(e["PORT_FLIPT"], e["FLIPT"]) for e in realm] == [(defaults["PORT_FLIPT"], "off")]
-    assert saved == [{"ports": defaults}]
-    cluster.apply_ports(["core", "governance"], cluster.values(), record)
+    values = cluster.values()
+    cluster.apply_ports(["core", "governance"], values, record)
+    assert realm == [ROOT] and saved == [{"ports": defaults}]
+    cluster.apply_ports(["core", "governance"], values, record)
     assert len(realm) == 1
+    monkeypatch.setattr(config_page.labflipt, "reading", unreadable)
+    with pytest.raises(Exception, match="cannot read Flipt"):
+        cluster.values()
 
 
 def test_a_port_put_back_to_its_default_is_checked(tmp_path, monkeypatch):
@@ -175,12 +203,3 @@ def test_a_port_put_back_to_its_default_is_checked(tmp_path, monkeypatch):
     cluster.env_file = lambda: str(tmp_path / ".env")
     cluster.check_moved_ports({"ports": labflipt.port_values(ROOT)["host"] | {"PORT_GRAFANA": "13030"}})
     assert seen == ["grafana"]
-
-
-def test_a_failed_question_to_a_running_cluster_is_not_read_as_not_installed(capsys):
-    def run(argv, stdin=None, timeout=60):
-        return (0, "", "") if "--raw" in argv else (1, "", "boom")
-
-    assert labflipt.fetch(ROOT, run=run).state == "unreachable"
-    assert "boom" in capsys.readouterr().err
-    assert labflipt.fetch(ROOT, run=lambda *a: (1, "", "no cluster")).state == "absent"

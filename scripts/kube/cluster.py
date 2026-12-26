@@ -27,7 +27,7 @@ from .common import (
     require_minikube,
     run,
 )
-from .config import labconfig, labflipt, read_values
+from .config import labconfig, labflipt
 from .images import Images
 from .metadata import Metadata
 from .network import OWNER, network_policies
@@ -246,48 +246,34 @@ class Cluster(Images, Metadata, Objects, Rollout):
         for name, value in moved.items():
             row = name.removeprefix("PORT_").lower().replace("_", "-")
             if reason := ports.held(row, int(value)):
-                raise Refused(f"{name}={value}: {reason}. Free it, or change the port in the Flipt UI or the env file")
+                raise Refused(f"{name}={value}: {reason}. Free it, or change the port in the Flipt UI")
 
     def create_flags(self, values: dict[str, str]) -> None:
-        """Every setting, flag, port and budget value of deploy/ that Flipt does not have yet (ADR-0018). The PORT_
-        lines of the env file seed their flags."""
-        env_file = Path(self.env_file())
-        lines = read_values(env_file.read_text()) if env_file.exists() else {}
-        seeds = {n: v for n, v in lines.items() if v and n.startswith("PORT_")}
+        """Every setting, flag, port and budget value of deploy/ that Flipt does not have yet (ADR-0018)."""
         try:
             with self.connect(int(values["CPORT_FLIPT"])) as base:
                 request = labflipt.http_request(base, values.get("FLIPT_API_TOKEN", ""))
-                created = flipt.create_flags(request, self.root, seeds)
+                created = flipt.create_flags(request, self.root)
         except (labflipt.Unreachable, ValueError) as e:
             raise Refused(f"cannot create the flags in Flipt: {e}") from e
         print(f"flags: created {', '.join(created)}" if created else "flags: all exist, no value changed")
-        if seeds:
-            print(
-                f"flags: {env_file} still holds {', '.join(sorted(seeds))}. Flipt has these ports now and these lines "
-                "override it: remove them, or a change in the Flipt UI has no effect."
-            )
 
     def apply_ports(self, profiles: Sequence[str], values: dict[str, str], record: dict) -> None:
-        """After a host port moved, also back to the files' value with Flipt off or unreachable: give Keycloak the new
-        sign-in addresses, and say to restart `make forward`."""
+        """After a host port moved: give Keycloak the new sign-in addresses, and say to restart `make forward`."""
         if "governance" not in profiles:
             return
         now, moved = self.moved_ports(values, record)
         if not moved:
             return
-        self.update_realm(now)
+        self.update_realm()
         record["ports"] = now
         self.save_rollout(record)
         print("up: host ports changed: restart make forward (Ctrl-C, then run it again)")
 
-    def update_realm(self, applied: dict[str, str]) -> None:
+    def update_realm(self) -> None:
         import config_page  # it imports this module, so not at the top
 
-        # the ports this `up` applied, even if Flipt answers differently by now
-        environ = dict(os.environ) | applied
-        if labflipt.reading(self.root).state != "ok":
-            environ["FLIPT"] = "off"
-        ports = config_page.Ports(self.root, Path(self.env_file()), environ=environ)
+        ports = config_page.Ports(self.root, Path(self.env_file()))
         config_page.Apply(ports, cluster=self).apply_realm()
 
     def helm(self, *args: str, timeout: int = 1200) -> str:
@@ -369,7 +355,7 @@ class Cluster(Images, Metadata, Objects, Rollout):
             raise Refused(str(e)) from e
 
     def ports(self) -> dict:
-        """deploy/ports.toml with the `PORT_<NAME>` overrides of the env file and the shell; no env file is needed."""
+        """deploy/ports.toml with the host ports Flipt holds; no env file is needed."""
         try:
             values = labconfig.load(self.root, Path(self.env_file()))
         except ValueError as e:
@@ -398,6 +384,13 @@ class Cluster(Images, Metadata, Objects, Rollout):
             raise Refused(f"cannot prepare the env file {os.path.abspath(self.env_file())}")
         if Path(self.env_file()).exists():
             self.values()  # an unknown name or a flag value that is not allowed is refused here
+
+    def check_env_file(self) -> None:
+        """An env file that holds more than secrets is refused."""
+        try:
+            labconfig.env_secrets(self.root, Path(self.env_file()))
+        except ValueError as e:
+            raise Refused(str(e)) from e
 
     def check_chart_dependencies(self, profiles: Sequence[str]) -> None:
         if not all((self.root / "deploy" / "k8s" / p / "charts").is_dir() for p in profiles):
@@ -435,19 +428,19 @@ class Cluster(Images, Metadata, Objects, Rollout):
             kubelet.write_config()
         elif have is None:
             raise Refused(f"cannot read the cluster's Kubernetes version ({version!r}) from {config}; not starting it")
-        cpus = self.node_cpus()
+        cpus = self.node_cpus() if create else None  # an existing cluster keeps the CPUs it was created with
         if older:
             self.prepare_upgrade(version, cpus, record)
         self.boot(KUBERNETES_VERSION, cpus, [CNI, encryption.EXTRA_CONFIG, kubelet.EXTRA_CONFIG] if create else [])
         if record.exists():
             self.check_upgrade(record)
 
-    def boot(self, version: str, cpus: int, extra: Sequence[str] = ()) -> None:
-        print(f"starting minikube (docker driver, {cpus} cpus, Kubernetes {version})", flush=True)
+    def boot(self, version: str, cpus: int | None, extra: Sequence[str] = ()) -> None:
+        print(f"starting minikube (docker driver, Kubernetes {version})", flush=True)
         self.minikube(
             "start",
             "--driver=docker",
-            f"--cpus={cpus}",
+            *([f"--cpus={cpus}"] if cpus else []),
             "--memory=no-limit",
             f"--kubernetes-version={version}",
             "--wait=all",
@@ -455,7 +448,7 @@ class Cluster(Images, Metadata, Objects, Rollout):
             timeout=1200,
         )
 
-    def prepare_upgrade(self, have: str, cpus: int, record: Path) -> None:
+    def prepare_upgrade(self, have: str, cpus: int | None, record: Path) -> None:
         """Remove the control plane's static pod manifests, so the new kubelet never starts the old ones; back up etcd.
 
         Without the removal it does, minikube replaces them under it, etcd never comes back, and minikube resets the
@@ -520,6 +513,7 @@ class Cluster(Images, Metadata, Objects, Rollout):
         """Returns the profiles it installed."""
         with step("start"):
             self.check_chart_dependencies(profiles)
+            self.check_env_file()  # before anything changes
             self.start_minikube()
             self.guard()
             self.ensure_env_file()  # before anything in the cluster changes

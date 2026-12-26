@@ -74,7 +74,8 @@ whether it is reachable, its sign-in hint and deep links. Press `/` to search th
 
 Superset is then on port 8088 and Dagster, behind its sign-in, on 8150. The persona passwords are in `.env`.
 
-Every port is in [`deploy/ports.toml`](deploy/ports.toml). To move one, run `make config` and use the local page it prints
+Ports are declared in [`deploy/ports.toml`](deploy/ports.toml) and held in Flipt. To move one on an installed lab, run
+`make config` and use the local page it prints
 ([Configuration](docs/runbooks/k8s.md#configuration)). Preflight results, stopping, resetting and the demos are covered in
 [the operations runbook](docs/runbooks/operations.md).
 

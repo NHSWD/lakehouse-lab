@@ -71,6 +71,9 @@ def apply_telemetry(env: Mapping[str, str]) -> None:
     from dlt.common.runtime.telemetry import start_telemetry, stop_telemetry
 
     config = resolve_configuration(RuntimeConfiguration())
+    config.dlthub_telemetry = False
+    stop_telemetry()
+    start_telemetry(config)  # off first: if Flipt cannot be read, the run fails with nothing sent
     config.dlthub_telemetry = featureflags.dlt_telemetry(env)
     stop_telemetry()
     start_telemetry(config)

@@ -19,60 +19,34 @@ def env(tmp_path, text: str) -> Path:
 
 
 def test_no_env_file_gives_ports_settings_flags_and_derived_values(tmp_path):
-    values = labconfig.load(env_file=tmp_path / "none", environ={})
+    values = labconfig.load(env_file=tmp_path / "none")
     assert values["PORT_TRINO"] == "8090" and values["CPORT_TRINO"] == "8080"
     assert values["TRINO_PORT"] == "8080" and values["SPARK_REMOTE"] == "sc://spark:15002"
     assert values["TRINO_HTTP_PORT"] == "8080"
     assert not set(labflipt.LIVE) & set(values)  # the services read these from Flipt
 
 
-def test_a_live_flag_in_the_env_file_is_refused_naming_the_line_and_the_group_switcher(tmp_path):
-    path = env(tmp_path, "PORT_TRINO=9000\nLANGSMITH_TRACING=false\n")
-    with pytest.raises(ValueError, match="remove LANGSMITH_TRACING from line 2 .it holds the default"):
-        labconfig.load(env_file=path, environ={})
-    assert labconfig.load(env_file=tmp_path / "none", environ={"AI_LLM_PROVIDER": "fake"})["AI_LLM_PROVIDER"] == "fake"
+def test_the_env_file_holds_secrets_only_and_the_shell_sets_nothing(tmp_path, monkeypatch):
+    for name, value in {"PORT_TRINO": "9000", "S3_REGION": "c", "POSTGRES_PASSWORD": "shell"}.items():
+        monkeypatch.setenv(name, value)
+    values = labconfig.load(env_file=env(tmp_path, "# mine\nPOSTGRES_PASSWORD=file\n"))
+    assert values["POSTGRES_PASSWORD"] == "file" and values["PORT_TRINO"] == "8090"
+    assert values["S3_REGION"] == DEFAULTS["S3_REGION"] and "ANTHROPIC_API_KEY" not in values
 
 
-def test_env_file_replaces_defaults_and_the_shell_replaces_both(tmp_path):
-    path = env(tmp_path, "PORT_TRINO=9000\nS3_REGION=a\nOLLAMA_CHAT_MODEL=b\nCPORT_TRINO=8081\nKEYCLOAK_REALM=\n")
-    values = labconfig.load(env_file=path, environ={"S3_REGION": "c", "OLLAMA_CHAT_MODEL": "", "HOME": "/x"})
-    assert (values["PORT_TRINO"], values["S3_REGION"], values["OLLAMA_CHAT_MODEL"]) == ("9000", "c", "b")
-    assert values["TRINO_PORT"] == "8081"  # a setting follows the port it names
-    assert values["KEYCLOAK_REALM"] == "lakehouse"  # empty is unset
-    assert "HOME" not in values
-
-
-def test_a_secret_or_api_key_exported_in_the_shell_is_not_taken(tmp_path):
-    path = env(tmp_path, "POSTGRES_PASSWORD=file\n")
-    values = labconfig.load(env_file=path, environ={"POSTGRES_PASSWORD": "shell", "ANTHROPIC_API_KEY": "shell"})
-    assert values["POSTGRES_PASSWORD"] == "file" and "ANTHROPIC_API_KEY" not in values
-
-
-def test_names_an_existing_env_file_holds_are_accepted(tmp_path):
-    names = [*labconfig.read_secrets(ROOT), "PORT_SPARK_MASTER_UI", "PORT_OLLAMA", "LANGSMITH_ENDPOINT"]
-    path = env(tmp_path, "".join(f"{n}=1\n" for n in names))
-    assert labconfig.load(env_file=path, environ={})["ANTHROPIC_API_KEY"] == "1"
+def test_every_declared_secret_is_accepted(tmp_path):
+    path = env(tmp_path, "".join(f"{n}=1\n" for n in labconfig.read_secrets(ROOT)))
+    assert labconfig.load(env_file=path)["ANTHROPIC_API_KEY"] == "1"
 
 
 @pytest.mark.parametrize(
-    ("line", "match"),
-    [
-        ("TRINO_HSOT=hidden-value", "unknown name.*TRINO_HSOT"),
-        ("LANGSMITH_TRACING=hidden-value", "remove LANGSMITH_TRACING from line 1"),
-        ("AI_LLM_PROVIDER=hidden-value", "remove AI_LLM_PROVIDER from line 1"),
-        ("PORT_TRINO=hidden-value", "invalid PORT_TRINO"),
-    ],
+    "name", ["PORT_TRINO", "PORT_OLLAMA", "S3_REGION", "LANGSMITH_TRACING", "AI_LLM_PROVIDER", "TRINO_HSOT", "FLIPT"]
 )
-def test_a_wrong_line_is_refused_naming_the_file_and_no_value(tmp_path, line, match):
-    path = env(tmp_path, line + "\n")
-    with pytest.raises(ValueError, match=match) as e:
-        labconfig.load(env_file=path, environ={})
+def test_any_other_line_is_refused_naming_the_file_and_the_line_and_no_value(tmp_path, name):
+    path = env(tmp_path, f"POSTGRES_PASSWORD=x\n{name}=hidden-value\n")
+    with pytest.raises(ValueError, match=rf"only secrets.*Remove: {name} \(line 2\)") as e:
+        labconfig.load(env_file=path)
     assert str(path) in str(e.value) and "hidden-value" not in str(e.value)
-
-
-def test_a_wrong_flag_in_the_shell_names_the_shell(tmp_path):
-    with pytest.raises(ValueError, match="shell environment"):
-        labconfig.load(env_file=tmp_path / "none", environ={"LANGSMITH_TRACING": "yes"})
 
 
 @pytest.mark.parametrize(
@@ -122,8 +96,8 @@ def test_a_wrong_secrets_file_is_refused_naming_it_and_no_value(tmp_path, entry)
 
 
 def test_an_undeclared_secret_in_the_env_file_is_refused(tmp_path):
-    with pytest.raises(ValueError, match="unknown name.*NEW_PASSWORD"):
-        labconfig.load(env_file=env(tmp_path, "NEW_PASSWORD=x\n"), environ={})
+    with pytest.raises(ValueError, match="only secrets.*NEW_PASSWORD"):
+        labconfig.load(env_file=env(tmp_path, "NEW_PASSWORD=x\n"))
 
 
 def render(path: Path, monkeypatch) -> dict:
@@ -136,29 +110,25 @@ def render(path: Path, monkeypatch) -> dict:
     }
 
 
-def test_an_env_file_with_every_old_line_renders_what_a_secrets_only_one_does(tmp_path, monkeypatch):
-    """The old `.env` repeated every port and setting; the objects of the cluster do not change without them."""
+def test_a_secrets_only_env_file_renders_the_configuration(tmp_path, monkeypatch):
     slim = tmp_path / "slim.env"
     assert gen_env.main(["--env", str(slim)]) == 0
-    old = {k: v for k, v in DEFAULTS.items() if k not in labflipt.LIVE}
-    full = env(tmp_path, slim.read_text() + "".join(f"{k}={v}\n" for k, v in old.items()))
-    objs = render(slim, monkeypatch)
-    assert objs == render(full, monkeypatch)
-    plain = objs["ConfigMap", "lakehouse-core", "lakehouse-env"]
+    plain = render(slim, monkeypatch)["ConfigMap", "lakehouse-core", "lakehouse-env"]
     assert plain["S3_ENDPOINT"] == "http://seaweedfs-s3:8333" and "AI_LLM_PROVIDER" not in plain
 
 
-def test_a_port_override_moves_the_forwards_the_smoke_urls_and_the_overview_page(tmp_path, monkeypatch):
-    path = env(tmp_path, "PORT_TRINO=19000\nPORT_PORTAL=19001\nPORT_SUPERSET=19002\n")
-    monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(path))
+def test_a_port_moved_in_flipt_moves_the_forwards_the_smoke_urls_and_the_overview_page(tmp_path, monkeypatch, flipt):
+    flipt["host-ports", "PORT_TRINO"] = "19000"
+    flipt["host-ports", "PORT_PORTAL"] = "19001"
+    flipt["host-ports", "PORT_SUPERSET"] = "19002"
+    full = tmp_path / "full.env"
+    assert gen_env.main(["--env", str(full)]) == 0
+    monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(full))
     cluster = k8s.Cluster()
     tables = cluster.ports()
     hosts = {hp for _, _, hp, _ in k8s.forward_plan(tables, ["core"])}
     assert {19000, 19001} <= hosts and 8090 not in hosts
     assert k8s.Smoke(cluster, ["core"]).url("trino") == "http://localhost:19000"
     assert 19002 in {s["port"] for s in catalogue(ROOT, tables)["services"]}
-    full = tmp_path / "full.env"
-    assert gen_env.main(["--env", str(full)]) == 0
-    full.write_text(full.read_text() + path.read_text())
     proxy = render(full, monkeypatch)["ConfigMap", "lakehouse-core", "portal"]
     assert "19001" in proxy["nginx.conf"]  # the page is served for the port the browser uses

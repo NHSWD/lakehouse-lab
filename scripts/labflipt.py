@@ -1,8 +1,8 @@
 """The host's side of Flipt (ADR-0018): what `make up` seeds and what every host script reads back.
 
-The files of deploy/ seed Flipt; once a flag exists, Flipt's value replaces the file's. `scripts/labconfig.py` layers
-`.env` and the shell on top. A Flipt that is not installed or cannot be reached leaves the files in charge, and
-`FLIPT=off` does the same on purpose. Stdlib only.
+The files of deploy/ only seed flags that Flipt does not have yet. An installed Flipt that cannot be read is an error:
+nothing stands in for it. The files are read in its place only where there is no Flipt at all (first install, CI).
+Stdlib only.
 """
 
 from __future__ import annotations
@@ -10,7 +10,6 @@ from __future__ import annotations
 import contextlib
 import copy
 import json
-import os
 import re
 import subprocess
 import sys
@@ -26,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves 
 
 import labconfig  # noqa: E402
 from gen_env import expand_ports, load_ports  # noqa: E402
+from kube import encryption  # noqa: E402
 from kube.common import CONTEXT, ns  # noqa: E402
 
 GROUPS = "deploy/config/flipt/groups.toml"
@@ -50,7 +50,7 @@ class Unreachable(Exception):
 
 @dataclass(frozen=True)
 class Reading:
-    """state: off (FLIPT=off), absent (not installed), unreachable, or ok; values: (group, flag) -> its value."""
+    """state: absent (no lab, or a first install) or ok; values: (group, flag) -> its value."""
 
     state: str
     values: Mapping[tuple[str, str], str] = field(default_factory=dict)
@@ -104,9 +104,9 @@ def _about(source: str, effect: str, what: str) -> str:
     )
 
 
-def declared(root: Path, seeds: Mapping[str, str] | None = None) -> list[tuple[dict, dict[str, dict]]]:
+def declared(root: Path) -> list[tuple[dict, dict[str, dict]]]:
     """(group, name -> flag) of every group of groups.toml: all of settings.toml, ports.toml and budgets.toml, from the
-    files alone, so no secret can get in. `seeds` replaces port defaults (the PORT_ lines of an older `.env`)."""
+    files alone, so no secret can get in. They only seed: a flag Flipt already has keeps its value."""
     settings, flags = labconfig.read_settings(root)
     ports = port_values(root)
     budgets = file_budgets(root)
@@ -140,7 +140,6 @@ def declared(root: Path, seeds: Mapping[str, str] | None = None) -> list[tuple[d
         if kind := group.get("ports"):
             for name, value in ports[kind].items():
                 if kind == "host":
-                    value = (seeds or {}).get(name) or value
                     found[name] = one(value, "ports.toml", f"Host port {name}.")
                 else:
                     what = f"Container port {name}. The charts fix it: make up refuses any other value."
@@ -213,15 +212,13 @@ def connect(container_port: int) -> Iterator[str]:
 
 
 def running_port(run=run_command) -> int | None:
-    """The container port of the installed Flipt, or None when it is not installed (or there is no cluster). Unreachable
-    if a running cluster cannot say which."""
+    """The container port of the installed Flipt. None only where there is no Flipt yet: no lab, or a first install."""
     jsonpath = "jsonpath={.spec.template.spec.containers[0].ports[0].containerPort}"
     command = ["kubectl", "--context", CONTEXT, "-n", ns("core"), "get", "statefulset", "flipt", "--ignore-not-found"]
     rc, out, err = run([*command, "--request-timeout=10s", "-o", jsonpath], None, 30)
     if rc:
-        probe = ["kubectl", "--context", CONTEXT, "get", "--raw", "/version", "--request-timeout=10s"]
-        if run(probe, None, 30)[0] == 0:  # the cluster is up, so Flipt may well be installed
-            raise Unreachable(err.strip()[-200:])
+        if (encryption.minikube_home() / "profiles" / CONTEXT / "config.json").exists():
+            raise Unreachable(f"the cluster does not answer (is minikube stopped?): {err.strip()[-200:]}")
         return None
     return int(out) if out.strip().isdigit() else None
 
@@ -245,30 +242,26 @@ def evaluate(request: Request, groups: list[dict]) -> dict[tuple[str, str], str]
 
 
 def fetch(root: Path, run=run_command, connect=connect) -> Reading:
+    """What Flipt holds. Nothing stands in for one that cannot be read: that is an error."""
     command = ["kubectl", "--context", CONTEXT, "-n", ns("core"), "rollout", "status", "statefulset/flipt"]
     try:
         port = running_port(run)
         if port is None:
             return Reading("absent")
-        rc, _, err = run([*command, "--timeout=90s"], None, 120)
+        rc, _, err = run([*command, "--timeout=300s"], None, 330)
         if rc:
             raise Unreachable(err.strip()[-200:])
         with connect(port) as base:
             return Reading("ok", evaluate(http_request(base), read_groups(root)))
     except Unreachable as e:
-        print(
-            f"WARNING: Flipt is installed but cannot be reached ({e}).\n"
-            "WARNING: using the files of deploy/: what was changed in the Flipt UI is NOT applied.",
-            file=sys.stderr,
-            flush=True,
-        )
-        return Reading("unreachable")
+        raise labconfig.ConfigError(
+            f"cannot read Flipt: {e}. Nothing was changed, and nothing stands in for it. "
+            'See docs/runbooks/k8s.md, "Flipt"'
+        ) from e
 
 
 def reading(root: Path = labconfig.ROOT) -> Reading:
     """What Flipt holds, asked once per process (`forget()` asks again)."""
-    if os.environ.get("FLIPT", "").lower() == "off":
-        return Reading("off")
     with _lock:
         if root not in _cache:
             _cache[root] = fetch(root)
@@ -287,7 +280,8 @@ def _refuse(root: Path, group: str, key: str, why: str) -> labconfig.ConfigError
     port = port_values(root)["host"].get("PORT_FLIPT")
     return labconfig.ConfigError(
         f"invalid value in Flipt, group {group}, flag {key}: {why}. Change it in the Flipt UI "
-        f"(http://localhost:{port}, group switcher top left), or run with FLIPT=off to use the files of deploy/"
+        f"(http://localhost:{port}, group switcher top left); if its sign-in is broken, through its API: "
+        'docs/runbooks/k8s.md, "Flipt"'
     )
 
 
@@ -380,6 +374,9 @@ def budgets(root: Path, found: Reading | None = None) -> dict:
                 number = int(value) if whole else float(value)
             except ValueError:
                 number = -1
+            if table in ("profiles", "k8s.requests") and name == "core" and 0 < number < node[name]:
+                why = f"core runs Flipt, which must be able to start: at least {node[name]}"
+                raise _refuse(root, group["key"], name, why)
             if not 0 < number < 1_000_000:
                 raise _refuse(root, group["key"], name, f"a positive {'whole ' if whole else ''}number")
             node[name] = int(number) if number == int(number) else number

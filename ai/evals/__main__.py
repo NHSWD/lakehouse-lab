@@ -28,8 +28,12 @@ ROOT = Path(__file__).resolve().parents[2]
 def load_env() -> None:
     from scripts import labconfig
 
+    declared = labconfig.defaults(ROOT)  # ports and settings are Flipt's: they replace what the shell holds
     for k, v in labconfig.load(ROOT, derived=False).items():  # derived values are for pods (cluster addresses)
-        os.environ.setdefault(k, v)
+        if k in declared:
+            os.environ[k] = v
+        else:
+            os.environ.setdefault(k, v)
 
 
 @contextmanager
@@ -37,10 +41,12 @@ def flipt_url() -> Iterator[None]:
     """Let the flags be read from the cluster's Flipt, through a port-forward of its own (ADR-0018)."""
     from scripts import labconfig
 
-    labflipt = labconfig.labflipt()
-    if "FLIPT_URL" in os.environ or labflipt.reading(ROOT).state != "ok":
+    if "FLIPT_URL" in os.environ:
         yield
         return
+    labflipt = labconfig.labflipt()
+    if labflipt.reading(ROOT).state != "ok":  # raises where an installed Flipt cannot be read
+        raise labconfig.ConfigError("there is no Flipt to read the flags from: run make up")
     with labflipt.connect(int(os.environ["CPORT_FLIPT"])) as url:
         os.environ["FLIPT_URL"] = url
         try:

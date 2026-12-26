@@ -1,5 +1,5 @@
 # Non-secret settings and flags, read by scripts/labconfig.py. Ports are in deploy/ports.toml, secrets are declared in deploy/secrets.toml.
-# `.env` or the shell may override any name here. Endpoints are for clients inside the cluster network; host runs
+# These values only seed a Flipt that does not have them yet (ADR-0018); afterwards Flipt's value is in force. Endpoints are for clients inside the cluster network; host runs
 # (for example `python -m ingestion`) set S3_ENDPOINT=http://127.0.0.1:<PORT_SEAWEEDFS_S3> themselves.
 # ${CPORT_<NAME>} is replaced by that [container] port of ports.toml.
 

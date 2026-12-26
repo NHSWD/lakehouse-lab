@@ -1,8 +1,7 @@
 """The three flags the services read while they run (ADR-0018). The one module that knows the flag product.
 
-A value set in the environment wins (CI and host runs). Otherwise Flipt is asked through OpenFeature at `FLIPT_URL`,
-every time, so a change in its UI needs no restart. Without `FLIPT_URL`, or when Flipt cannot be reached, the answer is
-the safe one: provider `ollama`, tracing off, telemetry off.
+Flipt alone decides them: it is asked through OpenFeature at `FLIPT_URL`, every time, so a change in its UI needs no
+restart. The environment is not read and there is no default: when Flipt cannot be read, `FlagsUnavailable` is raised.
 """
 
 from __future__ import annotations
@@ -11,7 +10,6 @@ import os
 from collections.abc import Mapping
 from functools import lru_cache
 
-PROVIDERS = ("ollama", "anthropic", "fake")
 TIMEOUT_SECONDS = 2.0
 
 
@@ -25,35 +23,34 @@ def _client(url: str, namespace: str):
     return api.get_client(namespace)
 
 
-def _evaluate(env: Mapping[str, str], namespace: str, flag: str, default):
+class FlagsUnavailable(RuntimeError):
+    """Flipt could not be read, so nothing is decided."""
+
+
+def _read(env: Mapping[str, str] | None, namespace: str, flag: str, kind: type):
+    env = os.environ if env is None else env
     url = env.get("FLIPT_URL")
     if not url:
-        return default
+        raise FlagsUnavailable(f"cannot read flag {namespace}/{flag}: FLIPT_URL is not set, no Flipt to ask")
     from openfeature.evaluation_context import EvaluationContext
 
     client = _client(url, namespace)
-    get = client.get_boolean_value if isinstance(default, bool) else client.get_string_value
-    return get(flag, default, EvaluationContext(targeting_key="lab"))
+    get = client.get_boolean_details if kind is bool else client.get_string_details
+    details = get(flag, kind(), EvaluationContext(targeting_key="lab"))
+    if details.error_code:
+        raise FlagsUnavailable(
+            f"cannot read flag {namespace}/{flag} from Flipt at {url}: {details.error_code} {details.error_message}"
+        )
+    return details.value
 
 
 def provider(env: Mapping[str, str] | None = None) -> str:
-    env = os.environ if env is None else env
-    if explicit := env.get("AI_LLM_PROVIDER"):
-        return explicit.lower()
-    value = _evaluate(env, "ai", "AI_LLM_PROVIDER", "ollama")
-    return value if value in PROVIDERS else "ollama"
-
-
-def _switch(env: Mapping[str, str] | None, namespace: str, flag: str) -> bool:
-    env = os.environ if env is None else env
-    if explicit := env.get(flag):
-        return explicit.lower() == "true"
-    return _evaluate(env, namespace, flag, False) is True
+    return _read(env, "ai", "AI_LLM_PROVIDER", str).lower()
 
 
 def tracing(env: Mapping[str, str] | None = None) -> bool:
-    return _switch(env, "ai", "LANGSMITH_TRACING")
+    return _read(env, "ai", "LANGSMITH_TRACING", bool) is True
 
 
 def dlt_telemetry(env: Mapping[str, str] | None = None) -> bool:
-    return _switch(env, "pipelines", "RUNTIME__DLTHUB_TELEMETRY")
+    return _read(env, "pipelines", "RUNTIME__DLTHUB_TELEMETRY", bool) is True

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""`make config`: a local page to change the host ports of deploy/ports.toml. Stdlib only.
+"""`make config`: a local page to change the host ports that Flipt holds (ADR-0018). Stdlib only.
 
-Save writes `PORT_<NAME>` lines into the env file (LAKEHOUSE_ENV_FILE, by default .env) and nothing else.
+Save writes to Flipt and nothing else; without a Flipt it saves nothing. The env file (LAKEHOUSE_ENV_FILE, by default
+.env) is only read, for the Flipt token.
 Apply takes the stack lock, runs `make up` for the installed profiles and then governance/apply_realm.py.
 
 The server listens on 127.0.0.1 only. Every /api request needs the token of this start (in the fragment of the printed
@@ -17,10 +18,8 @@ import os
 import secrets
 import signal
 import socket
-import stat
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import tomllib
@@ -34,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # `python3 -I` leaves 
 import doctor  # noqa: E402
 import labconfig  # noqa: E402
 import labflipt  # noqa: E402
-from gen_env import ASSIGN, port_var, read_values  # noqa: E402
+from gen_env import port_var  # noqa: E402
 from kube.cluster import Cluster  # noqa: E402
 from kube.common import SUPPORTED, Refused, ns  # noqa: E402
 from kube.forward import forward_plan, listening, spawn  # noqa: E402
@@ -45,6 +44,7 @@ PAGE = ROOT / "scripts" / "config_page.html"
 MAX_BODY = 16 * 1024
 PROFILES = tuple(p for p in SUPPORTED if p != "cert-manager")
 KEYCLOAK_WAIT_SECONDS = 300
+FORWARD_CHECKS = 5  # looks at Keycloak's port that may find another owner before the realm is given up
 
 
 class Invalid(Exception):
@@ -107,25 +107,21 @@ class Ports:
         self.connect = labflipt.connect
 
     def rows(self) -> list[dict]:
-        """One row per host port: default, `.env` override, shell override and the value in effect."""
+        """One row per host port: default, the value Flipt holds and the value in effect."""
         tables, native = port_tables(self.root)
-        labconfig.overrides(self.root, self.env_file, self.environ)  # an env file the loader refuses is refused here
-        file = read_values(self.env_file.read_text()) if self.env_file.exists() else {}
+        labconfig.env_secrets(self.root, self.env_file)  # an env file the loader refuses is refused here
         stored = self.stored()
         rows = []
         for profile, table in tables.items():
             for name, default in table.items():
-                var = port_var(name)
-                override = int(file[var]) if file.get(var) else stored.get(var)
-                shell = int(self.environ[var]) if self.environ.get(var) else None
+                override = stored.get(port_var(name))
                 rows.append(
                     {
                         "profile": profile,
                         "name": name,
                         "default": default,
                         "override": override,
-                        "shell": shell,
-                        "port": shell or override or default,
+                        "port": override or default,
                         "editable": True,
                     }
                 )
@@ -136,7 +132,6 @@ class Ports:
                     "name": name,
                     "default": default,
                     "override": None,
-                    "shell": None,
                     "port": default,
                     "editable": False,
                 }
@@ -155,7 +150,7 @@ class Ports:
             return None
         if state == "unknown":
             return f"could not check whether port {port} is free"
-        tables = labconfig.port_tables(self.root, labconfig.load(self.root, self.env_file, self.environ))
+        tables = labconfig.port_tables(self.root, labconfig.load(self.root, self.env_file))
         plan = forward_plan(tables, PROFILES)
         holder = lab_forward(port, plan, self.runner)
         if holder:
@@ -169,7 +164,7 @@ class Ports:
         return f"port {port} is already in use" + (f" by {owner}" if owner else "")
 
     def plan_changes(self, changes: dict) -> dict[str, int | None]:
-        """`PORT_<NAME>` -> new value (None: remove the line) for `changes` (name -> port, or None to reset).
+        """`PORT_<NAME>` -> new value (None: the file's port) for `changes` (name -> port, or None to reset).
 
         Raises `Invalid` with every refused port; then nothing is to be written.
         """
@@ -189,9 +184,6 @@ class Ports:
             if value == row["port"]:
                 continue
             if value is None and row["override"] is None:
-                continue
-            if row["shell"] is not None:
-                errors[name] = f"{port_var(name)} is set in the shell, which overrides the env file: unset it first"
                 continue
             new = row["default"] if value is None else value
             writes[port_var(name)] = None if new == row["default"] else new
@@ -213,27 +205,23 @@ class Ports:
         return writes
 
     def save(self, changes: dict) -> list[str]:
-        """Check and write `changes`, to Flipt where it is installed and to the env file otherwise; returns the names
-        of the variables written or removed."""
+        """Check and write `changes` to Flipt; returns the names of the variables set."""
         if not self.env_file.exists():
             raise Invalid({"": f"no env file at {self.env_file}: run make up, or set LAKEHOUSE_ENV_FILE"})
         labflipt.forget()
-        state = labflipt.reading(self.root).state
-        if state == "unreachable":
-            raise Invalid({"": "Flipt is installed but cannot be reached: nothing was saved. Run make up first"})
+        try:
+            state = labflipt.reading(self.root).state
+        except ValueError as e:
+            raise Invalid({"": f"{e}. Nothing was saved"}) from e
+        if state != "ok":
+            raise Invalid({"": "there is no Flipt yet: run make up first. Nothing was saved"})
         writes = self.plan_changes(changes)
-        if not writes:
-            return []
-        if state == "ok":
+        if writes:
             self.save_to_flipt(writes)
-            writes_to_file = dict.fromkeys(writes)  # a line left in the env file would override Flipt
-        else:
-            writes_to_file = writes
-        write_env(self.env_file, writes_to_file)
         return sorted(writes)
 
     def save_to_flipt(self, writes: dict[str, int | None]) -> None:
-        values = labconfig.load(self.root, self.env_file, self.environ)
+        values = labconfig.load(self.root, self.env_file)
         defaults = labflipt.port_values(self.root)["host"]
         group = next(g["key"] for g in labflipt.read_groups(self.root) if g.get("ports") == "host")
         try:
@@ -245,51 +233,6 @@ class Ports:
             raise Invalid({"": f"Flipt refused the change: {e}"}) from e
         finally:
             labflipt.forget()
-
-
-def rewrite(text: str, writes: dict[str, int | None]) -> str:
-    """`text` with the lines of the names in `writes` replaced or removed; every other line is kept byte for byte."""
-    lines = text.splitlines(keepends=True)
-    at: dict[str, list[int]] = {}
-    for i, line in enumerate(lines):
-        m = ASSIGN.match(line.rstrip("\r\n"))
-        if m and m.group(1) in writes:
-            at.setdefault(m.group(1), []).append(i)
-    newline = "\r\n" if "\r\n" in text else "\n"
-    added = []
-    for name, value in writes.items():
-        found = at.get(name, [])
-        for i in found:
-            lines[i] = ""
-        if value is None:
-            continue
-        if found:  # where the assignment in effect was: the last one wins
-            lines[found[-1]] = f"{name}={value}{newline}"
-        else:
-            added.append(f"{name}={value}{newline}")
-    out = "".join(lines)
-    if added and out and not out.endswith(("\n", "\r")):
-        out += newline
-    return out + "".join(added)
-
-
-def write_env(env_file: Path, writes: dict[str, int | None]) -> None:
-    """Replace the env file in one step, with its mode; a half-written file of secrets is never left behind."""
-    target = env_file.resolve()  # a symlinked .env stays a symlink
-    mode = stat.S_IMODE(target.stat().st_mode)
-    with open(target, newline="") as f:
-        text = rewrite(f.read(), writes)
-    fd, tmp = tempfile.mkstemp(prefix=".env.tmp-", dir=target.parent)  # 0600
-    try:
-        with os.fdopen(fd, "w", newline="") as f:
-            f.write(text)
-        os.chmod(tmp, mode)
-        os.replace(tmp, target)
-    finally:
-        Path(tmp).unlink(missing_ok=True)
-
-
-# ---------------------------------------------------------------- apply
 
 
 def run_command(argv: list[str], env: dict[str, str]) -> int:
@@ -394,7 +337,7 @@ class Apply:
         tables = self.cluster.ports()
         plan = [f for f in forward_plan(tables, ["governance"]) if f[1] == "keycloak"]
         namespace, svc, port, cport = plan[0]
-        forward = None
+        forward, strangers = None, 0
         try:
             end = time.monotonic() + KEYCLOAK_WAIT_SECONDS
             while True:
@@ -403,11 +346,14 @@ class Apply:
                     self.sleep(1)
                 # the realm is applied with the admin password: only ever to this lab's forward
                 if self.listening(port):
+                    # make forward restarts its forwards while pods are replaced, so one look may find no owner
                     if lab_forward(port, plan, self.ports.runner) != (svc, cport):
-                        raise Refused(
-                            f"port {port} of Keycloak is in use by another program: the realm was not applied"
-                        )
-                    if self.answers(port):
+                        strangers += 1
+                        if strangers >= FORWARD_CHECKS:
+                            raise Refused(
+                                f"port {port} of Keycloak is in use by another program: the realm was not applied"
+                            )
+                    elif self.answers(port):
                         break
                 if time.monotonic() > end:
                     raise Refused(f"Keycloak did not answer on port {port}: the realm was not applied")
