@@ -305,7 +305,8 @@ class Apply:
         if not self.busy.acquire(blocking=False):
             return False
         self.status = {"running": True, "ok": None, "message": "taking the stack lock"}
-        self.thread = threading.Thread(target=self._run)
+        # not a daemon, although the request thread that calls this is one: the exit must wait for the lock's release
+        self.thread = threading.Thread(target=self._run, daemon=False)
         self.thread.start()
         return True
 
@@ -384,7 +385,7 @@ class Apply:
                 raise Refused("applying the realm failed: see the terminal of make config")
         finally:
             if forward is not None:
-                forward.terminate()
+                forward.kill()  # not terminate(): one started after a signal may inherit that SIGTERM is ignored
                 forward.wait()
 
 
@@ -503,14 +504,20 @@ class Handler(BaseHTTPRequestHandler):
             self.server.apply.busy.release()
 
 
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
 def interrupt(*_) -> None:
+    """The first of STOP_SIGNALS stops the server; later ones must not end the wait for a running Apply."""
+    for sig in STOP_SIGNALS:
+        signal.signal(sig, signal.SIG_IGN)
     raise KeyboardInterrupt
 
 
 def main() -> int:
     ports = Ports()
     server = Server(ports, Apply(ports))
-    for sig in (signal.SIGTERM, signal.SIGHUP):
+    for sig in STOP_SIGNALS:
         signal.signal(sig, interrupt)
     print(f"ports of {ports.env_file}\nopen {server.url}\nCtrl-C stops", flush=True)
     try:
@@ -518,7 +525,6 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        signal.signal(signal.SIGINT, signal.SIG_IGN)  # a second Ctrl-C must not keep the stack lock
         server.server_close()
         if server.apply.thread is not None:
             server.apply.thread.join()

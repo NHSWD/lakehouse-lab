@@ -145,9 +145,17 @@ async function save(changes) {
 
 $("save").addEventListener("click", () => {
   const changes = {};
+  const invalid = [];
   for (const input of document.querySelectorAll("input[data-name]")) {
+    $("error-" + input.dataset.name).textContent = "";
+    // text that is no number also reads as "", which would remove the override
+    if (input.validity.badInput) {
+      $("error-" + input.dataset.name).textContent = "not a number";
+      invalid.push(input.dataset.name);
+    }
     if (input.value !== input.dataset.was) changes[input.dataset.name] = input.value === "" ? null : Number(input.value);
   }
+  if (invalid.length) return say("Nothing was saved. Not a number: " + invalid.join(", "), false);
   save(changes);
 });
 

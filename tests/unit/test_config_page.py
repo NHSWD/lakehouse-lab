@@ -1,8 +1,12 @@
 import errno
 import http.client
 import json
+import signal
 import stat
+import subprocess
+import sys
 import threading
+import time
 from pathlib import Path
 from unittest import mock
 
@@ -182,7 +186,7 @@ class Forward:
     def poll(self):
         return None
 
-    def terminate(self):
+    def kill(self):
         self.stopped = True
 
     def wait(self):
@@ -272,6 +276,66 @@ def test_two_applies_cannot_run_at_once(env_file):
     apply.thread.join()
     assert apply.start()
     apply.thread.join()
+
+
+# `main()` with an Apply that only waits, then leaves a mark where the real one releases the stack lock
+SIGNALLED = """
+import sys, time
+from pathlib import Path
+from scripts import config_page as cp
+
+def apply(self):
+    try:
+        Path(sys.argv[1], "started").touch()
+        time.sleep(2)
+    finally:
+        Path(sys.argv[1], "released").touch()
+    return "done"
+
+cp.Apply.apply = apply
+sys.exit(cp.main())
+"""
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        (signal.SIGHUP, signal.SIGHUP),
+        (signal.SIGTERM, signal.SIGTERM),
+        (signal.SIGINT, signal.SIGTERM),
+        (signal.SIGINT, signal.SIGINT),
+    ],
+)
+def test_signals_during_an_apply_do_not_stop_the_release_of_the_lock(tmp_path, first, second):
+    process = subprocess.Popen(
+        [sys.executable, "-u", "-c", SIGNALLED, str(tmp_path)],
+        cwd=ROOT,
+        env={"LAKEHOUSE_ENV_FILE": str(tmp_path / ".env"), "PATH": "/usr/bin:/bin"},
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        process.stdout.readline()  # "ports of ..."
+        url = process.stdout.readline().split()[1]
+        address, token = url.removeprefix("http://").split("/#")
+        c = http.client.HTTPConnection(address, timeout=10)
+        headers = {"Origin": f"http://{address}", "X-Token": token}
+        c.request("POST", "/api/apply", "{}", headers)  # from a request thread, as on the page
+        assert c.getresponse().status == 202
+        c.close()
+        end = time.monotonic() + 10
+        while not (tmp_path / "started").exists():
+            assert time.monotonic() < end
+            time.sleep(0.05)
+        process.send_signal(first)
+        time.sleep(0.3)
+        process.send_signal(second)
+        assert process.wait(20) == 0
+        assert (tmp_path / "released").exists()
+    finally:
+        process.kill()
+        process.wait()
+        process.stdout.close()
 
 
 def test_installed_profiles_are_those_with_a_release():
