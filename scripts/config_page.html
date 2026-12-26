@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>lakehouse-lab: host ports</title>
+<style nonce="__NONCE__">
+  body { font: 14px system-ui, sans-serif; margin: 2rem auto; max-width: 52rem; padding: 0 1rem; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: .3rem .6rem; border-bottom: 1px solid #ddd; }
+  th.profile { padding-top: 1.2rem; }
+  input { width: 6rem; }
+  .bad { color: #b00020; }
+  .good { color: #0a6b2d; }
+  .actions { margin: 1rem 0; display: flex; gap: .6rem; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #111; color: #eee; }
+    th, td { border-color: #333; }
+    .bad { color: #ff8a9a; }
+    .good { color: #7ddc9a; }
+  }
+</style>
+</head>
+<body>
+<h1>Host ports</h1>
+<p>Save writes <code>PORT_&lt;NAME&gt;</code> lines into the env file. Apply runs <code>make up</code> for the installed
+profiles and updates the Keycloak sign-in addresses; then restart <code>make forward</code>.</p>
+<div class="actions">
+  <button id="save">Save</button>
+  <button id="apply">Apply</button>
+</div>
+<p id="message" role="status"></p>
+<table>
+  <thead><tr><th>Name</th><th>Default</th><th>Override</th><th>Port</th><th></th></tr></thead>
+  <tbody id="ports"></tbody>
+</table>
+<script nonce="__NONCE__">
+"use strict";
+const token = location.hash.slice(1);
+const $ = (id) => document.getElementById(id);
+let running = false;
+
+function say(text, good) {
+  $("message").textContent = text;
+  $("message").className = good === undefined ? "" : good ? "good" : "bad";
+}
+
+async function api(path, body) {
+  const options = { headers: { "X-Token": token } };
+  if (body !== undefined) {
+    options.method = "POST";
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  const answer = await fetch(path, options);
+  return { status: answer.status, data: await answer.json() };
+}
+
+function cell(row, content, tag = "td") {
+  const element = document.createElement(tag);
+  element.append(content);
+  row.append(element);
+  return element;
+}
+
+function draw(ports) {
+  const body = $("ports");
+  body.replaceChildren();
+  let profile = "";
+  for (const port of ports) {
+    if (port.profile !== profile) {
+      profile = port.profile;
+      const head = document.createElement("tr");
+      const title = cell(head, profile, "th");
+      title.colSpan = 5;
+      title.className = "profile";
+      body.append(head);
+    }
+    const row = document.createElement("tr");
+    cell(row, port.name);
+    cell(row, String(port.default));
+    cell(row, port.shell !== null ? port.shell + " (shell)" : port.override !== null ? String(port.override) : "");
+    const input = document.createElement("input");
+    input.type = "number";
+    input.value = port.port;
+    input.dataset.name = port.name;
+    input.dataset.was = port.port;
+    input.disabled = !port.editable || port.shell !== null;
+    input.setAttribute("aria-label", "port of " + port.name);
+    const where = cell(row, input);
+    const error = document.createElement("div");
+    error.className = "bad";
+    error.id = "error-" + port.name;
+    where.append(error);
+    const last = cell(row, "");
+    if (port.editable && port.override !== null) {
+      const reset = document.createElement("button");
+      reset.textContent = "Reset";
+      reset.addEventListener("click", () => save({ [port.name]: null }));
+      last.append(reset);
+    }
+    body.append(row);
+  }
+}
+
+async function load() {
+  const { status, data } = await api("/api/state");
+  if (status !== 200) return say(data.error, false);
+  draw(data.ports);
+  if (data.error) say(data.error, false);
+  follow(data.apply);
+}
+
+function follow(apply) {
+  running = apply.running;
+  $("apply").disabled = $("save").disabled = running;
+  if (apply.message) say(apply.message, apply.ok === null ? undefined : apply.ok);
+  if (running) setTimeout(poll, 2000);
+}
+
+async function poll() {
+  try {
+    const { status, data } = await api("/api/state");
+    if (status !== 200) return say(data.error, false);
+    follow(data.apply);
+  } catch {
+    say("make config does not answer", false);
+  }
+}
+
+async function save(changes) {
+  for (const element of document.querySelectorAll("[id^=error-]")) element.textContent = "";
+  const { status, data } = await api("/api/save", { changes });
+  if (status === 422) {
+    for (const [name, reason] of Object.entries(data.errors)) {
+      const target = $("error-" + name);
+      if (target) target.textContent = reason;
+    }
+    return say("Nothing was saved. " + Object.entries(data.errors).map(([n, r]) => (n ? n + ": " : "") + r).join("; "), false);
+  }
+  if (status !== 200) return say(data.error, false);
+  const state = await api("/api/state");
+  draw(state.data.ports);
+  say(data.written.length ? "Saved " + data.written.join(", ") + ". Press Apply to use it." : "Nothing to save.", true);
+}
+
+$("save").addEventListener("click", () => {
+  const changes = {};
+  const invalid = [];
+  for (const input of document.querySelectorAll("input[data-name]")) {
+    $("error-" + input.dataset.name).textContent = "";
+    // text that is no number also reads as "", which would remove the override
+    if (input.validity.badInput) {
+      $("error-" + input.dataset.name).textContent = "not a number";
+      invalid.push(input.dataset.name);
+    }
+    if (input.value !== input.dataset.was) changes[input.dataset.name] = input.value === "" ? null : Number(input.value);
+  }
+  if (invalid.length) return say("Nothing was saved. Not a number: " + invalid.join(", "), false);
+  save(changes);
+});
+
+$("apply").addEventListener("click", async () => {
+  const { status, data } = await api("/api/apply", {});
+  if (status !== 202) return say(data.error, false);
+  follow({ running: true, ok: null, message: "starting" });
+});
+
+load();
+</script>
+</body>
+</html>
