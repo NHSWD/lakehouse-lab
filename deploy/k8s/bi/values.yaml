@@ -43,6 +43,8 @@ workloads:
     env:
       - {name: CUBEJS_DEV_MODE, value: "false"}
       - {name: CUBEJS_TELEMETRY, value: "false"}
+      # cookies ignore the port, so every UI on localhost adds to this header; Node stops at 16 KiB
+      - {name: NODE_OPTIONS, value: --max-http-header-size=32768}
       - {name: CUBEJS_CACHE_AND_QUEUE_DRIVER, value: memory}
       - {name: CUBEJS_API_SECRET, valueFrom: {secretKeyRef: {name: lakehouse-cube, key: CUBE_API_SECRET}}}
       - {name: CUBEJS_PG_SQL_PORT, value: "15432"}
