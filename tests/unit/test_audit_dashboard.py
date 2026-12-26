@@ -40,13 +40,14 @@ def abort(status, message):
 @pytest.fixture
 def superset_config(monkeypatch):
     """The image's settings file, run without Superset (only FAB's constant is needed to import it)."""
-    fake(monkeypatch, "flask", abort=abort, g=None, has_request_context=None, request=None)
+    unused = dict.fromkeys(["g", "has_request_context", "request", "redirect", "session", "url_for"])
+    fake(monkeypatch, "flask", abort=abort, **unused)
     fake(monkeypatch, "flask_appbuilder")
     fake(monkeypatch, "flask_appbuilder.security")
     fake(monkeypatch, "flask_appbuilder.security.manager", AUTH_OAUTH=4)
     for name in (
         "SUPERSET_SECRET_KEY SUPERSET_DB_PASSWORD SUPERSET_DB_HOST SUPERSET_DB_PORT SUPERSET_DB_NAME KEYCLOAK_REALM "
-        "KEYCLOAK_PUBLIC_URL KEYCLOAK_INTERNAL_URL KEYCLOAK_CLIENT_SUPERSET_SECRET"
+        "KEYCLOAK_PUBLIC_URL KEYCLOAK_INTERNAL_URL KEYCLOAK_CLIENT_SUPERSET_SECRET PORT_PORTAL"
     ).split():
         monkeypatch.setenv(name, name.lower())
     module = types.ModuleType("superset_config")

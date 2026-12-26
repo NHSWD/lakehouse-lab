@@ -41,7 +41,7 @@ def main() -> None:
     target.write_text(auth_secrets(os.environ))
     os.chdir(HOME)  # Streamlit looks for .streamlit/secrets.toml in the working directory
     port = os.environ["CPORT_CHAT"]
-    app = str(Path(__file__).resolve().parent / "app.py")
+    app = str(Path(__file__).resolve().parent / "server.py")
     os.execvp(
         sys.executable,
         [sys.executable, "-m", "streamlit", "run", app, "--server.address=0.0.0.0", f"--server.port={port}",

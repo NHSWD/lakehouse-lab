@@ -11,6 +11,8 @@ COPY requirements.txt /tmp/requirements.txt
 RUN pip install --require-hashes -r /tmp/requirements.txt && rm /tmp/requirements.txt
 # no news fetched from the internet
 RUN jupyter labextension disable "@jupyterlab/apputils-extension:announcements"
+# logout goes to "sign out everywhere"
+COPY jupyter_server_config.py /etc/jupyter/jupyter_server_config.py
 
 USER jupyter
 RUN mkdir /home/jupyter/work

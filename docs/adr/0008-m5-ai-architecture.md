@@ -66,6 +66,12 @@ provider, and has an active upstream. Keep claims small: the auth cookie is capp
 and a `roles` mapper in the ID token (G5). Host port **8501**, bound to 127.0.0.1. Fallback: Chainlit 2.12 with the Generic OAuth provider.
 **P6/AI2 spike the login against the real realm first** [U].
 
+**Amendment, 2026-12-26 (#449, ADR-0017):** the page calls `st.login()` by itself and "Log out" ends on the sign-out page.
+Streamlit offers neither a failed-sign-in signal nor another logout target, so `streamlit run` now serves
+`apps/chat/server.py`, an `st.App` with one ASGI middleware (`signin.py`): a callback that leaves no user sets a
+60-second cookie, on which the page shows the error instead of signing in again, and `/auth/logout` redirects to the
+sign-out page instead of Keycloak. It depends on Streamlit's route and cookie names: check them on an upgrade.
+
 ### 7. Eval bar
 `ai/evals`: about 40 golden questions with reference results from direct Trino queries on gold; the measure is execution accuracy (equal result sets).
 - **At least 70% execution accuracy** on the golden set, and **100%** on persona and adversarial cases (`regional_analyst` filtered, masked and hashed PII,

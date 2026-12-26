@@ -17,6 +17,7 @@ VALUES = {
     "POLARIS_REALM": "POLARIS",
     "PORT_KEYCLOAK": "1",
     "PORT_POLARIS_CONSOLE": "2",
+    "PORT_PORTAL": "4",
     "POLARIS_URL": "http://catalog:3",
 }
 
@@ -26,6 +27,7 @@ def test_the_configmap_points_the_browser_at_keycloak_and_nginx_at_polaris():
     config = json.loads(files["config.js"].removeprefix("window.APP_CONFIG = ").removesuffix(";\n"))
     assert config["VITE_OIDC_ISSUER_URL"] == "http://localhost:1/realms/realm"
     assert config["VITE_OIDC_REDIRECT_URI"] == "http://localhost:2/auth/callback"
+    assert config["VITE_SIGNOUT_URL"] == "http://localhost:4/signout.html"
     assert "VITE_POLARIS_API_URL" not in config  # the console asks its own origin, so Polaris needs no CORS
     assert "proxy_pass http://catalog:3/api/;" in files["nginx.conf"]
     assert "connect-src 'self' http://localhost:1;" in files["nginx.conf"]

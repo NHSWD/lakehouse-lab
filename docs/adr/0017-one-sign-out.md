@@ -34,11 +34,20 @@ app's own logout left the Keycloak session, which signed straight back in.
 - **The plant follows:** a hidden station leaves no trace, and the flows through its place join what is shown on either
   side. "Goods in" (no UI in it) is a closed box for all but `data_engineer`; "Storage and inventory" for who can use no
   UI standing in it (Polaris, SeaweedFS). dlt and Redpanda are shown to `data_engineer` only.
+- **Each UI's own sign-in and logout** (amendment, 2026-12-26, #449, PR 2 of 3):
+  - Sign-in without a click: Superset (`/login/`), Grafana (`auto_login`), the chat and the Polaris Console. Each shows a
+    failed sign-in instead of starting over (ADR-0007 s5, ADR-0008 s6, ADR-0016). Dagster and JupyterLab already went
+    straight to Keycloak through their proxies; JupyterLab still asks for its token.
+  - The logout of Superset, Grafana, the chat, the Polaris Console and JupyterLab goes to the sign-out page. JupyterLab
+    needs its own logout handler (`deploy/images/jupyter/jupyter_server_config.py`), which also drops its token cookie.
+    Dagster has no logout: use the overview page's button.
+  - Trino has `end-session-url`: its logout ends the Keycloak session, whose front-channel logout reaches the apps. The
+    realm allows the return to `/ui/logout/logout.html`.
 - The portal's files are sent with `frame-ancestors 'none'`. nginx has no backend and no secret; the sidecar has the
   client secret and the cookie secret of `oauth2-proxy-portal`.
 
 ## Consequences
-- Not covered: Trino (an `https` cookie that an `http` page cannot clear) until its token expires; OpenMetadata until PR 3;
+- Not covered by the sign-out page: Trino (an `https` cookie that an `http` page cannot clear) until its token expires; OpenMetadata until PR 3;
   tabs already open until they are reloaded.
 - Like the other proxies, the overview page's proxy does not ask Keycloak again for 10 hours: a Keycloak session ended in
   another way than a logout leaves the page open until then.

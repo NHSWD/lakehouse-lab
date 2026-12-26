@@ -35,7 +35,7 @@ CHART_TIMEOUT = 180
 
 
 def keycloak_login(page, persona: str) -> None:
-    page.goto(f"{SUPERSET}/login/keycloak?next=")
+    page.goto(f"{SUPERSET}/login/")  # goes to Keycloak by itself
     page.fill("#username", persona)
     page.fill("#password", ENV[f"KEYCLOAK_PERSONA_PASSWORD_{persona.upper()}"])
     page.click("#kc-login")

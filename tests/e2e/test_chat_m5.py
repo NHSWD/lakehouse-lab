@@ -28,8 +28,7 @@ ANSWER_TIMEOUT = 600_000  # ms: a local 7B model on the first question loads the
 
 
 def login(page, persona: str) -> None:
-    page.goto(CHAT)
-    page.get_by_role("button", name="Log in with Keycloak").click()
+    page.goto(CHAT)  # signs in by itself: the Keycloak form is next
     page.fill("#username", persona)
     page.fill("#password", ENV[f"KEYCLOAK_PERSONA_PASSWORD_{persona.upper()}"])
     page.click("#kc-login")
