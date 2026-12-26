@@ -105,3 +105,107 @@ test("a card opens towards the middle of the plant", () => {
   assert.deepEqual(plant.cardSide({ x: 90, y: 20 }, size), { up: false, side: "end" });
   assert.deepEqual(plant.cardSide({ x: 50, y: 20 }, size), { up: false, side: "middle" });
 });
+
+test("a persona gets only the UIs, deep links, endpoints and belts it can get into", () => {
+  const all = {
+    ...data,
+    zones: [],
+    fixtures: [{ id: "raw" }, { name: "no id" }],
+    planned: [],
+    services: [
+      service("spark"),
+      service("dagster", { roles: ["data_engineer"] }),
+      service("trino", { refused: ["business_user"] }),
+      service("superset", { links: [{ name: "Sales", path: "/s" }, { name: "Audit", path: "/a", roles: ["superset-audit"] }] }),
+    ],
+    endpoints: [{ id: "s3", profiles: ["core"] }, { id: "trino-api", profiles: ["core"], refused: ["business_user"] }],
+    links: [{ from: "raw", to: "spark" }, { from: "raw", to: "trino" }, { from: "trino", to: "superset" }],
+  };
+  const seen = (user) => {
+    const shown = app.forUser(all, user);
+    return {
+      services: shown.services.map((s) => s.id),
+      links: shown.services.flatMap((s) => (s.links || []).map((l) => l.name)),
+      endpoints: shown.endpoints.map((e) => e.id),
+      belts: shown.links.map((l) => `${l.from}>${l.to}`),
+    };
+  };
+  assert.deepEqual(seen({ name: "data_engineer", roles: ["data_engineer"] }), {
+    services: ["spark", "dagster", "trino", "superset"], links: ["Sales"], endpoints: ["s3", "trino-api"],
+    belts: ["raw>spark", "raw>trino", "trino>superset"]
+  });
+  assert.deepEqual(seen({ name: "business_user", roles: ["superset-audit"] }), {
+    services: ["spark", "superset"], links: ["Sales", "Audit"], endpoints: ["s3"], belts: ["raw>spark", "raw>superset"],
+  });
+  // who is signed in is unknown: only what nothing limits
+  assert.deepEqual(seen({ name: "", roles: [] }).services, ["spark", "superset"]);
+  assert.deepEqual(seen({ name: "", roles: [] }).endpoints, ["s3"]);
+  const searched = app.buildIndex(app.forUser(all, { name: "business_user", roles: [] })).map((e) => e.title);
+  assert.ok(!searched.some((title) => /dagster|trino|audit/i.test(title)));
+});
+
+// a small plant: two zones that close, a hidden station in the flows and a hub
+function plantFor(hide) {
+  const at = (id, x, y, roles) => service(id, { x, y, ...(roles ? { roles } : {}) });
+  const fixture = (id, x, y, roles) => ({ id, x, y, ...(roles ? { roles } : {}) });
+  return {
+    zones: [
+      { caption: "Goods in", x: 0, y: 100, w: 180, h: 600, closes: true, roles: ["engineer"] },
+      { caption: "Storage", x: 360, y: 373, w: 750, h: 310, closes: true },
+      { caption: "Hall, run by Dagster", of: "dagster", x: 200, y: 100, w: 1000, h: 600 },
+    ],
+    fixtures: [
+      fixture("gen", 90, 230), fixture("dlt", 250, 420, ["engineer"]), fixture("rp", 290, 640, ["engineer"]), fixture("raw", 420, 450),
+      fixture("bronze", 650, 450), fixture("silver", 790, 450), fixture("gold", 930, 450),
+    ],
+    planned: [],
+    services: [
+      at("dagster", 1100, 128, ["engineer"]), at("spark", 535, 290, ["engineer"]), at("trino", 790, 275, hide.trino),
+      at("cube", 1070, 275, ["engineer", "chat"]), at("superset", 1310, 190), at("polaris", 790, 628, ["engineer", "scientist"]),
+    ],
+    endpoints: [],
+    links: [
+      ["gen", "raw"], ["gen", "dlt"], ["dlt", "raw"], ["gen", "rp"], ["rp", "spark"], ["raw", "spark"], ["spark", "bronze"],
+      ["bronze", "trino", ["silver"]], ["trino", "silver"], ["silver", "gold"], ["gold", "trino", ["cube"]], ["trino", "cube"],
+      ["cube", "superset"],
+    ].map(([from, to, onward]) => ({ from, to, onward, tone: to, path: [[0, 0], [1, 1]] })),
+  };
+}
+const seenBy = (roles, hide = {}) => app.forUser(plantFor(hide), { name: "someone", roles });
+const lines = (shown) => shown.links.map((l) => `${l.from}>${l.to}`);
+const closed = (shown) => shown.zones.filter((z) => z.closed).map((z) => z.caption);
+
+test("the auditor sees two closed boxes, Trino and Superset, and the flows between them", () => {
+  const shown = seenBy([]); // no role of this plant, as the auditor
+  assert.deepEqual(closed(shown), ["Goods in", "Storage"]);
+  assert.deepEqual(shown.fixtures, []); // no source, loader, broker or vat
+  assert.deepEqual(shown.services.map((s) => s.id), ["trino", "superset"]);
+  assert.deepEqual(lines(shown), ["box 0>box 1", "box 1>trino", "trino>superset"]); // none back into the box
+  const [intake, store, out] = shown.links;
+  assert.deepEqual(intake.path, [[180, 400], [360, 400]]); // frame to frame
+  assert.deepEqual(store.path, [[790, 373], [790, 275]]);
+  assert.deepEqual(out.path, [[790, 275], [790, 190], [1310, 190]]); // past Cube's place, not through it
+  // the hall around the closed box is drawn as for everyone, though the auditor has no Dagster
+  assert.deepEqual(shown.zones.map((z) => [z.caption, z.closed]), [["Goods in", true], ["Storage", true], ["Hall, run by Dagster", false]]);
+});
+
+test("a UI in a box opens the whole box", () => {
+  const shown = seenBy(["scientist"]);
+  assert.deepEqual(closed(shown), ["Goods in"]);
+  assert.deepEqual(shown.fixtures.map((f) => f.id), ["raw", "bronze", "silver", "gold"]);
+  assert.deepEqual(shown.services.map((s) => s.id), ["trino", "superset", "polaris"]);
+  assert.deepEqual(lines(shown), ["box 0>raw", "bronze>trino", "trino>silver", "silver>gold", "gold>trino", "box 0>bronze", "raw>bronze", "trino>superset"]);
+});
+
+test("the engineer sees the whole plant, with the lines as written", () => {
+  const all = plantFor({});
+  const shown = seenBy(["engineer"]);
+  assert.deepEqual(closed(shown), []);
+  assert.deepEqual(shown.fixtures, all.fixtures);
+  assert.deepEqual(shown.links.map((l) => l.path), all.links.map((l) => l.path));
+});
+
+test("with the hub hidden, what comes in goes on only where `onward` says", () => {
+  const found = lines(seenBy(["chat"], { trino: ["engineer"] }));
+  assert.deepEqual(found.sort(), ["box 0>box 1", "box 1>cube", "cube>superset"]); // no gold>silver
+});

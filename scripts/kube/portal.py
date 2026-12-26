@@ -9,7 +9,8 @@ from pathlib import Path
 
 from .common import Refused
 
-STATIC = ("index.html", "style.css", "fonts.css", "app.js", "plant.js", "favicon.svg", "nginx.conf")
+PAGES = ("index.html", "signout.html", "style.css", "fonts.css", "favicon.svg", "nginx.conf")
+STATIC = (*PAGES, "app.js", "plant.js", "session.js", "signout.js")
 ALWAYS = ("core", "governance")  # part of every profile set, so they are named only when nothing else is
 
 
@@ -55,9 +56,27 @@ def catalogue(root: Path) -> dict:
     }
 
 
+def signout_catalogue(root: Path) -> dict:
+    """What signout.html needs and no more, because it is served without a session (ADR-0017): where Keycloak is, and
+    the logout URL of every app, the overview page's own proxy included."""
+    cat = tomllib.loads((root / "deploy" / "config" / "portal" / "services.toml").read_text())
+    ports = tomllib.loads((root / "deploy" / "ports.toml").read_text())["profiles"]
+    services = catalogue(root)["services"]
+    apps = [s for s in services if "logout" in s]
+    apps.append(dict(cat["overview"], port=ports["core"][cat["overview"]["port"]]))
+    keycloak = next(s for s in services if s["id"] == "keycloak")
+    return {
+        "services": [
+            {"id": "keycloak", "port": keycloak["port"], "links": keycloak["links"][:1]},
+            *({k: s[k] for k in ("name", "port", "logout", "client")} for s in apps),
+        ]
+    }
+
+
 def portal_files(root: Path) -> dict[str, str]:
     """The data of the ConfigMap: file name -> text."""
     src = root / "deploy" / "config" / "portal"
     files = {name: (src / name).read_text() for name in STATIC}
     files["services.json"] = json.dumps(catalogue(root), separators=(",", ":"))
+    files["signout.json"] = json.dumps(signout_catalogue(root), separators=(",", ":"))
     return files

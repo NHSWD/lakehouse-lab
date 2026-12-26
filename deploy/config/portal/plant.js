@@ -137,10 +137,11 @@
       for (let x = 20; x < W; x += 40) for (let y = 20; y < H; y += 40) dot(x, y, 0.9, "rgba(130,150,200,0.2)");
       for (const z of data.zones) {
         const colour = states[z.of] === "down" ? AMBER : TONES[z.tone];
-        box(z.x, z.y, z.w, z.h, 4, colour + "08", colour + "44", 1);
+        box(z.x, z.y, z.w, z.h, 4, colour + (z.closed ? "1c" : "08"), colour + (z.closed ? "aa" : "44"), z.closed ? 2 : 1);
         for (const [x, dx] of [[z.x, 1], [z.x + z.w, -1]]) for (const [y, dy] of [[z.y, 1], [z.y + z.h, -1]]) symbol(x, y, colour, [[0, dy * 14], [0, 0], [dx * 14, 0]]);
       }
-      for (const link of data.links) line(link, t);
+      // the longest first: where two share a stretch, the one that ends there first shows what rides it
+      for (const link of [...data.links].sort((a, b) => pathLength(b.path) - pathLength(a.path))) line(link, t);
       for (const z of data.zones) {
         if (!z.caption) continue;
         g.font = "500 13px ui-monospace, Menlo, monospace";

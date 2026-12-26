@@ -2,10 +2,11 @@
 """Re-applies deploy/config/keycloak/realm.json to a running Keycloak (issue #146). Stdlib only.
 
 `start --import-realm` skips a realm that already exists, so a change to the realm file never reaches an existing stack.
-This applies the file through the admin API (same ${VAR} substitution from `.env` as the image does): missing
-roles are created, clients and their service accounts are overwritten, missing persona users are created. An existing
-persona keeps its account (the apps know it by its Keycloak id) and gets the file's password and missing roles; a role
-taken from a user in the file is not revoked. No database drop, no volume. A fresh stack does not need it.
+This applies the file through the admin API (same ${VAR} substitution from `.env` as the image does): the realm's
+settings are overwritten, missing roles are created, clients and their service accounts are overwritten, missing persona
+users are created. An existing persona keeps its account (the apps know it by its Keycloak id) and gets the file's
+password and missing roles; a role taken from a user in the file is not revoked. No database drop, no volume. A fresh
+stack does not need it.
 Usage: apply_realm.py [--env PATH]
 """
 
@@ -61,6 +62,9 @@ def apply(admin: str, realm: dict, headers: dict) -> dict:
         "clients": realm["clients"],
         "users": [u for u in realm["users"] if u["username"] not in ids],
     }
+    # the realm's own settings (session lifetimes, events): the partial import only takes roles, clients and users
+    settings = {k: v for k, v in realm.items() if k not in ("roles", "clients", "users")}
+    call(admin, json.dumps(settings).encode(), headers, "PUT")
     res = send("partialImport", body)
     for name, uid in ids.items():
         user = people[name]

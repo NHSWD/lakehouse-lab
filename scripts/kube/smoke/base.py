@@ -143,6 +143,8 @@ class SmokeBase:
             for name in ("etl", "governance", "bi", "ai", "obs"):
                 if name in self.profiles:
                     getattr(self, name)()
+            if "governance" in self.profiles:
+                self.sso_signout()  # last: the apps of every profile must be up
         self.network_policies_enforced()
         self.spark_connect_token()
         self.seaweedfs_auth()

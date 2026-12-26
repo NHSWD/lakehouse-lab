@@ -1,0 +1,48 @@
+# ADR-0017: one sign-out for every UI
+
+- Status: accepted (2026-12-26, approved by the executive in the planning of #447)
+- Date: 2026-12-26
+- Issue: #447 (PR 1 of 3; each UI's own sign-in and logout, then OpenMetadata, follow)
+
+## Context
+Every UI signs in through Keycloak but keeps its own session. Ending the Keycloak session left the apps signed in, and an
+app's own logout left the Keycloak session, which signed straight back in.
+
+## Decision
+- **Sign-out page** `http://localhost:8070/signout.html`, static files of the portal. With the new public client `portal`
+  (authorization code with PKCE) it asks Keycloak with `prompt=none` for an ID token, ends the session with
+  `end_session` and `id_token_hint`, then calls each app's logout URL. It never shows or starts a sign-in form.
+- **Logout calls do not follow redirects** (`fetch` with `redirect: 'manual'` and `credentials: 'include'`), and come after
+  the Keycloak session has ended: a followed redirect of the Jupyter proxy signed straight back in. The browser hides the
+  answer (no CORS headers) but takes its cookies, so the page can only say that it sent the call and whether the app answers.
+- **Front-channel logout:** the clients of Superset, Grafana, the three proxies and the chat have the same URLs as
+  front-channel logout URL, so the account page reaches the apps too. `services.toml` lists them for the page and a unit
+  test keeps the two lists equal.
+- **Session lifetime:** SSO idle timeout 10 hours, equal to the session maximum and the proxy cookies.
+- **The overview page is behind the login wall** (executive, 2026-12-26; server-enforced, not a browser redirect): an
+  `oauth2-proxy` sidecar in the portal pod holds the pod's port and nginx listens on loopback only. Any persona gets in
+  (no role restriction). Served without a session: `signout.html` and what it needs, among it `signout.json`, a catalogue
+  of nothing but Keycloak's address and the logout URLs. The proxy's cookie keeps no token, because the browser sends
+  every `localhost` cookie to every UI (#424). Its `/oauth2/sign_out` is one of the logout URLs. 64 MiB (ADR-0002).
+- **Who is signed in:** the overview page reads it from its proxy (`/oauth2/userinfo`); it asks Keycloak nothing.
+- **The overview page shows a persona only what it can use** (executive, 2026-12-26). This is page filtering only: it
+  changes no app's permissions, and `services.json` still holds the whole catalogue. `roles` and `refused` in
+  `services.toml` repeat what the apps enforce; a unit test derives them from the apps' config and fails when they drift.
+  The page reads the persona's realm roles from `/oauth2/userinfo`. UIs without a sign-in (Spark UI, Prometheus,
+  SeaweedFS master and filer, Polaris management) are shown to `data_engineer` only. That hides links: **those ports stay
+  open to anyone on this machine.**
+- **The plant follows:** a hidden station leaves no trace, and the flows through its place join what is shown on either
+  side. "Goods in" (no UI in it) is a closed box for all but `data_engineer`; "Storage and inventory" for who can use no
+  UI standing in it (Polaris, SeaweedFS). dlt and Redpanda are shown to `data_engineer` only.
+- The portal's files are sent with `frame-ancestors 'none'`. nginx has no backend and no secret; the sidecar has the
+  client secret and the cookie secret of `oauth2-proxy-portal`.
+
+## Consequences
+- Not covered: Trino (an `https` cookie that an `http` page cannot clear) until its token expires; OpenMetadata until PR 3;
+  tabs already open until they are reloaded.
+- Like the other proxies, the overview page's proxy does not ask Keycloak again for 10 hours: a Keycloak session ended in
+  another way than a logout leaves the page open until then.
+- The request with which `signout.html` checks the client logs a `CODE_TO_TOKEN_ERROR` warning in Keycloak; that type is not stored.
+- Any page can send the browser to `signout.html` and so sign the user out. Accepted for a lab on localhost.
+- A running realm is not re-imported: `governance/apply_realm.py` now also applies the realm-level settings. An existing
+  env file gets the two new secrets from `make up`; the others are kept.

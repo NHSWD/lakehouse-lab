@@ -4,10 +4,18 @@
 # something answers; without it the entry shows "Not checked". `needs` adds a second check, for a sign-in proxy that
 # answers even when the server behind it is gone. `vars` are .env variable names: the page holds no secret.
 
+# The page shows a signed-in persona only what it can get into (#447): `roles` = it needs one of these realm roles,
+# `refused` = these users are turned away, neither key = every persona. They repeat what the apps enforce and change
+# nothing there; a unit test derives them from the apps' config and fails when the two drift apart. What has no sign-in
+# is shown to data_engineer only: that hides the link, the port stays open to anyone on this machine.
+
 # The page is a plant of `plant.width` by `plant.height` units. `x`, `y` place the middle of a machine and `shape` is
 # how plant.js draws it (a `sign` names an area). A `fixture` is a machine without a UI (a source, a tank), a `zone` a facility of the site (amber while
 # the UI in `of` does not answer). `short` and `who` head a UI's card; `text` and `hint` follow.
 repo = "https://github.com/NHSWD/lakehouse-lab"
+
+# `logout` is the path that ends an app's own session and `client` its Keycloak client. "Sign out everywhere" calls every
+# `logout`; realm.json gives the same URL to the client as front-channel logout URL (a unit test keeps them equal).
 
 # [[planned]] entries are drawn dashed: a UI that is wanted and not built yet.
 planned = []
@@ -19,6 +27,8 @@ height = 860
 # The facilities of the site. A `name` heads a zone, a `caption` is a plate at `cx`, `cy`.
 [[zone]]
 caption = "Goods in"
+closes = true
+roles = ["data_engineer"]
 cx = 98
 cy = 128
 x = 14
@@ -70,6 +80,7 @@ tone = "process"
 
 [[zone]]
 caption = "Storage and inventory"
+closes = true
 cx = 990
 cy = 662
 of = "seaweedfs-master"
@@ -108,6 +119,7 @@ text = "Simulated source of click events."
 
 [[fixture]]
 id = "dlt"
+roles = ["data_engineer"]
 name = "dlt loader"
 x = 250
 y = 420
@@ -117,6 +129,7 @@ text = "Loads the REST API into the raw-file bucket."
 
 [[fixture]]
 id = "rp"
+roles = ["data_engineer"]
 name = "Redpanda"
 x = 290
 y = 640
@@ -160,6 +173,13 @@ shape = "tank"
 tone = "gold"
 text = "Tables ready for questions."
 
+# The overview page's own sign-in proxy: no card, but "Sign out everywhere" ends its session too
+[overview]
+name = "Overview page"
+port = "portal"
+logout = "/oauth2/sign_out"
+client = "oauth2-proxy-portal"
+
 [[service]]
 id = "superset"
 name = "Superset"
@@ -171,18 +191,21 @@ short = "Dashboards"
 who = "every persona; auditor: audit only"
 port = "superset"
 profile = "bi"
+logout = "/logout/"
+client = "superset"
 probe = "/health"
 text = "Dashboards over the governed metrics of the gold tables, and the audit log for the auditor."
 hint = "Sign in with Keycloak. data_engineer builds dashboards on business data; only the auditor sees the audit log."
 vars = ["KEYCLOAK_PERSONA_PASSWORD_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_REGIONAL_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_DATA_SCIENTIST", "KEYCLOAK_PERSONA_PASSWORD_BUSINESS_USER", "KEYCLOAK_PERSONA_PASSWORD_AUDITOR"]
 links = [
-  {name = "Sales dashboard", path = "/superset/dashboard/sales/"},
-  {name = "Funnel dashboard", path = "/superset/dashboard/funnel/"},
-  {name = "Audit dashboard (auditor)", path = "/superset/dashboard/audit/"},
+  {name = "Sales dashboard", path = "/superset/dashboard/sales/", roles = ["superset-alpha", "superset-gamma"]},
+  {name = "Funnel dashboard", path = "/superset/dashboard/funnel/", roles = ["superset-alpha", "superset-gamma"]},
+  {name = "Audit dashboard (auditor)", path = "/superset/dashboard/audit/", roles = ["superset-audit"]},
 ]
 
 [[service]]
 id = "chat"
+roles = ["chat-analyst", "chat-regional_analyst", "chat-business_user", "chat-data_scientist"]
 name = "Chat"
 x = 1310
 y = 350
@@ -192,6 +215,8 @@ short = "Ask the data in plain language"
 who = "not auditor or engineer"
 port = "chat"
 profile = "ai"
+logout = "/auth/logout"
+client = "chat"
 probe = "/_stcore/health"
 text = "Questions in plain language, answered within the asker's permissions."
 hint = "Keycloak persona, except auditor and data_engineer."
@@ -199,6 +224,7 @@ vars = ["KEYCLOAK_PERSONA_PASSWORD_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_REGIONAL
 
 [[service]]
 id = "jupyter"
+roles = ["data_engineer"]
 name = "JupyterLab"
 x = 1310
 y = 530
@@ -208,6 +234,8 @@ short = "Notebooks"
 who = "data engineer"
 port = "oauth2-proxy-jupyter"
 profile = "governance"
+logout = "/oauth2/sign_out"
+client = "oauth2-proxy-jupyter"
 probe = "/ping"
 needs = [{port = "jupyterlab", probe = "/api"}]
 text = "Notebooks with DuckDB, Spark Connect and Trino."
@@ -216,6 +244,7 @@ vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "JUPYTER_TOKEN"]
 
 [[service]]
 id = "dagster"
+roles = ["data_engineer"]
 name = "Dagster"
 x = 1100
 y = 128
@@ -225,6 +254,8 @@ short = "Runs pipelines, shows lineage"
 who = "data engineer"
 port = "oauth2-proxy-dagster"
 profile = "governance"
+logout = "/oauth2/sign_out"
+client = "oauth2-proxy-dagster"
 probe = "/ping"
 needs = [{port = "dagster", probe = "/server_info"}]
 text = "Orchestration: assets, runs, schedules and checks. The dbt models and their lineage are assets here."
@@ -238,6 +269,7 @@ links = [
 # `ui = false`: no web page, so the search copies the address and does not open it.
 [[service]]
 id = "cube"
+roles = ["data_engineer", "chat-analyst", "chat-regional_analyst", "chat-business_user", "chat-data_scientist"]
 name = "Cube"
 x = 1070
 y = 275
@@ -255,6 +287,7 @@ vars = ["CUBE_API_SECRET"]
 
 [[service]]
 id = "trino"
+refused = ["business_user"]
 name = "Trino"
 x = 790
 y = 275
@@ -274,6 +307,7 @@ command = "make trust-ca"
 
 [[service]]
 id = "spark"
+roles = ["data_engineer"]
 name = "Spark UI"
 x = 535
 y = 290
@@ -322,6 +356,7 @@ links = [{name = "Account page (sign out, switch persona)", path = "/realms/lake
 
 [[service]]
 id = "grafana"
+roles = ["grafana-admin", "grafana-viewer"]
 name = "Grafana"
 x = 981
 y = 790
@@ -331,6 +366,8 @@ short = "Platform health"
 who = "not business user"
 port = "grafana"
 profile = "obs"
+logout = "/logout"
+client = "grafana"
 probe = "/api/health"
 text = "Dashboards of the running stack."
 hint = "Sign in with Keycloak as any persona except business_user."
@@ -344,6 +381,7 @@ links = [
 
 [[service]]
 id = "prometheus"
+roles = ["data_engineer"]
 name = "Prometheus"
 x = 1171
 y = 790
@@ -359,6 +397,7 @@ hint = "No sign-in."
 
 [[service]]
 id = "seaweedfs-master"
+roles = ["data_engineer"]
 name = "SeaweedFS"
 x = 795
 y = 546
@@ -374,6 +413,7 @@ hint = "No sign-in."
 
 [[service]]
 id = "polaris"
+roles = ["polaris-service_admin", "polaris-data_scientist_role"]
 name = "Polaris"
 x = 790
 y = 628
@@ -392,6 +432,7 @@ vars = ["KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_DA
 # Endpoints for programs, found through the search only.
 [[endpoint]]
 id = "trino-api"
+refused = ["business_user"]
 name = "Trino HTTPS"
 port = "trino-https"
 profile = "core"
@@ -402,6 +443,7 @@ hint = "Keycloak token."
 
 [[endpoint]]
 id = "polaris-api"
+roles = ["polaris-service_admin", "polaris-data_scientist_role"]
 name = "Polaris REST API"
 port = "polaris-api"
 profile = "core"
@@ -412,6 +454,7 @@ vars = ["POLARIS_PIPELINE_CLIENT_ID", "POLARIS_PIPELINE_CLIENT_SECRET"]
 
 [[endpoint]]
 id = "polaris-mgmt"
+roles = ["data_engineer"]
 name = "Polaris management"
 port = "polaris-mgmt"
 profile = "core"
@@ -430,6 +473,7 @@ vars = ["S3_ACCESS_KEY", "S3_SECRET_KEY"]
 
 [[endpoint]]
 id = "seaweedfs-filer"
+roles = ["data_engineer"]
 name = "SeaweedFS filer"
 port = "seaweedfs-filer"
 profile = "core"
@@ -447,7 +491,10 @@ text = "Metadata databases. Not HTTP, so the page cannot check it."
 vars = ["POSTGRES_PASSWORD"]
 
 # The belts that carry data, after docs/architecture.md, each along its `path`. The `tone` picks what rides it: raw
-# material, bronze, silver, gold or, for a query and an outlet, packed goods.
+# material, bronze, silver, gold or, for a query and an outlet, packed goods. Where a persona does not see a machine, the
+# page joins the shown machines on either side; `onward` names where a line's load goes on to from its end, so that no
+# flow is made up there (default: every line that starts there). A zone that `closes` is drawn as a closed box, lines
+# ending at its frame, for a persona that gets into none of the UIs standing in it (without a UI in it: that lacks its `roles`).
 [[link]]
 from = "gen"
 to = "raw"
@@ -493,6 +540,7 @@ path = [[565, 290], [650, 290], [650, 450]]
 [[link]]
 from = "bronze"
 to = "trino"
+onward = ["silver"]
 tone = "bronze"
 path = [[680, 450], [730, 450], [730, 275]]
 
@@ -511,6 +559,7 @@ path = [[790, 450], [930, 450]]
 [[link]]
 from = "gold"
 to = "trino"
+onward = ["cube", "jupyter"]
 tone = "gold"
 path = [[930, 450], [930, 330], [850, 330], [850, 275]]
 

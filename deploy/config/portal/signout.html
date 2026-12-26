@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>lakehouse-lab | sign out</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="session.js" defer></script>
+  <script src="signout.js" defer></script>
+</head>
+<body>
+  <main class="signout">
+    <h1 id="headline" role="status">Signing out</h1>
+    <noscript><p class="notice">This page needs JavaScript. Sign out on the Keycloak account page instead.</p></noscript>
+    <div id="result" hidden>
+      <p id="keycloak"></p>
+      <ul id="apps"></ul>
+      <h2>Not covered</h2>
+      <ul>
+        <li>Trino stays signed in until its token expires.</li>
+        <li>OpenMetadata is not signed out yet: use its own logout.</li>
+        <li>Tabs that are already open keep what they show until you reload them.</li>
+      </ul>
+      <p><a href="./">Back to the overview</a></p>
+    </div>
+  </main>
+</body>
+</html>

@@ -205,7 +205,6 @@ class Objects:
             "OAUTH2_PROXY_OIDC_JWKS_URL": f"http://keycloak:{values['CPORT_KEYCLOAK']}/realms/{realm}"
             "/protocol/openid-connect/certs",
             "OAUTH2_PROXY_EMAIL_DOMAINS": "*",
-            "OAUTH2_PROXY_ALLOWED_ROLES": "data_engineer",  # the realm role; every other user gets 403 (#355)
             "OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL": "true",
             "OAUTH2_PROXY_COOKIE_SECURE": "false",
             # a Keycloak logout or a removed role does not end a proxy session, so it is kept short (#428)
@@ -214,33 +213,49 @@ class Objects:
             "OAUTH2_PROXY_CODE_CHALLENGE_METHOD": "S256",
             "OAUTH2_PROXY_WHITELIST_DOMAINS": "localhost",
         }
-        for who, upstream, secret, cookie, extra in (
-            ("dagster", f"http://dagster-webserver:{values['CPORT_DAGSTER']}", "DAGSTER", "DAGSTER", {}),
+        engineer = {"OAUTH2_PROXY_ALLOWED_ROLES": "data_engineer"}  # the realm role; every other user gets 403 (#355)
+        for who, profile, port, upstream, extra in (
+            ("dagster", "governance", "OAUTH2_PROXY_DAGSTER", f"dagster-webserver:{values['CPORT_DAGSTER']}", engineer),
             (
                 "jupyter",
-                f"http://jupyterlab:{values['CPORT_JUPYTERLAB']}",
-                "JUPYTER",
-                "JUPYTER",
-                {"OAUTH2_PROXY_PASS_ACCESS_TOKEN": "false"},
+                "governance",
+                "OAUTH2_PROXY_JUPYTER",
+                f"jupyterlab:{values['CPORT_JUPYTERLAB']}",
+                {**engineer, "OAUTH2_PROXY_PASS_ACCESS_TOKEN": "false"},
+            ),
+            # the sidecar of the overview page (ADR-0017): every persona, and it holds the pod's port
+            (
+                "portal",
+                "core",
+                "PORTAL",
+                "127.0.0.1:8081",  # nginx.conf
+                {
+                    "OAUTH2_PROXY_HTTP_ADDRESS": f"0.0.0.0:{values['CPORT_PORTAL']}",
+                    # what the signed-out page needs, and nothing else, is served without a session
+                    "OAUTH2_PROXY_SKIP_AUTH_ROUTES": "GET=^/(signout\\.(html|js|json)|session\\.js|style\\.css|"
+                    "fonts\\.css|favicon\\.svg)$",
+                    # no tokens in the cookie: the browser sends every localhost cookie to every UI (#424)
+                    "OAUTH2_PROXY_SESSION_COOKIE_MINIMAL": "true",
+                },
             ),
         ):
-            name = f"oauth2-proxy-{who}"
+            name, secret = f"oauth2-proxy-{who}", who.upper()
             env = {
                 **common,
                 "OAUTH2_PROXY_COOKIE_NAME": f"_oauth2_proxy_{who}",
-                "OAUTH2_PROXY_REDIRECT_URL": f"http://localhost:{values['PORT_OAUTH2_PROXY_' + secret]}/oauth2/callback",  # noqa: E501
-                "OAUTH2_PROXY_UPSTREAMS": upstream,
+                "OAUTH2_PROXY_REDIRECT_URL": f"http://localhost:{values['PORT_' + port]}/oauth2/callback",
+                "OAUTH2_PROXY_UPSTREAMS": f"http://{upstream}",
                 **extra,
             }
             objs += [
-                render_configmap(f"{name}-env", n, env),
+                render_configmap(f"{name}-env", ns(profile), env),
                 render_secret(
                     name,
-                    n,
+                    ns(profile),
                     {
                         "client-id": name,
                         "client-secret": values[f"KEYCLOAK_CLIENT_{secret}_PROXY_SECRET"],
-                        "cookie-secret": values[f"OAUTH2_PROXY_{cookie}_COOKIE_SECRET"],
+                        "cookie-secret": values[f"OAUTH2_PROXY_{secret}_COOKIE_SECRET"],
                     },
                 ),
             ]

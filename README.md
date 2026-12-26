@@ -68,8 +68,9 @@ make smoke PROFILES=etl,bi   # check that it works
 make forward PROFILES=etl,bi # open the ports; runs until Ctrl-C
 ```
 
-Then open **http://localhost:8070**, the overview page: every UI with its link, whether it is reachable, its sign-in
-hint and deep links. Press `/` to search the UIs, endpoints, documents and demo commands.
+Then open **http://localhost:8070** and sign in as any persona. The overview page lists the UIs that persona can use
+(all the parts of the platform for `data_engineer`), each with its link,
+whether it is reachable, its sign-in hint and deep links. Press `/` to search the UIs, endpoints, documents and demo commands.
 
 Superset is then on port 8088 and Dagster, behind its sign-in, on 8150. The persona passwords are in `.env`.
 

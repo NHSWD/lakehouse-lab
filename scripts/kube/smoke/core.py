@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import http.cookiejar
 import json
 import os
 import urllib.parse
+import urllib.request
 
 from ..common import ns
 from ..portal import catalogue
@@ -61,12 +63,36 @@ class CoreSmoke(SmokeBase):
         self.portal()
 
     def portal(self) -> None:
-        """The overview page answers and its catalogue has the host ports of deploy/ports.toml."""
-        self.get(self.url("portal", "/"))
-        served = json.loads(self.get(self.url("portal", "/services.json")))
+        """Without a session the overview page is not served, the signed-out page is; a persona without any role of its
+        own gets in, and the catalogue has the host ports of deploy/ports.toml (ADR-0017)."""
+        keycloak = self.url("keycloak", "/realms/")
+        for path in ("/", "/services.json", "/app.js"):
+            status, location, _ = self.http(self.url("portal", path), follow=False)
+            if status != 302 or not location.startswith(keycloak):
+                self.fail(f"portal: {path} without a session: HTTP {status}, want a redirect to Keycloak's sign-in")
+        for path in ("/signout.html", "/signout.js", "/session.js", "/signout.json", "/style.css"):
+            self.get(self.url("portal", path), follow=False)
+        jar = http.cookiejar.CookieJar()
+        status, url = self.keycloak_sign_in(self.url("portal", "/"), "analyst", jar)
+        if status != 200 or url != self.url("portal", "/"):
+            self.fail(
+                f"portal: analyst got HTTP {status} at {url.split('?')[0]}, want the overview page "
+                "(a stack installed before #447 needs `python3 governance/apply_realm.py`)"
+            )
+        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        try:
+            with browser.open(self.url("portal", "/services.json"), timeout=30) as r:
+                served = json.loads(r.read())
+            with browser.open(self.url("portal", "/oauth2/userinfo"), timeout=30) as r:
+                who = json.loads(r.read()).get("preferredUsername")
+        except (OSError, ValueError) as e:
+            self.fail(f"portal: signed in as analyst: {e}")
         if served != catalogue(self.c.root):
             self.fail("portal: services.json is not the catalogue with the ports of deploy/ports.toml (rerun make up)")
-        self.ok("overview page: / answers 200 and services.json has the ports of deploy/ports.toml")
+        if who != "analyst":
+            self.fail(f"portal: /oauth2/userinfo names {who!r}, want 'analyst' (the page shows it)")
+        self.accepts_other_cookies("portal", jar)
+        self.ok("overview page: served after sign-in only, to any persona; the signed-out page is open")
 
     def s3(self, path: str, key: str, secret: str, *, token: str = "", service: str = "s3", args=()) -> str:
         """HTTP status of a signed request to SeaweedFS from the host (curl signs; the keys go over stdin)."""

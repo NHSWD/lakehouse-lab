@@ -223,6 +223,10 @@ def test_apply_realm_never_recreates_an_existing_persona_or_role(monkeypatch):
 
     monkeypatch.setattr(apply_realm, "call", call)
     apply_realm.apply("admin", REALM, {})
+    # the realm's own settings, which a partial import does not take
+    settings = sent["admin"]
+    assert settings["ssoSessionIdleTimeout"] == REALM["ssoSessionIdleTimeout"]
+    assert not {"roles", "clients", "users"} & set(settings)
     imported = sent["partialImport"]
     roles = [r["name"] for r in imported["roles"]["realm"]]
     assert "data_engineer" in roles and "superset-alpha" not in roles
