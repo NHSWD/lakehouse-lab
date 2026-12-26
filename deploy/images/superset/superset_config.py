@@ -9,6 +9,7 @@ No Keycloak login is a Superset Admin: an Admin could repoint `trino_audit` and 
 """
 
 import os
+from html import escape
 
 import requests
 from flask import abort, g, has_request_context, redirect, request, session, url_for
@@ -144,16 +145,23 @@ def refuse_foreign_authorization() -> None:
 
 
 def sign_in_without_a_click():
-    """`/login/` goes straight to Keycloak (#449), except while a sign-in error waits to be shown, or else a failing
-    sign-in would loop. FAB also flashes "Access is Denied" on the way to the login page, which is no sign-in error."""
+    """`/login/` goes straight to Keycloak (#449), except after a failed sign-in, which would loop: then this shows the
+    error, because Superset's login page shows no flashed message. FAB also flashes "Access is Denied" on the way to the
+    login page, which is no sign-in error."""
     from flask_appbuilder.const import FLAMSG_ERR_SEC_ACCESS_DENIED
     from flask_login import current_user
 
     if request.method != "GET" or request.path != "/login/" or current_user.is_authenticated:
         return None
-    if any(str(message) != str(FLAMSG_ERR_SEC_ACCESS_DENIED) for _, message in session.get("_flashes", [])):
-        return None
-    return redirect(url_for("AuthOAuthView.login", provider="keycloak", next=request.args.get("next")))
+    flashed = session.pop("_flashes", [])  # taken, or they would stop every later automatic sign-in
+    errors = [str(message) for _, message in flashed if str(message) != str(FLAMSG_ERR_SEC_ACCESS_DENIED)]
+    if not errors:
+        return redirect(url_for("AuthOAuthView.login", provider="keycloak", next=request.args.get("next")))
+    retry = url_for("AuthOAuthView.login", provider="keycloak")
+    return (
+        "<!doctype html><title>Superset</title>"
+        f'<p role="alert">{escape(" ".join(errors))}</p><p><a href="{retry}">Sign in with Keycloak</a></p>'
+    )
 
 
 def FLASK_APP_MUTATOR(app):  # noqa: N802 - Superset's setting name

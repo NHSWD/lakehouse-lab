@@ -1,6 +1,7 @@
 """Every UI opens signed in and logs out everywhere (#449, ADR-0017): the parts that run without the app itself."""
 
 import asyncio
+import html
 import json
 import re
 import sys
@@ -106,6 +107,7 @@ def superset_guard(monkeypatch):
     source = (ROOT / "deploy/images/superset/superset_config.py").read_text()
     body = source[source.index("def sign_in_without_a_click") : source.index("def FLASK_APP_MUTATOR")]
     scope = {
+        "escape": html.escape,
         "request": request,
         "session": session,
         "redirect": lambda url: url,
@@ -125,9 +127,10 @@ def test_supersets_login_page_goes_to_keycloak_with_the_page_that_was_asked_for(
 
 def test_supersets_login_page_shows_a_sign_in_error_instead_of_looping(superset_guard):
     guard, request, session, user, _ = superset_guard
-    session["_flashes"] = [("error", "The request to sign in was denied.")]
-    assert guard() is None
-    session.clear()
+    session["_flashes"] = [("error", "<denied>")]
+    page = guard()
+    assert "&lt;denied&gt;" in page and "Sign in with Keycloak" in page
+    assert session == {}  # shown once: the next visit signs in again
     user.is_authenticated = True
     assert guard() is None
     user.is_authenticated, request.path = False, "/login/keycloak"

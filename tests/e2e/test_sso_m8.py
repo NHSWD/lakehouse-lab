@@ -45,7 +45,7 @@ UIS = {
         url("OAUTH2_PROXY_JUPYTER", "/lab"),
         lambda page: page.locator("#password_input").or_(page.locator("#jp-MainMenu")).first,
     ),
-    "trino": (url("TRINO_HTTPS", "/ui/", "https"), lambda page: page.get_by_text(PERSONA).first),
+    "trino": (url("TRINO_HTTPS", "/ui/", "https"), lambda page: page.get_by_role("button", name="Settings")),
 }
 # the UIs "sign out everywhere" reaches: every one but Trino, whose cookie only its own logout drops
 COVERED = tuple(name for name in UIS if name != "trino")
@@ -116,7 +116,7 @@ def test_a_logout_signs_out_of_every_other_ui(source, page):
     for name in COVERED:
         open_signed_in(page, name)
     log_out(page, source)
-    expect(page.get_by_role("heading", name="Signed out")).to_be_visible(timeout=TIMEOUT)
+    expect(page.locator("#headline")).to_have_text("Signed out", timeout=TIMEOUT)
     assert page.url.startswith(SIGNOUT), page.url
     for name in COVERED:
         page.goto(UIS[name][0])
@@ -130,7 +130,8 @@ def test_trinos_logout_ends_the_keycloak_session(page):
     for name in UIS:
         open_signed_in(page, name)
     open_signed_in(page, "trino")
-    page.get_by_text(re.compile("^Log ?out$", re.I)).click()
+    page.get_by_role("button", name="Settings").click()
+    page.get_by_role("menuitem", name="Logout").click()
     page.wait_for_url(re.compile("/ui/logout/"), timeout=TIMEOUT)
     for name in UIS:
         page.goto(UIS[name][0])
@@ -167,5 +168,5 @@ def test_a_failed_sign_in_is_shown_and_not_started_again(name, page):
     expect(page.get_by_text(message).first).to_be_visible(timeout=TIMEOUT)
     page.wait_for_timeout(8000)  # longer than the console's own 3 s before it returns to its login page
     assert len(asked) <= 1, f"{name} asked Keycloak {len(asked)} times"
-    expect(page.get_by_text(message).first if name != "superset" else page.locator("body")).to_be_visible()
+    expect(page.get_by_text(message).first).to_be_visible()
     assert keycloak_form(page).count() == 0
