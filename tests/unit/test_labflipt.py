@@ -117,6 +117,6 @@ def test_make_config_writes_to_an_installed_flipt_and_drops_the_env_line(tmp_pat
     ports = config_page.Ports(env_file=env_file, environ={})
     ports.held = lambda name, port: None
     ports.connect = lambda port: contextlib.nullcontext("http://127.0.0.1:1")
-    assert ports.save({"PORT_TRINO": 9100}) == ["PORT_TRINO"]
+    assert ports.save({"trino": 9100}) == ["PORT_TRINO"]
     assert written == [("host-ports", "PORT_TRINO", "9100")]
     assert env_file.read_text() == "FLIPT_API_TOKEN=t\n"
