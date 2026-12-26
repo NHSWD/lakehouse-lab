@@ -480,7 +480,7 @@ def check_ai_vm_ram(info: DockerInfo, chat_model: str) -> Result:
             "ai_vm_ram",
             WARN,
             f"Docker VM has {gib:.1f} GiB and {chat_model} needs about 4.9 GiB of host RAM: the host may swap",
-            "for the ai demos set Docker Desktop Memory to 24 GB, or set OLLAMA_CHAT_MODEL to qwen2.5-coder:3b in Flipt",
+            "for the ai demos set Docker Desktop Memory to 24 GB, or OLLAMA_CHAT_MODEL=qwen2.5-coder:3b in Flipt",
         )
     return Result("ai_vm_ram", PASS, f"Docker VM has {gib:.1f} GiB, enough host RAM left for {chat_model}")
 
