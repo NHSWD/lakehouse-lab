@@ -81,7 +81,7 @@ def superset_check(env_file: Path) -> Check:
         {"LAKEHOUSE_ENV_FILE": str(env_file)},
     )
     summary = out.strip().splitlines()[-1] if out.strip() else "no output"
-    return ("Superset: every persona logs in and loads the dashboards, the auditor sees the audit one only", code == 0, summary)
+    return ("Superset: each persona loads its dashboards, the auditor the audit one only", code == 0, summary)
 
 
 def metadata_checks() -> list[Check]:

@@ -1,5 +1,5 @@
-"""M4 (issue #183): every persona logs in to Superset through Keycloak and opens the sales and funnel dashboards; the auditor
-opens the audit dashboard only (#433).
+"""M4 (issue #183): every persona logs in to Superset through Keycloak and opens the sales and funnel dashboards;
+the auditor opens the audit dashboard only (#433).
 
 Needs the stack up with `etl`, `governance` and `bi`, the pipeline run, and Chromium for Playwright:
     uv run --group e2e playwright install chromium
@@ -176,6 +176,17 @@ def authorize(page, url: str) -> None:
     assert answer.value.ok, answer.value.status
 
 
+def read_audit(page):
+    """`audit_dataset_query`, authorizing first if Superset asks: it does once per user, then keeps the token."""
+    result = audit_dataset_query(page)
+    if result is not None and not result.ok:
+        error = result.json().get("errors", [{}])[0]  # Trino's refusal comes as `message` instead
+        if error.get("error_type") == "OAUTH2_REDIRECT":
+            authorize(page, error["extra"]["url"])  # the address behind the link a chart shows
+            result = audit_dataset_query(page)
+    return result
+
+
 def test_auditor_sees_the_audit_dashboard_and_nothing_else(page):
     keycloak_login(page, "auditor")
     assert dashboard_slugs(page) == {"audit"}
@@ -183,12 +194,7 @@ def test_auditor_sees_the_audit_dashboard_and_nothing_else(page):
     for slug in DASHBOARDS:
         for path in (f"/api/v1/dashboard/{slug}", f"/api/v1/dashboard/{slug}/charts"):
             assert api(page, path).status in (401, 403, 404), path
-    # the first read asks for the user's authorization; the link a chart shows carries the same address
-    refused = audit_dataset_query(page)
-    error = refused.json()["errors"][0]
-    assert error["error_type"] == "OAUTH2_REDIRECT", refused.text()[:300]
-    authorize(page, error["extra"]["url"])
-    answer = audit_dataset_query(page)
+    answer = read_audit(page)
     assert answer.ok and answer.json()["result"][0]["data"], answer.text()[:300]
     open_dashboard(page, "audit", AUDIT_CHARTS, may_be_empty=True)
 
@@ -200,14 +206,10 @@ def test_no_other_persona_gets_the_audit_log(persona, page):
         assert "audit" not in dashboard_slugs(page)
         for path in ("/api/v1/dashboard/audit", "/api/v1/dashboard/audit/charts"):
             assert api(page, path).status in (403, 404), path
-    result = audit_dataset_query(page)
+    result = read_audit(page)
     if result is None:  # no access to the database at all (Gamma)
         assert persona == "business_user"
         return
-    error = result.json()["errors"][0]
-    if error["error_type"] == "OAUTH2_REDIRECT":
-        authorize(page, error["extra"]["url"])
-        result = audit_dataset_query(page)
     assert not result.ok and "Access Denied" in result.text(), result.text()[:300]
 
 
