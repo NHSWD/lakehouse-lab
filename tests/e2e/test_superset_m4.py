@@ -43,7 +43,8 @@ def keycloak_login(page, persona: str) -> None:
 
 
 def api(page, path: str):
-    return page.request.get(f"{SUPERSET}{path}")
+    # a kept-alive connection the server has closed in the meantime ends in ECONNRESET: a GET is safe to send again
+    return page.request.get(f"{SUPERSET}{path}", max_retries=2)
 
 
 def open_dashboard(page, slug: str, count: int, may_be_empty: bool = False) -> dict[str, list[dict]]:
