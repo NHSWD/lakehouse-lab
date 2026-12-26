@@ -37,6 +37,9 @@
       "redirectUris": [
         "https://localhost:${PORT_TRINO_HTTPS}/oauth2/callback"
       ],
+      "attributes": {
+        "post.logout.redirect.uris": "https://localhost:${PORT_TRINO_HTTPS}/ui/logout/logout.html"
+      },
       "protocolMappers": [
         {
           "name": "trino-audience",

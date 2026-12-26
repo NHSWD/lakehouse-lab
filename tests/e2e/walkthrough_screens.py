@@ -106,7 +106,7 @@ def openmetadata(new_page) -> None:
 
 def grafana(new_page) -> None:
     page = new_page(1600, 1000)
-    page.goto(f"{GRAFANA}/login/generic_oauth")
+    page.goto(f"{GRAFANA}/login")  # goes to Keycloak by itself
     keycloak_form(page, "data_engineer")
     page.wait_for_url(re.compile(re.escape(GRAFANA) + r"/(?!login).*"))
     page.goto(f"{GRAFANA}/d/containers?kiosk&from=now-1h&to=now")

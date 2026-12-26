@@ -18,8 +18,8 @@ from .base import NoRedirect, SmokeBase, script
 
 # client -> (where its sign-in starts, a request that answers 200 only while signed in); "chat" has no such request
 APPS = {
-    "superset": ("/login/keycloak", "/api/v1/me/"),
-    "grafana": ("/login/generic_oauth", "/api/user"),
+    "superset": ("/login/", "/api/v1/me/"),  # the login pages, which go to Keycloak by themselves (#449)
+    "grafana": ("/login", "/api/user"),
     "oauth2-proxy-dagster": ("/oauth2/start?rd=/", "/oauth2/userinfo"),
     "oauth2-proxy-jupyter": ("/oauth2/start?rd=/", "/oauth2/userinfo"),
     "oauth2-proxy-portal": ("/oauth2/start?rd=/", "/oauth2/userinfo"),  # the overview page's own

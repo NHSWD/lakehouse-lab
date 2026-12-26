@@ -1,6 +1,7 @@
 # Apache Polaris Console (#432). Upstream publishes no release, image or npm lockfile: this builds one commit of
 # apache/polaris-tools with package-lock.json (generated here from that commit's package.json). keycloak-only.patch
-# leaves Keycloak as the only sign-in on the login page and finds the principal by the token's user name, not its `sub`
+# leaves Keycloak as the only sign-in on the login page, which starts by itself unless a sign-in failed, makes logout
+# go to "sign out everywhere" (VITE_SIGNOUT_URL in config.js), and finds the principal by the token's user name, not its `sub`
 # (a UUID in Keycloak). Build context: this directory.
 # To move to another commit: change the URL and checksum, then regenerate the lockfile and check the patch.
 FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS build

@@ -326,6 +326,9 @@ class Objects:
                         "GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT": "true",
                         "GF_AUTH_GENERIC_OAUTH_ALLOW_ASSIGN_GRAFANA_ADMIN": "true",
                         "GF_AUTH_GENERIC_OAUTH_USE_PKCE": "true",
+                        # no login page unless a sign-in failed; logout is "sign out everywhere" (ADR-0017)
+                        "GF_AUTH_GENERIC_OAUTH_AUTO_LOGIN": "true",
+                        "GF_AUTH_SIGNOUT_REDIRECT_URL": f"http://localhost:{values['PORT_PORTAL']}/signout.html",
                     },
                 ),
                 render_configmap("dagster-exporter-code", n, tree_files(root, ["orchestration/*.py"], "")),

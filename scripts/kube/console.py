@@ -16,6 +16,7 @@ def console_files(root: Path, values: dict[str, str]) -> dict[str, str]:
         "VITE_OIDC_CLIENT_ID": "polaris-console",
         "VITE_OIDC_REDIRECT_URI": f"http://localhost:{values['PORT_POLARIS_CONSOLE']}/auth/callback",
         "VITE_OIDC_SCOPE": "openid",
+        "VITE_SIGNOUT_URL": f"http://localhost:{values['PORT_PORTAL']}/signout.html",  # its logout (ADR-0017)
     }
     nginx = (root / "deploy" / "config" / "polaris-console" / "nginx.conf").read_text()
     for name in ("POLARIS_URL", "PORT_KEYCLOAK"):
