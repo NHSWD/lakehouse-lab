@@ -228,11 +228,16 @@ class Cluster(Images, Metadata, Objects, Rollout):
             raise Refused(str(e)) from e
         return found
 
+    def moved_ports(self, values: dict[str, str], record: dict) -> tuple[dict[str, str], dict[str, str]]:
+        """(every host port of this `up`, those that differ from the last one), whatever set them."""
+        defaults = labflipt.port_values(self.root)["host"]
+        now = {name: values[name] for name in defaults}
+        before = record.get("ports", defaults)
+        return now, {name: v for name, v in now.items() if before.get(name, defaults[name]) != v}
+
     def check_moved_ports(self, record: dict) -> None:
-        """A host port that Flipt moved since the last `up` must be free, or held by this lab's own forward."""
-        stored = labflipt.stack_values(self.root, labflipt.reading(self.root))
-        before = record.get("ports") or {}
-        moved = {n: v for n, v in stored.items() if n.startswith("PORT_") and before.get(n) != v}
+        """A host port that moved since the last `up` must be free, or held by this lab's own forward."""
+        _, moved = self.moved_ports(self.values(), record)
         if not moved:
             return
         import config_page  # it imports this module, so not at the top
@@ -241,7 +246,7 @@ class Cluster(Images, Metadata, Objects, Rollout):
         for name, value in moved.items():
             row = name.removeprefix("PORT_").lower().replace("_", "-")
             if reason := ports.held(row, int(value)):
-                raise Refused(f"{name} of Flipt: {reason}. Free it, or change the port in the Flipt UI")
+                raise Refused(f"{name}={value}: {reason}. Free it, or change the port in the Flipt UI or the env file")
 
     def create_flags(self, values: dict[str, str]) -> None:
         """Every setting, flag, port and budget value of deploy/ that Flipt does not have yet (ADR-0018). The PORT_
@@ -263,22 +268,26 @@ class Cluster(Images, Metadata, Objects, Rollout):
             )
 
     def apply_ports(self, profiles: Sequence[str], values: dict[str, str], record: dict) -> None:
-        """After a host port moved: give Keycloak the new sign-in addresses, and say to restart `make forward`."""
-        if labflipt.reading(self.root).state != "ok" or "governance" not in profiles:
+        """After a host port moved, also back to the files' value with Flipt off or unreachable: give Keycloak the new
+        sign-in addresses, and say to restart `make forward`."""
+        if "governance" not in profiles:
             return
-        defaults = labflipt.port_values(self.root)["host"]
-        now = {name: values[name] for name in defaults}
-        if now == record.get("ports", defaults):
+        now, moved = self.moved_ports(values, record)
+        if not moved:
             return
-        self.update_realm()
+        self.update_realm(now)
         record["ports"] = now
         self.save_rollout(record)
         print("up: host ports changed: restart make forward (Ctrl-C, then run it again)")
 
-    def update_realm(self) -> None:
+    def update_realm(self, applied: dict[str, str]) -> None:
         import config_page  # it imports this module, so not at the top
 
-        ports = config_page.Ports(self.root, Path(self.env_file()))
+        # the ports this `up` applied, even if Flipt answers differently by now
+        environ = dict(os.environ) | applied
+        if labflipt.reading(self.root).state != "ok":
+            environ["FLIPT"] = "off"
+        ports = config_page.Ports(self.root, Path(self.env_file()), environ=environ)
         config_page.Apply(ports, cluster=self).apply_realm()
 
     def helm(self, *args: str, timeout: int = 1200) -> str:
@@ -523,7 +532,7 @@ class Cluster(Images, Metadata, Objects, Rollout):
                 "(destroys all its data and .env)."
             )
         budget_guard(profiles, self.budgets, self.mem_total())
-        self.check_moved_ports(self.read_rollout() if found.state == "ok" else {})
+        self.check_moved_ports(self.read_rollout())
         self.apply(
             *[
                 o

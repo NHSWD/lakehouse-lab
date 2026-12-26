@@ -128,12 +128,59 @@ def test_up_checks_a_moved_port_and_updates_the_sign_in_addresses(tmp_path, monk
     import k8s
 
     seen = []
-    monkeypatch.setattr(config_page.labflipt, "reading", lambda root: None)
+    monkeypatch.setattr(config_page.labflipt, "reading", lambda root: config_page.labflipt.Reading("ok"))
     monkeypatch.setattr(config_page.labflipt, "stack_values", lambda root, found: {"PORT_GRAFANA": "13030"})
     monkeypatch.setattr(config_page.Ports, "held", lambda self, name, port: seen.append((name, port)))
     monkeypatch.setattr(config_page.Apply, "apply_realm", lambda self: seen.append(self.ports.root))
     cluster = k8s.Cluster(root=ROOT)
+    (tmp_path / ".env").write_text("")
     cluster.env_file = lambda: str(tmp_path / ".env")
     cluster.check_moved_ports({})
-    cluster.update_realm()
+    cluster.update_realm({})
     assert seen == [("grafana", 13030), ROOT]
+
+
+@pytest.mark.parametrize("state", ["off", "unreachable"])
+def test_ports_back_at_the_files_values_update_the_realm_without_flipt(tmp_path, monkeypatch, state):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import config_page  # the module `make up` imports
+    import k8s
+
+    monkeypatch.setattr(config_page.labflipt, "reading", lambda root=ROOT: config_page.labflipt.Reading(state))
+    realm = []
+    monkeypatch.setattr(config_page.Apply, "apply_realm", lambda self: realm.append(self.ports.environ))
+    (tmp_path / ".env").write_text("")
+    cluster = k8s.Cluster(root=ROOT)
+    cluster.env_file = lambda: str(tmp_path / ".env")
+    saved = []
+    cluster.save_rollout = saved.append
+    defaults = labflipt.port_values(ROOT)["host"]
+    record = {"ports": defaults | {"PORT_FLIPT": "18999"}}
+    cluster.apply_ports(["core", "governance"], cluster.values(), record)
+    assert [(e["PORT_FLIPT"], e["FLIPT"]) for e in realm] == [(defaults["PORT_FLIPT"], "off")]
+    assert saved == [{"ports": defaults}]
+    cluster.apply_ports(["core", "governance"], cluster.values(), record)
+    assert len(realm) == 1
+
+
+def test_a_port_put_back_to_its_default_is_checked(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import config_page
+    import k8s
+
+    seen = []
+    monkeypatch.setattr(config_page.Ports, "held", lambda self, name, port: seen.append(name))
+    (tmp_path / ".env").write_text("")
+    cluster = k8s.Cluster(root=ROOT)
+    cluster.env_file = lambda: str(tmp_path / ".env")
+    cluster.check_moved_ports({"ports": labflipt.port_values(ROOT)["host"] | {"PORT_GRAFANA": "13030"}})
+    assert seen == ["grafana"]
+
+
+def test_a_failed_question_to_a_running_cluster_is_not_read_as_not_installed(capsys):
+    def run(argv, stdin=None, timeout=60):
+        return (0, "", "") if "--raw" in argv else (1, "", "boom")
+
+    assert labflipt.fetch(ROOT, run=run).state == "unreachable"
+    assert "boom" in capsys.readouterr().err
+    assert labflipt.fetch(ROOT, run=lambda *a: (1, "", "no cluster")).state == "absent"

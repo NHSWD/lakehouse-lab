@@ -55,8 +55,8 @@ Decided by the executive during the build of #464.
   `make up` reads these two files and `groups.toml`, never `.env`.
 - **Types:** a `false`/`true` flag is a boolean flag. A free-form value is a variant flag with one variant, the current
   value, so another can be added in the UI. A list of profiles is one comma-separated string.
-- **Nothing reads Flipt yet** (until #466, see below). The two files remain the source for the stack and `make up` until a later task, and each
-  description says so. `make up` never changes an existing flag, so after a file is edited its flag shows the old value.
+- **Existing flags:** `make up` never changes one, so after a file is edited its flag keeps the old value, which
+  replaces the file's (see below).
 - **Groups:** Flipt v2 namespaces, which the UI offers in its switcher; segments and metadata do not group the flag list.
   `deploy/config/flipt/groups.toml` declares them once; `make up` refuses a name without a group. `default` stays empty.
 - **For readers:** a flag is found by namespace and key. Name the namespace with the `X-Flipt-Namespace` header (OFREP)

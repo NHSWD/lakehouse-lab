@@ -213,11 +213,17 @@ def connect(container_port: int) -> Iterator[str]:
 
 
 def running_port(run=run_command) -> int | None:
-    """The container port of the installed Flipt, or None when it is not installed (or there is no cluster)."""
+    """The container port of the installed Flipt, or None when it is not installed (or there is no cluster). Unreachable
+    if a running cluster cannot say which."""
     jsonpath = "jsonpath={.spec.template.spec.containers[0].ports[0].containerPort}"
     command = ["kubectl", "--context", CONTEXT, "-n", ns("core"), "get", "statefulset", "flipt", "--ignore-not-found"]
-    rc, out, _ = run([*command, "--request-timeout=10s", "-o", jsonpath], None, 30)
-    return int(out) if rc == 0 and out.strip().isdigit() else None
+    rc, out, err = run([*command, "--request-timeout=10s", "-o", jsonpath], None, 30)
+    if rc:
+        probe = ["kubectl", "--context", CONTEXT, "get", "--raw", "/version", "--request-timeout=10s"]
+        if run(probe, None, 30)[0] == 0:  # the cluster is up, so Flipt may well be installed
+            raise Unreachable(err.strip()[-200:])
+        return None
+    return int(out) if out.strip().isdigit() else None
 
 
 def evaluate(request: Request, groups: list[dict]) -> dict[tuple[str, str], str]:
@@ -239,11 +245,11 @@ def evaluate(request: Request, groups: list[dict]) -> dict[tuple[str, str], str]
 
 
 def fetch(root: Path, run=run_command, connect=connect) -> Reading:
-    port = running_port(run)
-    if port is None:
-        return Reading("absent")
     command = ["kubectl", "--context", CONTEXT, "-n", ns("core"), "rollout", "status", "statefulset/flipt"]
     try:
+        port = running_port(run)
+        if port is None:
+            return Reading("absent")
         rc, _, err = run([*command, "--timeout=90s"], None, 120)
         if rc:
             raise Unreachable(err.strip()[-200:])
