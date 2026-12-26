@@ -45,16 +45,15 @@ With `bi`, the verify scripts run against the forwarded ports: `uv run python -m
 ## One sign-out for every UI
 The overview page shows who is signed in to Keycloak and links to **http://localhost:8070/signout.html** ("Sign out
 everywhere"). That page ends the Keycloak session, then calls the logout URL of Superset, Grafana, Dagster, JupyterLab,
-the chat and the overview page, and lists which of them answered. Signing out on the Keycloak account page also reaches these apps
+OpenMetadata, the chat and the overview page, and lists which of them answered. Signing out on the Keycloak account page also reaches these apps
 (front-channel logout, ADR-0017).
 
-After one Keycloak sign-in every UI opens signed in (JupyterLab still asks for its token, Trino asks once per browser
-and OpenMetadata keeps its button). "Log out" in Superset, Grafana, the chat, the Polaris Console or JupyterLab goes to
+After one Keycloak sign-in every UI opens signed in (JupyterLab still asks for its token and Trino asks once per browser).
+"Log out" in Superset, Grafana, OpenMetadata, the chat, the Polaris Console or JupyterLab goes to
 the sign-out page, so it signs out everywhere; Dagster has no logout of its own. "Logout" in the Trino UI ends the
 Keycloak session. A sign-in that failed is shown, not retried; Grafana's local `admin` signs in at
 `/login?disableAutoLogin`. Not covered by the sign-out page:
 - Trino stays signed in until its token expires: use its own logout.
-- OpenMetadata: use its own logout.
 - A tab that is already open keeps what it shows until you reload it.
 
 A Keycloak session, idle or not, ends 10 hours after sign-in, like the proxy sessions.
@@ -68,6 +67,11 @@ sign-in" applies.
 
 On a stack installed before #449, also run `python3 governance/apply_realm.py` once after `make up`: Trino's logout
 needs the return URL on its realm client.
+
+Port 8585 is a proxy in the portal pod (ADR-0017, #450): after OpenMetadata's own logout it sends the automatic sign-in
+to the sign-out page, and it adds `/_signout`. A `make forward` started before this change still goes to OpenMetadata
+directly, so restart it. On a stack installed before #450, also run `python3 governance/apply_realm.py` once after
+`make up`: the front-channel logout URL is new on the `openmetadata` client.
 
 ## Polaris Console
 http://localhost:8183 (with `make forward`) is the web UI of the catalog (pod `polaris-console` in `core`, ADR-0016). It signs
@@ -218,7 +222,7 @@ replaces the previous Job, waits for it and prints its log. Superset dashboards 
 keeps its pod: `kubectl -n lakehouse-governance logs job/openmetadata-ingestion`. `make smoke` verifies tags and lineage once it ran.
 
 ## OpenMetadata sign-in
-Open http://localhost:8585 (with `make forward`), choose the Keycloak sign-in and use a persona (`KEYCLOAK_PERSONA_PASSWORD_<PERSONA>` in
+Open http://localhost:8585 (with `make forward`); the Keycloak sign-in starts by itself. Use a persona (`KEYCLOAK_PERSONA_PASSWORD_<PERSONA>` in
 `.env`). There is no password login and no persona is an OpenMetadata admin (ADR-0006 amendment, #260).
 
 On a stack installed before #260 the running realm lacks the two new clients (`--import-realm` skips an existing realm). After

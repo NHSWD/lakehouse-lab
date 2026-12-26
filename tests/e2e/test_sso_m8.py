@@ -1,5 +1,5 @@
-"""M8 (issue #449, ADR-0017): one Keycloak sign-in opens every UI, each UI's logout signs out of all the others, and a
-failed sign-in is shown instead of being started again.
+"""M8 (issues #449 and #450, ADR-0017): one Keycloak sign-in opens every UI, each UI's logout signs
+out of all the others, and a failed sign-in is shown instead of being started again.
 
 Needs the stack up with every profile, `make forward` running, and Chromium for Playwright:
     uv run --group e2e playwright install chromium
@@ -45,6 +45,7 @@ UIS = {
         url("OAUTH2_PROXY_JUPYTER", "/lab"),
         lambda page: page.locator("#password_input").or_(page.locator("#jp-MainMenu")).first,
     ),
+    "openmetadata": (url("OPENMETADATA"), lambda page: page.get_by_test_id("ask-ai-user-menu-trigger")),
     "trino": (url("TRINO_HTTPS", "/ui/", "https"), lambda page: page.get_by_role("button", name="Settings")),
 }
 # the UIs "sign out everywhere" reaches: every one but Trino, whose cookie only its own logout drops
@@ -87,6 +88,9 @@ def log_out(page, name: str) -> None:
         page.get_by_role("link", name="Sign out everywhere").click()
     elif name in ("superset", "grafana"):  # the address behind "Logout" in their user menu
         page.goto(url(name.upper(), "/logout/" if name == "superset" else "/logout"))
+    elif name == "openmetadata":
+        page.get_by_test_id("ask-ai-user-menu-trigger").click()
+        page.get_by_test_id("ai-user-menu-logout").click()
     elif name == "chat":
         page.get_by_role("button", name="Log out").click()
     elif name == "console":
@@ -143,6 +147,7 @@ FAILING = {
     "superset": (url("SUPERSET", "/login/keycloak"), "**/login/keycloak*", "The request to sign in was denied"),
     "grafana": (url("GRAFANA", "/login/generic_oauth"), "**/login/generic_oauth", "Login provider denied"),
     "chat": (url("CHAT"), "**/auth/login?*", "Sign-in with Keycloak failed"),
+    "openmetadata": (url("OPENMETADATA"), "**/api/v1/auth/login?*", "did not complete the sign-in"),
     "console": (url("POLARIS_CONSOLE"), "**/protocol/openid-connect/auth?*", "access_denied"),
 }
 
