@@ -8,8 +8,8 @@
   "eventsListeners": ["jboss-logging"],
   "roles": {
     "realm": [
-      {"name": "superset-admin", "description": "Superset Admin (AUTH_ROLES_MAPPING in deploy/images/superset/superset_config.py)"},
-      {"name": "superset-alpha", "description": "Superset Alpha: build charts and dashboards on every dataset"},
+      {"name": "superset-alpha", "description": "Superset Builder (Alpha without all-database access): build charts and dashboards on business data"},
+      {"name": "superset-sqllab", "description": "Superset sql_lab: run statements in SQL Lab"},
       {"name": "superset-gamma", "description": "Superset Gamma: view the dashboards and datasets granted to the role (business_user)"},
       {"name": "grafana-admin", "description": "Grafana server admin (GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH)"},
       {"name": "grafana-viewer", "description": "Grafana Viewer"},
@@ -514,7 +514,7 @@
       "email": "data_engineer@demo.invalid",
       "firstName": "Data",
       "lastName": "Engineer",
-      "realmRoles": ["data_engineer", "superset-admin", "grafana-admin", "polaris-service_admin"],
+      "realmRoles": ["data_engineer", "superset-alpha", "superset-sqllab", "grafana-admin", "polaris-service_admin"],
       "credentials": [
         {
           "type": "password",

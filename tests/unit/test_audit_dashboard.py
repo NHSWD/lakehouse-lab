@@ -22,12 +22,28 @@ def load(path: str) -> dict:
     return yaml.safe_load((ASSETS / path).read_text())
 
 
+def fake(monkeypatch, name: str, **attributes) -> None:
+    """A stand-in for a module only the Superset image has."""
+    module = types.ModuleType(name)
+    module.__dict__.update(attributes)
+    monkeypatch.setitem(sys.modules, name, module)
+
+
+class Forbidden(Exception):
+    pass
+
+
+def abort(status, message):
+    raise Forbidden(status, message)
+
+
 @pytest.fixture
 def superset_config(monkeypatch):
     """The image's settings file, run without Superset (only FAB's constant is needed to import it)."""
-    for name in ("flask_appbuilder", "flask_appbuilder.security", "flask_appbuilder.security.manager"):
-        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
-    sys.modules["flask_appbuilder.security.manager"].AUTH_OAUTH = 4
+    fake(monkeypatch, "flask", abort=abort, g=None, has_request_context=None, request=None)
+    fake(monkeypatch, "flask_appbuilder")
+    fake(monkeypatch, "flask_appbuilder.security")
+    fake(monkeypatch, "flask_appbuilder.security.manager", AUTH_OAUTH=4)
     for name in (
         "SUPERSET_SECRET_KEY SUPERSET_DB_PASSWORD SUPERSET_DB_HOST SUPERSET_DB_PORT SUPERSET_DB_NAME KEYCLOAK_REALM "
         "KEYCLOAK_PUBLIC_URL KEYCLOAK_INTERNAL_URL KEYCLOAK_CLIENT_SUPERSET_SECRET"
@@ -47,6 +63,11 @@ def test_only_the_auditor_gets_the_superset_audit_role(superset_config):
     mapping = superset_config.AUTH_ROLES_MAPPING
     assert [role for role, mapped in mapping.items() if "Audit" in mapped] == ["superset-audit"]
     assert superset_config.FEATURE_FLAGS["DASHBOARD_RBAC"] is True
+
+
+def test_no_keycloak_login_becomes_a_superset_admin(superset_config):
+    mapped = {role for roles in superset_config.AUTH_ROLES_MAPPING.values() for role in roles}
+    assert mapped == {"Builder", "Audit", "Gamma", "sql_lab"}
 
 
 def test_only_the_auditor_reads_the_audit_log_and_nobody_new_impersonates():
@@ -104,27 +125,141 @@ def test_a_dead_refresh_token_asks_for_authorization_again(superset_config, stat
         assert Spec.get_oauth2_fresh_token({}, "token") == answer
 
 
-def test_the_audit_role_is_gamma_without_data_access_plus_the_audit_database():
-    sys.path.insert(0, str(CONFIG / "superset"))
-    try:
-        import import_assets
-    finally:
-        sys.path.pop(0)
+class Dashboard(types.SimpleNamespace):
+    pass
 
-    def pvm(permission, view="x"):
-        return types.SimpleNamespace(permission=types.SimpleNamespace(name=permission), view=view)
 
-    role = types.SimpleNamespace(permissions=[pvm("database_access", "old")])
-    gamma = types.SimpleNamespace(
-        permissions=[pvm("can_read"), pvm("database_access", "cube_sql"), pvm("all_datasource_access")]
-    )
+class Slice(types.SimpleNamespace):
+    pass
+
+
+class SqlaTable(types.SimpleNamespace):
+    pass
+
+
+def role(name):
+    return types.SimpleNamespace(name=name)
+
+
+AUDIT_DB, CUBE_DB = (types.SimpleNamespace(id=i, database_name=n) for i, n in ((2, "trino_audit"), (1, "cube_sql")))
+AUDIT_DATASET, CUBE_DATASET = SqlaTable(database=AUDIT_DB), SqlaTable(database=CUBE_DB)
+GUARDED = [
+    AUDIT_DATASET,
+    Slice(datasource_type="table", datasource_id=2),
+    Dashboard(roles=[role("Audit")], slices=[]),
+    Dashboard(roles=[], slices=[Slice(datasource_type="table", datasource_id=2)]),
+]
+OPEN = [CUBE_DATASET, Slice(datasource_type="table", datasource_id=1), Dashboard(roles=[], slices=[Slice(datasource_type="table", datasource_id=1)])]
+
+
+@pytest.mark.parametrize("admin", [True, False])
+@pytest.mark.parametrize(("obj", "audit"), [*((o, True) for o in GUARDED), *((o, False) for o in OPEN)])
+def test_only_an_admin_writes_audit_objects(superset_config, monkeypatch, obj, audit, admin):
+    fake(monkeypatch, "superset", security_manager=types.SimpleNamespace(is_admin=lambda: admin))
+    fake(monkeypatch, "superset.connectors.sqla.models", SqlaTable=SqlaTable)
+    superset_config.g = types.SimpleNamespace(user=object())
+    superset_config.has_request_context = lambda: True
+    datasets = {2: AUDIT_DATASET, 1: CUBE_DATASET}
+    session = types.SimpleNamespace(new=[obj], dirty=[], get=lambda model, key: datasets[key])
+    if audit and not admin:
+        with pytest.raises(Forbidden):
+            superset_config.guard_audit_objects(session)
+    else:
+        superset_config.guard_audit_objects(session)
+    superset_config.has_request_context = lambda: False  # `superset db upgrade`
+    superset_config.guard_audit_objects(session)
+
+
+@pytest.mark.parametrize(("logged_in", "allowed"), [(7, True), (8, False), (None, False)])
+def test_only_the_user_who_started_an_authorization_finishes_it(superset_config, monkeypatch, logged_in, allowed):
+    user = types.SimpleNamespace(is_authenticated=logged_in is not None, id=logged_in)
+    fake(monkeypatch, "flask_login", current_user=user)
+    fake(monkeypatch, "superset.utils.oauth2", decode_oauth2_state=lambda state: {"user_id": 7})
+    superset_config.request = types.SimpleNamespace(path="/api/v1/database/oauth2/", args={"state": "signed"})
+    if allowed:
+        superset_config.refuse_foreign_authorization()
+    else:
+        with pytest.raises(Forbidden):
+            superset_config.refuse_foreign_authorization()
+
+
+@pytest.fixture
+def import_assets(monkeypatch):
+    monkeypatch.syspath_prepend(str(CONFIG / "superset"))
+    import import_assets
+
+    return import_assets
+
+
+def pvm(permission, view="x"):
+    return types.SimpleNamespace(permission=types.SimpleNamespace(name=permission), view=view)
+
+
+@pytest.mark.parametrize(("name", "base"), [("Builder", "Alpha"), ("Audit", "Gamma")])
+def test_a_limited_role_is_its_base_without_data_access_plus_one_database(import_assets, name, base):
+    made = types.SimpleNamespace(permissions=[pvm("database_access", "old")])
+    bases = {
+        base: types.SimpleNamespace(
+            permissions=[pvm("can_read"), pvm("all_database_access"), pvm("all_datasource_access")]
+        )
+    }
     manager = types.SimpleNamespace(
-        add_role=lambda name: role,
-        find_role=lambda name: gamma,
+        add_role=lambda role_name: made,
+        find_role=bases.__getitem__,
         add_permission_view_menu=lambda permission, view: pvm(permission, view),
     )
-    import_assets.audit_role(manager, types.SimpleNamespace(perm="trino_audit"))
-    assert [(p.permission.name, p.view) for p in role.permissions] == [
-        ("can_read", "x"),
-        ("database_access", "trino_audit"),
+    import_assets.limited_role(manager, name, base, types.SimpleNamespace(perm="one"))
+    assert [(p.permission.name, p.view) for p in made.permissions] == [("can_read", "x"), ("database_access", "one")]
+
+
+def test_an_earlier_admin_is_one_no_more(import_assets):
+    def user(name, *roles):
+        return types.SimpleNamespace(username=name, roles=[role(r) for r in roles])
+
+    users = [
+        user("data_engineer", "Admin", "sql_lab"),
+        user("planted", "Admin", "Alpha", "custom", "Public"),
+        user("auditor", "Audit"),
+        user("admin"),
+        user("svc-om", "Admin"),
     ]
+    import_assets.reset_grants(types.SimpleNamespace(find_role=role), users)
+    assert {u.username: [r.name for r in u.roles] for u in users} == {
+        "data_engineer": ["sql_lab"],
+        "planted": [],
+        "auditor": ["Audit"],
+        "admin": ["Admin"],
+        "svc-om": ["Alpha"],
+    }
+
+
+def test_the_repo_alone_says_what_is_on_the_audit_side(import_assets):
+    files = import_assets.contents(ASSETS, env=dict.fromkeys(import_assets.PLACEHOLDERS, "1"))
+    ids = {kind: sorted(import_assets.uuids(files, kind)) for kind in ("datasets", "charts", "dashboards")}
+    audit_role = role("Audit")
+    owner = [role("data_engineer")]
+    ours = SqlaTable(id=1, database_id=2, uuid=load("datasets/trino_audit/audit_events.yaml")["uuid"], owners=owner)
+    planted = SqlaTable(id=2, database_id=2, uuid="planted", owners=owner)
+    business = SqlaTable(id=3, database_id=1, uuid="business", owners=owner)
+    chart = Slice(datasource_type="table", datasource_id=1, owners=owner)
+    chart.uuid = load("charts/audit_failures.yaml")["uuid"]
+    fake_chart = Slice(datasource_type="table", datasource_id=1, uuid="planted", owners=owner)
+    other_chart = Slice(datasource_type="table", datasource_id=3, uuid="business", owners=owner)
+    board = Dashboard(slug="audit", uuid=load("dashboards/audit.yaml")["uuid"], owners=owner, roles=[role("Gamma")], slices=[chart])
+    lookalike = Dashboard(slug="audit-2", uuid="planted", owners=owner, roles=[audit_role], slices=[chart, other_chart])
+    database = types.SimpleNamespace(id=2, encrypted_extra='{"oauth2_client_info": {}}', server_cert="cert")
+    deleted = []
+    import_assets.reset_audit(
+        types.SimpleNamespace(delete=deleted.append),
+        files,
+        database,
+        [ours, planted, business],
+        [chart, fake_chart, other_chart],
+        [board, lookalike],
+        audit_role,
+    )
+    assert len(ids["datasets"]) == 4 and len(ids["charts"]) == 16
+    assert database.encrypted_extra is None and database.server_cert is None
+    assert deleted == [fake_chart, planted]
+    assert (ours.owners, chart.owners, board.owners, board.roles) == ([], [], [], [audit_role])
+    assert lookalike.roles == [] and lookalike.slices == [other_chart] and board.slices == [chart] and business.owners == owner and other_chart.owners == owner

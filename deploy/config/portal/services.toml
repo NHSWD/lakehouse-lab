@@ -173,7 +173,7 @@ port = "superset"
 profile = "bi"
 probe = "/health"
 text = "Dashboards over the governed metrics of the gold tables, and the audit log for the auditor."
-hint = "Sign in with Keycloak. The auditor sees the audit dashboard only and authorizes its database once."
+hint = "Sign in with Keycloak. data_engineer builds dashboards on business data; only the auditor sees the audit log."
 vars = ["KEYCLOAK_PERSONA_PASSWORD_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_REGIONAL_ANALYST", "KEYCLOAK_PERSONA_PASSWORD_DATA_ENGINEER", "KEYCLOAK_PERSONA_PASSWORD_DATA_SCIENTIST", "KEYCLOAK_PERSONA_PASSWORD_BUSINESS_USER", "KEYCLOAK_PERSONA_PASSWORD_AUDITOR"]
 links = [
   {name = "Sales dashboard", path = "/superset/dashboard/sales/"},
