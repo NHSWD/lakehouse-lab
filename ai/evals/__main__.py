@@ -41,9 +41,6 @@ def flipt_url() -> Iterator[None]:
     """Let the flags be read from the cluster's Flipt, through a port-forward of its own (ADR-0018)."""
     from scripts import labconfig
 
-    if "FLIPT_URL" in os.environ:
-        yield
-        return
     labflipt = labconfig.labflipt()
     if labflipt.reading(ROOT).state != "ok":  # raises where an installed Flipt cannot be read
         raise labconfig.ConfigError("there is no Flipt to read the flags from: run make up")

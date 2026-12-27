@@ -2,6 +2,7 @@
 
 import contextlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -203,3 +204,89 @@ def test_a_port_put_back_to_its_default_is_checked(tmp_path, monkeypatch):
     cluster.env_file = lambda: str(tmp_path / ".env")
     cluster.check_moved_ports({"ports": labflipt.port_values(ROOT)["host"] | {"PORT_GRAFANA": "13030"}})
     assert seen == ["grafana"]
+
+
+def flipt_answering(held: dict, disabled=()):
+    """A request function as Flipt 2.14 answers: the group's answer leaves a disabled variant flag out, the flag's own
+    answer is a 404 only if Flipt does not have it."""
+
+    def request(method, path, body=None, headers=None):
+        group = headers["X-Flipt-Namespace"]
+        name = path.removeprefix("/ofrep/v1/evaluate/flags").lstrip("/")
+        if name:
+            return (200 if (group, name) in held else 404), {}
+        flags = [{"key": n, "value": v} for (g, n), v in held.items() if g == group and (g, n) not in disabled]
+        return 200, {"flags": flags}
+
+    return request
+
+
+@pytest.mark.parametrize(
+    ("group", "name", "value", "disabled"),
+    [
+        ("host-ports", "PORT_GRAFANA", "13030", True),
+        ("ai", "AI_LLM_PROVIDER", "ollama", True),
+        ("ai", "OLLAMA_URL", "http://x", True),
+        ("memory-limits", "core", "9", True),
+        ("ai", "AI_LLM_PROVIDER", "", False),  # no default variant
+    ],
+)
+def test_a_flag_of_flipt_that_gives_no_value_is_refused_not_replaced_by_the_file(group, name, value, disabled):
+    request = flipt_answering({(group, name): value}, disabled=[(group, name)] if disabled else [])
+    with pytest.raises(labconfig.ConfigError, match=f"group {group}, flag {name}: it gives no value"):
+        labflipt.evaluate(request, ROOT)
+
+
+def test_a_flag_that_flipt_does_not_have_is_left_to_be_seeded():
+    assert labflipt.evaluate(flipt_answering({("storage", "S3_REGION"): "r"}), ROOT) == {("storage", "S3_REGION"): "r"}
+
+
+def test_writing_a_value_enables_the_flag():
+    sent = []
+
+    def request(method, path, body=None, headers=None):
+        sent.append(body)
+        return 200, {"resource": {"payload": {"enabled": False, "variants": []}}, "revision": "1"}
+
+    labflipt.set_value(request, "host-ports", "PORT_GRAFANA", "13030")
+    assert sent[-1]["payload"]["enabled"] is True
+
+
+@pytest.mark.parametrize(("value", "reason"), [("fake", "DISABLED"), ("", "UNKNOWN")])
+def test_the_services_refuse_a_flag_that_gives_no_value(monkeypatch, value, reason):
+    details = SimpleNamespace(value=value, reason=reason, error_code=None, error_message=None)
+    client = SimpleNamespace(get_string_details=lambda *a: details)
+    monkeypatch.setattr(featureflags, "_client", lambda url, namespace: client)
+    with pytest.raises(featureflags.FlagsUnavailable, match="disabled or has no default variant"):
+        REAL_READ({"FLIPT_URL": "http://flipt"}, "ai", "AI_LLM_PROVIDER", str)
+
+
+@pytest.mark.parametrize("kept", [True, False])
+def test_up_after_down_does_not_refuse_on_file_values_that_the_kept_flipt_replaces(tmp_path, monkeypatch, kept):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import k8s
+
+    order = []
+    monkeypatch.setattr(labflipt, "reading", lambda *a: labflipt.Reading("absent"))
+    for name in ("guard", "check_chart_dependencies", "check_env_file", "start_minikube", "ensure_env_file"):
+        monkeypatch.setattr(k8s.Cluster, name, lambda self, *a: None)
+    monkeypatch.setattr(k8s.Cluster, "mem_total", lambda self: 1)  # the files' budgets do not fit
+    monkeypatch.setattr(k8s.Cluster, "check_moved_ports", lambda self, record: order.append("ports"))
+    cluster = k8s.Cluster(runner=lambda argv, *a: (0, "pvc/flipt" if kept and "pvc" in argv else "", ""), root=ROOT)
+    cluster.env_file = lambda: str(tmp_path / ".env")
+    (tmp_path / ".env").write_text("")
+
+    def stop(*objects):
+        order.append("apply")
+        raise RuntimeError("enough")
+
+    cluster.apply = stop
+    with pytest.raises(RuntimeError if kept else k8s.Refused):
+        cluster.up(["core"])
+    assert order == (["apply"] if kept else [])  # without a kept Flipt the files are in force, and refused
+
+
+def test_the_runbook_says_to_apply_the_realm_after_dropping_a_port_of_an_older_env_file():
+    text = (ROOT / "docs/runbooks/k8s.md").read_text()
+    paragraph = next(p for p in text.split("\n\n") if p.startswith("If an older `.env` moved"))
+    assert "governance/apply_realm.py" in paragraph

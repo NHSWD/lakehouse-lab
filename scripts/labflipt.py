@@ -223,21 +223,33 @@ def running_port(run=run_command) -> int | None:
     return int(out) if out.strip().isdigit() else None
 
 
-def evaluate(request: Request, groups: list[dict]) -> dict[tuple[str, str], str]:
-    """Every value of every group, through the evaluation API, which needs no credential."""
+def evaluate(request: Request, root: Path) -> dict[tuple[str, str], str]:
+    """Every value of every group, through the evaluation API, which needs no credential. Only a flag that Flipt does
+    not have is left out; one that it has and that gives no value is refused."""
     values = {}
-    for group in groups:
-        context = {"context": {"targetingKey": "lab"}}
-        headers = {"X-Flipt-Namespace": group["key"]}
+    context = {"context": {"targetingKey": "lab"}}
+    for group, flags in declared(root):
+        key = group["key"]
+        headers = {"X-Flipt-Namespace": key}
         status, body = request("POST", "/ofrep/v1/evaluate/flags", context, headers)
         if status == 404:  # a group that the next `make up` creates
             continue
         if status != 200:
-            raise Unreachable(f"HTTP {status} for group {group['key']}")
-        for flag in body.get("flags", []):
-            if "value" in flag:
-                value = flag["value"]
-                values[group["key"], flag["key"]] = str(value).lower() if isinstance(value, bool) else str(value)
+            raise Unreachable(f"HTTP {status} for group {key}")
+        # a variant flag without a default variant answers with an empty value
+        answered = {f["key"]: f["value"] for f in body.get("flags", []) if f.get("value", "") != ""}
+        for name in flags:
+            if name in answered:
+                value = answered[name]
+                values[key, name] = str(value).lower() if isinstance(value, bool) else str(value)
+                continue
+            # the answer for the group leaves out a disabled variant flag: asked alone, only a missing flag is a 404
+            status, _ = request("POST", f"/ofrep/v1/evaluate/flags/{name}", context, headers)
+            if status == 200:
+                why = "it gives no value: it is disabled or has no default variant. Enable it and pick one"
+                raise _refuse(root, key, name, why)
+            if status != 404:
+                raise Unreachable(f"HTTP {status} for flag {key}/{name}")
     return values
 
 
@@ -252,7 +264,7 @@ def fetch(root: Path, run=run_command, connect=connect) -> Reading:
         if rc:
             raise Unreachable(err.strip()[-200:])
         with connect(port) as base:
-            return Reading("ok", evaluate(http_request(base), read_groups(root)))
+            return Reading("ok", evaluate(http_request(base), root))
     except Unreachable as e:
         raise labconfig.ConfigError(
             f"cannot read Flipt: {e}. Nothing was changed, and nothing stands in for it. "
@@ -412,12 +424,13 @@ def _call(request: Request, method: str, path: str, body: dict | None = None, ok
 
 
 def set_value(request: Request, group: str, name: str, value: str) -> None:
-    """Make `value` the value of the variant flag `name`, adding the variant if it is new."""
+    """Make `value` the value of the variant flag `name`, adding the variant if it is new and enabling the flag."""
     _, found = _call(request, "GET", f"{resources(group)}/flipt.core.Flag/{name}")
     resource = found["resource"]
     payload = resource["payload"]
     if value not in [v["key"] for v in payload["variants"]]:
         payload["variants"].append({"key": value, "name": value})
     payload["defaultVariant"] = value
+    payload["enabled"] = True
     body = {"key": name, "payload": payload, "revision": found["revision"]}
     _call(request, "PUT", resources(group), body)

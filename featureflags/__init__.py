@@ -37,10 +37,12 @@ def _read(env: Mapping[str, str] | None, namespace: str, flag: str, kind: type):
     client = _client(url, namespace)
     get = client.get_boolean_details if kind is bool else client.get_string_details
     details = get(flag, kind(), EvaluationContext(targeting_key="lab"))
-    if details.error_code:
-        raise FlagsUnavailable(
-            f"cannot read flag {namespace}/{flag} from Flipt at {url}: {details.error_code} {details.error_message}"
-        )
+    why = f"{details.error_code} {details.error_message}" if details.error_code else ""
+    # a boolean flag's switch is its value; a variant flag that is disabled or has no default variant has none
+    if not why and kind is str and (details.reason == "DISABLED" or not details.value):
+        why = "it is disabled or has no default variant"
+    if why:
+        raise FlagsUnavailable(f"cannot read flag {namespace}/{flag} from Flipt at {url}: {why}")
     return details.value
 
 

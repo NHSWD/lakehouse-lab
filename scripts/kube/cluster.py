@@ -228,6 +228,11 @@ class Cluster(Images, Metadata, Objects, Rollout):
             raise Refused(str(e)) from e
         return found
 
+    def flipt_volume_kept(self) -> bool:
+        """True if an earlier Flipt left its volume: what it holds replaces the files once it runs again."""
+        claim = "flipt-data-flipt-0"
+        return bool(self.kubectl("-n", ns("core"), "get", "pvc", claim, "--ignore-not-found", "-o", "name").strip())
+
     def moved_ports(self, values: dict[str, str], record: dict) -> tuple[dict[str, str], dict[str, str]]:
         """(every host port of this `up`, those that differ from the last one), whatever set them."""
         defaults = labflipt.port_values(self.root)["host"]
@@ -525,8 +530,12 @@ class Cluster(Images, Metadata, Objects, Rollout):
                 "text in etcd. It is kept as it is. To encrypt, delete and recreate it: make reset CONFIRM=yes "
                 "(destroys all its data and .env)."
             )
-        budget_guard(profiles, self.budgets, self.mem_total())
-        self.check_moved_ports(self.read_rollout())
+        # after `make down` the volume of Flipt may hold other ports and budgets than the files, which are all that
+        # can be read until Flipt runs again: nothing is refused on the files' values then
+        unread = found.state == "absent" and self.flipt_volume_kept()
+        if not unread:
+            budget_guard(profiles, self.budgets, self.mem_total())
+            self.check_moved_ports(self.read_rollout())
         self.apply(
             *[
                 o
@@ -608,6 +617,9 @@ class Cluster(Images, Metadata, Objects, Rollout):
                         if (self.values(), self.budgets) != before:
                             print("flags: Flipt held other values than the files: applying them")
                             return self._up(profiles)
+                        if unread:  # Flipt holds what the files say: check that now, before the other releases
+                            budget_guard(profiles, self.budgets, self.mem_total())
+                            self.check_moved_ports(self.read_rollout())
                 if p == CERT_MANAGER:
                     self.ensure_ca()
                     trust = self.trust_objects(profiles, self.ensure_trino_certificate())

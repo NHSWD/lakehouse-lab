@@ -1,6 +1,8 @@
 """AI3 (#212): eval harness in replay mode (scripted model, recorded rows). No model, Cube, Trino or Docker needed."""
 
+import contextlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -97,3 +99,15 @@ def test_summary_applies_the_bar():
 def test_make_target_and_ci_cover_the_suite():
     mk = (ROOT / "Makefile").read_text()
     assert re.search(r"(?m)^eval-ai:.*\n\t\$\(UV\) run python -m ai\.evals --live", mk)
+
+
+def test_a_flipt_url_of_the_shell_never_decides_the_flags_of_the_evals(monkeypatch):
+    from scripts import labconfig
+
+    flipt = labconfig.labflipt()
+    monkeypatch.setenv("FLIPT_URL", "http://elsewhere")
+    monkeypatch.setenv("CPORT_FLIPT", "8080")
+    monkeypatch.setattr(flipt, "reading", lambda root: flipt.Reading("ok"))
+    monkeypatch.setattr(flipt, "connect", lambda port: contextlib.nullcontext("http://the-lab"))
+    with cli.flipt_url():
+        assert os.environ["FLIPT_URL"] == "http://the-lab"

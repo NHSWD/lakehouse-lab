@@ -42,6 +42,10 @@ Nothing but Flipt sets a port, setting or flag: not `.env`, not an exported vari
 there if not), then delete the line. On a lab without Flipt the files of `deploy/` are used, so edit the file there
 before the first `make up`, or move the port with `make config` after it.
 
+If an older `.env` moved one of the sign-in ports below and Flipt does not hold that value, deleting the line moves the
+port back without `make up` noticing: after `make up`, run `python3 governance/apply_realm.py` with `make forward`
+running in another terminal.
+
 Keycloak builds its sign-in addresses from `PORT_CHAT`, `PORT_GRAFANA`, `PORT_OAUTH2_PROXY_DAGSTER`,
 `PORT_OAUTH2_PROXY_JUPYTER`, `PORT_OPENMETADATA`, `PORT_POLARIS_CONSOLE`, `PORT_PORTAL`, `PORT_SUPERSET` and
 `PORT_TRINO_HTTPS`. On an installed stack, after changing one of these also run `python3 governance/apply_realm.py` with
@@ -136,9 +140,10 @@ charts: `make up` refuses another value. A host port that moved needs `make forw
 and the evals fail with an error; nothing is sent anywhere and nothing is changed. There is no switch to ignore it.
 
 **Repairing a bad value.** `make up` refuses it and names the group and flag; change it in the UI. `make up` refuses a
-memory value of `core` below the file's, so Flipt can always start. If the sign-in of the UI is broken (for example after
-a port moved), write the value through Flipt's API, which only needs the token in `.env`. With the group, flag and value
-of your case:
+memory value of `core` below the file's, so Flipt can always start. It also refuses a flag that gives no value (a
+disabled one that is no on/off flag, or one without a default variant): enable it and pick a default variant. If the
+sign-in of the UI is broken (for example after a port moved), write the value through Flipt's API, which also enables a
+disabled flag and only needs the token in `.env`. With the group, flag and value of your case:
 ```sh
 uv run python - <<'PY'
 from scripts.kube.config import labconfig, labflipt
