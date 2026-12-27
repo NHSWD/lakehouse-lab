@@ -83,7 +83,7 @@ def test_grafana_dashboard_links_match_the_dashboards():
 
 
 def test_every_named_variable_and_the_realm_are_declared(tmp_path):
-    env = labconfig.load(env_file=tmp_path / "none", environ={})
+    env = labconfig.load(env_file=tmp_path / "none")
     declared = {*env, *labconfig.read_secrets(ROOT)}
     named = {v for item in LISTED for v in item.get("vars", [])}
     assert named and named <= declared, named - declared
@@ -187,7 +187,7 @@ def _proxy() -> tuple[dict, dict]:
     from scripts.kube.cluster import Cluster
 
     declared = dict.fromkeys(labconfig.read_secrets(ROOT), "")  # the objects need the names, not real values
-    values = declared | labconfig.load(env_file=ROOT / ".env.example", environ={})
+    values = declared | labconfig.load(env_file=ROOT / ".env.example")
     objs = Cluster().profile_objects(["core", "governance"], values, ROOT / "deploy/config", lambda p: p.read_text())
     env = next(o for o in objs if o["metadata"]["name"] == "oauth2-proxy-portal-env")
     chart = yaml.safe_load((ROOT / "deploy/k8s/core/values.yaml").read_text())
@@ -271,7 +271,7 @@ def _chat_roles() -> set[str]:
 
 def flipt_proxy_roles() -> list[str]:
     declared = dict.fromkeys(labconfig.read_secrets(ROOT), "")
-    values = declared | labconfig.load(env_file=ROOT / ".env.example", environ={})
+    values = declared | labconfig.load(env_file=ROOT / ".env.example")
     alpha = json.loads(proxy_objects(values)[1]["alpha.json"])
     return alpha["providers"][0]["keycloakConfig"]["roles"]
 

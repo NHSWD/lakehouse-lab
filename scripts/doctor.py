@@ -48,6 +48,7 @@ gen_env = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gen_env)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import labconfig  # noqa: E402
+import labflipt  # noqa: E402
 
 GIB = 2**30
 TIMEOUT = 15
@@ -228,6 +229,15 @@ def check_arch(plat: PlatformInfo, info: DockerInfo) -> Result:
 # ---------------------------------------------------------------- ram
 
 
+def k8s_size(gib: float) -> bool:
+    """Whether the VM has the Kubernetes size: `[k8s] vm_gib`, which Flipt holds."""
+    try:
+        vm = labflipt.budgets(ROOT)["k8s"]["vm_gib"]
+    except ValueError as e:
+        raise UsageError(str(e)) from e
+    return vm - 1 <= gib <= vm + 0.5
+
+
 def check_ram(plat: PlatformInfo, info: DockerInfo) -> Result:
     # Never read MemTotal from a failed `docker info`: it is a zeroed 0 there.
     if not info.ok:
@@ -245,7 +255,7 @@ def check_ram(plat: PlatformInfo, info: DockerInfo) -> Result:
             f"Docker VM has {gib:.1f} GiB (< {RAM_FAIL_BELOW_GIB})",
             "Docker Desktop > Settings > Resources: raise Memory to 26 GB",
         )
-    elif RAM_K8S_MIN_GIB <= gib <= RAM_K8S_MAX_GIB:
+    elif k8s_size(gib):
         res = Result(
             "ram",
             PASS,
@@ -340,7 +350,7 @@ def check_ports(
             "ports",
             FAIL,
             f"profile {profile}: ports already in use: {desc}",
-            "stop the owning process or set another PORT_<NAME> in .env (a shell value overrides it)",
+            "stop the owning process or move the port in Flipt (`make config`)",
         )
     if unknown:
         desc = ", ".join(f"{n}:{p}" for n, p in unknown)
@@ -376,12 +386,16 @@ def load_ports(path: Path, profile: str) -> dict[str, int]:
 
 
 def apply_overrides(ports: dict[str, int], env_file: Path, environ: Mapping[str, str] = os.environ) -> dict[str, int]:
+    """Flipt's host ports over the file's. The shell only moves a port Flipt has no flag for (a host process)."""
     try:
-        values = labconfig.overrides(ROOT, env_file, environ)
+        labconfig.env_secrets(ROOT, env_file)
+        values = labflipt.stack_values(ROOT, labflipt.reading(ROOT))
+        declared = labconfig.defaults(ROOT)
     except labconfig.ConfigError as e:
         raise UsageError(str(e)) from e
     except (OSError, UnicodeDecodeError) as e:
         raise UsageError(f"cannot read env file {env_file}: {e}") from e
+    environ = {name: v for name, v in environ.items() if name not in declared}
     out = dict(ports)
     for name in ports:
         var = gen_env.port_var(name)
@@ -415,7 +429,7 @@ def http_fetch(url: str, timeout: int) -> str:
 
 def ollama_models(env_values: Mapping[str, str], environ: Mapping[str, str] = os.environ) -> tuple[str, ...]:
     def get(name: str, default: str) -> str:
-        return environ.get(name) or env_values.get(name) or default
+        return env_values.get(name) or default
 
     return (get("OLLAMA_CHAT_MODEL", DEFAULT_OLLAMA_MODELS[0]), get("OLLAMA_EMBED_MODEL", DEFAULT_OLLAMA_MODELS[1]))
 
@@ -443,15 +457,15 @@ def check_ollama(port: int, models: Sequence[str], fetch: Fetch) -> Result:
 def check_langsmith(env_values: Mapping[str, str], environ: Mapping[str, str] = os.environ) -> Result:
     """ADR-0009 s4: LangSmith tracing sends traces off the host, so warn when it is on (flag and key both set)."""
 
-    def get(name: str) -> str:
-        return environ.get(name) or env_values.get(name) or ""
+    def get(name: str) -> str:  # the flag is Flipt's; the key is a secret, which the shell may hold
+        return env_values.get(name) or ("" if name == "LANGSMITH_TRACING" else environ.get(name, ""))
 
     if get("LANGSMITH_TRACING").lower() == "true" and get("LANGSMITH_API_KEY"):
         return Result(
             "langsmith",
             WARN,
             "LangSmith tracing is on: questions, prompts, queries and answers leave this host (rows are redacted)",
-            "set LANGSMITH_TRACING=false in .env to keep everything local",
+            "switch LANGSMITH_TRACING off in the Flipt UI (group ai) to keep everything local",
         )
     return Result("langsmith", PASS, "LangSmith tracing is off: nothing leaves the host")
 
@@ -466,7 +480,7 @@ def check_ai_vm_ram(info: DockerInfo, chat_model: str) -> Result:
             "ai_vm_ram",
             WARN,
             f"Docker VM has {gib:.1f} GiB and {chat_model} needs about 4.9 GiB of host RAM: the host may swap",
-            "for the ai demos set Docker Desktop Memory to 24 GB, or use OLLAMA_CHAT_MODEL=qwen2.5-coder:3b",
+            "for the ai demos set Docker Desktop Memory to 24 GB, or OLLAMA_CHAT_MODEL=qwen2.5-coder:3b in Flipt",
         )
     return Result("ai_vm_ram", PASS, f"Docker VM has {gib:.1f} GiB, enough host RAM left for {chat_model}")
 
@@ -533,11 +547,13 @@ def run_checks(
 
 
 def read_env_values(env_file: Path) -> dict[str, str]:
-    """The configuration as the stack would see it; empty if the env file cannot be used."""
+    """The configuration as the stack sees it, flags included."""
     try:
-        return labconfig.load(ROOT, env_file)
-    except OSError, ValueError:
-        return {}
+        values = labconfig.load(ROOT, env_file)
+        stored = labflipt.stack_values(ROOT, labflipt.reading(ROOT))
+    except (OSError, ValueError) as e:
+        raise UsageError(str(e)) from e
+    return {name: v for name, v in stored.items() if name in labflipt.LIVE} | values
 
 
 def ollama_port(ports_file: Path, env_values: Mapping[str, str], environ: Mapping[str, str] = os.environ) -> int:
@@ -565,7 +581,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--env-file",
         type=Path,
         default=Path(os.environ.get("LAKEHOUSE_ENV_FILE") or ROOT / ".env"),
-        help="env file whose PORT_<NAME> values override the ports file (shell PORT_<NAME> values override both)",
+        help="env file, which holds secrets only; ports come from Flipt, or the ports file where there is no lab",
     )
     p.add_argument("--strict", action="store_true", help="treat warnings as failures")
     p.add_argument("--json", action="store_true", help="machine-readable output")

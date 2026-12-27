@@ -21,7 +21,9 @@ class Rollout:
             "-n", ns("core"), "get", "secret", RECORD, "--ignore-not-found", "-o", "jsonpath={.data.record}"
         )
         record = json.loads(base64.b64decode(out)) if out.strip() else {}
-        return {key: record.get(key, {}) for key in ("env", "images", "loaded")}
+        return {key: record.get(key, {}) for key in ("env", "images", "loaded")} | {
+            key: record[key] for key in ("ports",) if key in record
+        }
 
     def save_rollout(self, record: dict) -> None:
         self.apply(render_secret(RECORD, ns("core"), {"record": json.dumps(record, sort_keys=True)}))

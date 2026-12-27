@@ -1,5 +1,6 @@
-# The groups of the Flipt UI (ADR-0018): each is a Flipt namespace. Every name of deploy/settings.toml and every table of
-# deploy/budgets.toml is in exactly one group (`make up` refuses otherwise). `key` is the namespace a reader evaluates in.
+# The groups of the Flipt UI (ADR-0018): each is a Flipt namespace. Every name of deploy/settings.toml, every table of
+# deploy/budgets.toml and the host and container ports of deploy/ports.toml are in exactly one group (`make up` refuses
+# otherwise). `key` is the namespace a reader evaluates in.
 
 [[group]]
 key = "ai"
@@ -55,3 +56,13 @@ budgets = "k8s"
 key = "combinations"
 name = "Checked profile combinations"
 budgets = "combination"
+
+[[group]]
+key = "host-ports"
+name = "Host ports"
+ports = "host"
+
+[[group]]
+key = "container-ports"
+name = "Container ports (fixed by the charts)"
+ports = "container"

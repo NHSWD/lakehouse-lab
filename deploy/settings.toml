@@ -1,5 +1,5 @@
 # Non-secret settings and flags, read by scripts/labconfig.py. Ports are in deploy/ports.toml, secrets are declared in deploy/secrets.toml.
-# `.env` or the shell may override any name here. Endpoints are for clients inside the cluster network; host runs
+# These values only seed a Flipt that does not have them yet (ADR-0018); afterwards Flipt's value is in force. Endpoints are for clients inside the cluster network; host runs
 # (for example `python -m ingestion`) set S3_ENDPOINT=http://127.0.0.1:<PORT_SEAWEEDFS_S3> themselves.
 # ${CPORT_<NAME>} is replaced by that [container] port of ports.toml.
 
@@ -14,13 +14,13 @@ S3_BUCKET_WAREHOUSE = "warehouse"
 S3_BUCKET_CHECKPOINTS = "checkpoints"
 POLARIS_PIPELINE_PRINCIPAL = "pipeline"
 POLARIS_REALM = "POLARIS"
-# core profile: Polaris metastore connection (the password stays a secret above)
+# core profile: Polaris metastore connection (the password is a secret, see secrets.toml)
 POLARIS_DB_URL = "jdbc:postgresql://postgres:5432/polaris?currentSchema=polaris_schema"
 # etl profile: where the Dagster code location reaches Spark Connect and Trino
 SPARK_REMOTE = "sc://spark:${CPORT_SPARK_CONNECT}"
 TRINO_HOST = "trino"
 TRINO_PORT = "${CPORT_TRINO}"
-# etl profile: the shop API the dlt source reads, and dlt telemetry (off)
+# etl profile: the shop API the dlt source reads
 SHOP_API_URL = "http://shop-api:${CPORT_SHOP_API}"
 # etl profile: the Kafka broker (Redpanda advertises this same address)
 KAFKA_BROKERS = "redpanda:${CPORT_REDPANDA_KAFKA}"

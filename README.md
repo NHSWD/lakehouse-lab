@@ -74,7 +74,8 @@ whether it is reachable, its sign-in hint and deep links. Press `/` to search th
 
 Superset is then on port 8088 and Dagster, behind its sign-in, on 8150. The persona passwords are in `.env`.
 
-Every port is in [`deploy/ports.toml`](deploy/ports.toml). To move one, run `make config` and use the local page it prints
+Ports are declared in [`deploy/ports.toml`](deploy/ports.toml) and held in Flipt. To move one on an installed lab, run
+`make config` and use the local page it prints
 ([Configuration](docs/runbooks/k8s.md#configuration)). Preflight results, stopping, resetting and the demos are covered in
 [the operations runbook](docs/runbooks/operations.md).
 
@@ -98,13 +99,13 @@ A new install has no data. Stop `make forward` first; `make demo-m5` installs wh
 ### Optional: answer with Claude
 
 The chat model can be switched to the Claude API. This is off by default, and Anthropic bills each call. Questions, retrieved
-documents and query results then leave your machine. Set these in `.env`, then run `make up` again with the `ai` profile:
+documents and query results then leave your machine. Set the key in `.env` and run `make up` again with the `ai` profile:
 
 ```sh
-AI_LLM_PROVIDER=anthropic
 ANTHROPIC_API_KEY=<your key>
-ANTHROPIC_MODEL=claude-sonnet-5-5   # the default in deploy/settings.toml; no need to set it
 ```
+
+Then switch `AI_LLM_PROVIDER` to `anthropic` in the Flipt UI (http://localhost:8060, group `ai`). The next question uses it.
 
 Ollama is still needed, because embeddings always run there. The tests use no Claude calls, so this path has not been run
 against the real API.

@@ -1,8 +1,8 @@
 # ADR-0018: Flipt for feature flags
 
-- Status: proposed (the executive accepts it by merging its PR)
+- Status: accepted
 - Date: 2026-12-26
-- Issue: #462
+- Issue: #462, #464, #466
 
 ## Context
 Flags are declared in `deploy/settings.toml` (#456) and change only with a new `make up`. The executive wants to change
@@ -30,9 +30,8 @@ them from a UI, with a feature-flag product, and have the next chat question or 
   - With one shared token, history is expected to show what changed and when, but not which person.
 - **RAM:** request 64 MiB and limit 128 MiB for Flipt, 64 MiB for the proxy. The `core` quota is full, so it grows from
   6.9375 to 7.125 GiB. The build PR measures the real peak.
-- **If Flipt cannot be reached**, `AI_LLM_PROVIDER` is `ollama` and `LANGSMITH_TRACING` is `false`: nothing leaves the
-  host and nothing costs money. `RUNTIME__DLTHUB_TELEMETRY` is `false` too. API keys are still needed to switch the first
-  two on, and paid use stays a `decision` issue.
+- **If Flipt cannot be read**, nothing stands in for it: the reader fails with an error, so nothing leaves the host and
+  nothing costs money (amendment #466). API keys are still needed for paid use, which stays a `decision` issue.
 - **Readers** use the OpenFeature SDK, so the product can be replaced. Which provider package is settled when the services
   are changed. dlt does not use it: the pipeline reads the flag and sets dlt's setting before each run.
 
@@ -55,8 +54,8 @@ Decided by the executive during the build of #464.
   `make up` reads these two files and `groups.toml`, never `.env`.
 - **Types:** a `false`/`true` flag is a boolean flag. A free-form value is a variant flag with one variant, the current
   value, so another can be added in the UI. A list of profiles is one comma-separated string.
-- **Nothing reads Flipt yet.** The two files remain the source for the stack and `make up` until a later task, and each
-  description says so. `make up` never changes an existing flag, so after a file is edited its flag shows the old value.
+- **Existing flags:** `make up` never changes one, so after a file is edited its flag keeps the old value, which
+  replaces the file's (see below).
 - **Groups:** Flipt v2 namespaces, which the UI offers in its switcher; segments and metadata do not group the flag list.
   `deploy/config/flipt/groups.toml` declares them once; `make up` refuses a name without a group. `default` stays empty.
 - **For readers:** a flag is found by namespace and key. Name the namespace with the `X-Flipt-Namespace` header (OFREP)
@@ -81,5 +80,34 @@ Still to verify in the build PR:
 
 ## Consequences
 - One more UI, port, secret and volume. `make reset` deletes the volume, and flags return to their defaults.
-- Once services read Flipt, flags are refused in `.env`, so there is one place to look.
+- `.env` holds secrets only, so there is one place to look for everything else.
 - The Flipt pod needs the token in its configuration; a new token means a restart.
+
+## Amendment 2026-12-26 (#466): Flipt is the only source, ports too
+Decided by the executive: "no fallbacks, only Flipt" and ".env must go".
+
+- **One source:** every setting, flag, budget, host port and container port is a flag, and `make up`, the host scripts and
+  the services read them from Flipt. Neither `.env` nor a shell variable overrides one. There are no built-in safe values
+  and no switch to ignore Flipt.
+- **Unreadable Flipt:** `make up`, the host scripts, the chat, the pipelines and the evals fail with a clear error.
+  Nothing is sent anywhere and nothing is changed.
+- **`.env`** holds the secrets of `deploy/secrets.toml` only, until OpenBao replaces it in later changes. Any other line is
+  refused before anything changes, whether or not Flipt is installed. `make config` saves to Flipt and needs one.
+- **The files of `deploy/`** only seed flags Flipt does not have. They are also read in Flipt's place where there is no
+  Flipt at all: a first install (no statefulset yet, or no minikube profile) and runs with no lab (CI, unit tests). That
+  decision is in one place, `running_port` and `reading` of `scripts/labflipt.py`. A cluster that does not answer while
+  its minikube profile exists counts as unreadable, not as absent. To start a new lab with other ports, edit
+  `deploy/ports.toml`, or move them with `make config` after the first `make up`.
+- **When it applies:** the three flags the services read with the next chat question or pipeline run, everything else on
+  the next `make up`. A value in Flipt masks a later edit of the file; `make up` prints every difference.
+- **Checks:** a bad value is refused before anything changes, naming the flag. A host port is checked for range, reserved
+  numbers, duplicates and, when it moved, for being free. A moved port, in either direction, updates the realm.
+- **A bad value stays repairable without deleting data:** `make up` refuses a memory value of `core` below the file's, so
+  Flipt can start, and container ports cannot be changed (the charts and NetworkPolicies hold them literally). The value
+  is changed in the UI, or through Flipt's API when the sign-in is broken (`docs/runbooks/k8s.md`, "Feature flags").
+- **Readers:** pods use the OpenFeature SDK with its OFREP provider, behind `featureflags/`, and evaluate on each use.
+  NetworkPolicy admits `chat` and `dagster-daemon`. The host scripts use a port-forward of their own to the pod, so a
+  moved host port does not lock the lab out. dlt's setting is applied by the pipeline before each run.
+- **Writers:** `make up` creates missing flags and replaces outdated descriptions, never values. `make config` changes
+  host ports.
+- **Cost accepted:** while Flipt is down, the chat does not answer and pipelines and host scripts stop.

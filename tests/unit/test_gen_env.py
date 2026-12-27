@@ -123,7 +123,7 @@ def test_creates_0600_with_secrets_only_and_never_overwrites(tmp_path, capsys):
     assert "left untouched" in capsys.readouterr().out
 
 
-def test_lines_that_repeat_a_default_are_reported_by_name_and_kept(tmp_path, capsys):
+def test_lines_that_are_not_secrets_are_reported_by_name_and_kept(tmp_path, capsys):
     env = tmp_path / ".env"
     env.write_text("POSTGRES_PASSWORD=keep\n")
     assert gen_env.main(["--env", str(env)]) == 0  # adds the late secrets
@@ -134,7 +134,8 @@ def test_lines_that_repeat_a_default_are_reported_by_name_and_kept(tmp_path, cap
     assert gen_env.main(["--env", str(env)]) == 0
     out = capsys.readouterr().out
     assert env.read_text() == before
-    assert "removable, equal to the default: PORT_TRINO, SPARK_REMOTE" in out
+    assert "not secrets, remove these lines (make up refuses them): " in out
+    assert all(name in out for name in ("PORT_TRINO", "PORT_SUPERSET", "SPARK_REMOTE", "S3_REGION"))
     assert not any(v in out for v in ("8090", "9999", "sc://", "eu-north-9", "keep"))
 
 

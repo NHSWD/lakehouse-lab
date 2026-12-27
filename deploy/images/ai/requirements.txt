@@ -1099,6 +1099,16 @@ ollama==0.6.5 \
     --hash=sha256:0d1eb35e5ed7ab98c87a08b2f9012abb491ce96cedfcc06ee3985f384d5284cd \
     --hash=sha256:0f728db8cfe36eb84e7b0cecdc320033dd6a9ccd4444fd0fdb82fd06c07fca8c
     # via langchain-ollama
+openfeature-provider-ofrep==0.3.0 \
+    --hash=sha256:7d12cba212a863aa837fa56019281e19c484cf922c5962a24dc041eda32d0672 \
+    --hash=sha256:aab6f08a56008b338b24de1c180130db902df7d5b702ed37e961e2f1ad73e0fb
+    # via -r deploy/images/ai/requirements.in
+openfeature-sdk==0.11.0 \
+    --hash=sha256:117bdd8f742bbf9e433816e63f4eaf6db48ab64409855b6d5eb79f686b67e16c \
+    --hash=sha256:3e59e4943e6a9077de722da110ebfb0efe0e9510c63185a10931807a82fb4b55
+    # via
+    #   -r deploy/images/ai/requirements.in
+    #   openfeature-provider-ofrep
 opentelemetry-api==1.46.2 \
     --hash=sha256:8d740299afccbd592fce4e3b37cb48f5f4719ed1ace5415b6e5db9654725ad16 \
     --hash=sha256:fabde235081afc2c5a5203d5df75e15297720295c423a6258ac729b60d6ac15e
@@ -1711,6 +1721,7 @@ requests==2.34.2 \
     --hash=sha256:f288924cae4e29463698d6d60bc6a4da69c89185ad1e0bcc4104f584e960b9ed
     # via
     #   langsmith
+    #   openfeature-provider-ofrep
     #   requests-toolbelt
     #   streamlit
 requests-toolbelt==1.0.0 \

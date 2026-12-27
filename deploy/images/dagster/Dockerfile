@@ -22,6 +22,7 @@ WORKDIR /opt/dagster/home
 # DuckDB extensions are installed at build time (ADR-0003 s7), so nothing is downloaded at run time
 RUN python -c "import duckdb; c = duckdb.connect(); c.execute('INSTALL httpfs'); c.execute('INSTALL iceberg'); c.execute('INSTALL avro')"
 # the code location, last so a code change rebuilds only these layers; dbt writes target/ and logs/ into transform/
+COPY --chown=dagster:dagster featureflags /opt/dagster/code/featureflags
 COPY --chown=dagster:dagster ingestion /opt/dagster/code/ingestion
 COPY --chown=dagster:dagster orchestration /opt/dagster/code/orchestration
 COPY --chown=dagster:dagster spark /opt/dagster/code/spark

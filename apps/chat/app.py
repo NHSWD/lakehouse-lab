@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import streamlit as st  # noqa: E402
 from langgraph.errors import GraphRecursionError  # noqa: E402
 
+import featureflags  # noqa: E402
 from ai.agent import tracing  # noqa: E402
 from ai.agent.cube import CubeClient, CubeError  # noqa: E402
 from ai.agent.graph import ask, new_session  # noqa: E402
@@ -26,9 +27,8 @@ from apps.chat.signin import FAILED_COOKIE  # noqa: E402
 
 @st.cache_resource
 def runtime():
-    """Built once per process: tracing hooks first (before any model call), then model, retriever and Cube client."""
-    tracing.configure(tracing.CHAT_PROJECT)
-    return get_chat_model(), make_retriever(get_store(get_embeddings())), CubeClient.from_env()
+    """Built once per process: retriever and Cube client. The model and tracing follow their flags per question."""
+    return make_retriever(get_store(get_embeddings())), CubeClient.from_env()
 
 
 def sign_in() -> None:
@@ -66,8 +66,21 @@ def main() -> None:
     if not question:
         return
     st.chat_message("user").write(question)
-    model, retrieve, cube = runtime()
+    try:
+        with tracing.scope(tracing.CHAT_PROJECT):
+            answer(question, persona)
+    except featureflags.FlagsUnavailable as e:
+        st.error(f"{e}. Nothing was sent")
+
+
+def answer(question: str, persona: str) -> None:
+    retrieve, cube = runtime()
     with st.chat_message("assistant"), st.spinner("Thinking ..."):
+        try:
+            model = get_chat_model()
+        except RuntimeError as e:  # the provider flag names one whose API key is missing
+            st.error(str(e))
+            return
         try:
             turn = ask(question, new_session(persona, retrieve, cube), model)
         except (CubeError, PermissionError) as e:

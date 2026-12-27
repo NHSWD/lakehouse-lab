@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import flipt
 from .common import Refused, ns
-from .config import labconfig
+from .config import labconfig, labflipt
 from .console import console_files
 from .portal import portal_files
 from .render import (
@@ -109,7 +109,9 @@ class Objects:
 
     def config_objects(self, profiles: Sequence[str]) -> list[dict]:
         values = self.values()
-        plain, secret = split_env(values, labconfig.secret_names(self.root))
+        # the pods read the live flags from Flipt, never from their environment
+        pods = {name: v for name, v in values.items() if name not in labflipt.LIVE}
+        plain, secret = split_env(pods, labconfig.secret_names(self.root))
         conf = self.root / "deploy" / "config"
         objs: list[dict] = []
         for p in profiles:
@@ -286,7 +288,7 @@ class Objects:
             ]
         if "ai" in profiles:
             n = ns("ai")
-            code = {**tree_files(root, ["ai/**/*.py", "apps/chat/**/*"])}
+            code = {**tree_files(root, ["ai/**/*.py", "apps/chat/**/*", "featureflags/*.py"])}
             corpus = tree_files(
                 root,
                 ["docs/adr/*.md", "docs/runbooks/*.md", "governance/README.md", "transform/models/**/*.yml"]

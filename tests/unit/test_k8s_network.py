@@ -106,10 +106,10 @@ class PolicyCluster:
 
 def up_core(runner, tmp_path, monkeypatch):
     env = tmp_path / ".env"
-    env.write_text("POLARIS_CATALOG=lakehouse\n")
+    env.write_text("")
     monkeypatch.setenv("LAKEHOUSE_ENV_FILE", str(env))
     c = KubeCluster(runner=runner)
-    for name in ("start_minikube", "enable_metrics", "guard", "pin_recreate"):
+    for name in ("start_minikube", "enable_metrics", "guard", "pin_recreate", "create_flags"):
         monkeypatch.setattr(c, name, lambda *a: None)
     monkeypatch.setattr(c, "secrets_encrypted", lambda: True)
     monkeypatch.setattr(c, "mem_total", lambda: 64 * 2**30)

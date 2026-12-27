@@ -265,15 +265,16 @@ def test_traces_hold_no_row_values_and_no_tokens_even_with_langchain_env_tracing
     )  # fmt: skip
     old = run_trees._CLIENT
     try:
-        assert tracing.configure(env=__import__("os").environ, client=client) is True
-        session = new_session("analyst", lambda q: [], cube_client())
-        model = factory.fake_chat_model(
-            [
-                tool_call("run_query", {"query": {"measures": ["fct_order_items.revenue"]}}),
-                "Springfield earned 424242.42.",
-            ]
-        )
-        ask("revenue?", session, model)
+        with tracing.scope(env=__import__("os").environ, client=client) as traced:
+            assert traced
+            session = new_session("analyst", lambda q: [], cube_client())
+            model = factory.fake_chat_model(
+                [
+                    tool_call("run_query", {"query": {"measures": ["fct_order_items.revenue"]}}),
+                    "Springfield earned 424242.42.",
+                ]
+            )
+            ask("revenue?", session, model)
         client.flush()
         time.sleep(0.2)
     finally:
@@ -293,8 +294,14 @@ def test_tracing_is_off_unless_the_flag_and_the_key_are_both_set():
     assert not tracing.enabled({}) and not tracing.enabled({"LANGSMITH_TRACING": "true"})
     assert not tracing.enabled({"LANGSMITH_API_KEY": "k"})
     assert tracing.enabled({"LANGSMITH_TRACING": "true", "LANGSMITH_API_KEY": "k"})
-    half = {"LANGSMITH_TRACING": "true"}
-    assert tracing.configure(env=half) is False and half["LANGSMITH_TRACING"] == "false"
+
+
+def test_a_question_without_the_flag_is_not_traced_even_with_langchain_env_tracing_on(monkeypatch):
+    from langsmith import utils
+
+    monkeypatch.setenv("LANGCHAIN_TRACING_V2", "true")
+    with tracing.scope(env={"LANGSMITH_API_KEY": "k"}) as traced:
+        assert not traced and not utils.tracing_is_enabled()
 
 
 # --- models and RAG ---------------------------------------------------------------------------------------------

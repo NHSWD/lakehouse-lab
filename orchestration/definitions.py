@@ -117,6 +117,7 @@ def shop_dlt_assets(context: dg.AssetExecutionContext, config: ShopConfig, dlt: 
     """Customers and products from the shop API into immutable landing as Parquet, with their manifests."""
     sink = landing.S3Sink()
     sink.check()
+    shop_dlt.apply_telemetry(os.environ)  # the flag is read before each run
     shop_dlt.sync_manifests(sink)  # loads that finished before an earlier crash
     results = list(
         dlt.run(

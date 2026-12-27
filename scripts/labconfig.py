@@ -1,6 +1,6 @@
-"""Ports, settings, flags and secret names, each declared once in deploy/ and overridden by `.env` and the shell.
+"""Ports, settings, flags and secret names, each declared once in deploy/. Flipt holds their values (ADR-0018).
 
-The files are ports.toml, settings.toml and secrets.toml.
+The files are ports.toml, settings.toml and secrets.toml. The env file holds secrets only.
 
 `load()` is the one way to read the configuration. Stdlib only.
 """
@@ -31,18 +31,6 @@ SECRET_FIELDS = {
     "public": False,
     "new_env": True,
 }  # None: needed
-# names an `.env` may hold that no file of deploy/ declares; none is a secret
-OPTIONAL = (
-    "CUBE_URL",
-    "LANGCHAIN_TRACING",
-    "LANGCHAIN_TRACING_V2",
-    "LANGSMITH_ENDPOINT",
-    "LANGSMITH_PROJECT",
-    "OPENMETADATA_ADMIN_EMAIL",  # no longer used, still in older files
-)
-# flags whose default is the code's own (ai/llm/factory.py): put into the configuration only when somebody sets them,
-# so that the pods' ConfigMap does not change for an install that never did
-CODE_DEFAULTED = ("AI_LLM_PROVIDER",)
 
 
 class ConfigError(ValueError):
@@ -119,10 +107,14 @@ def _ports(root: Path) -> dict[str, str]:
         raise ConfigError(f"{path}: {e}") from e
 
 
-def defaults(root: Path = ROOT, ports: Mapping[str, str] | None = None) -> dict[str, str]:
-    """Ports, settings and flag defaults; `ports` replaces port values before `${CPORT_<NAME>}` is expanded."""
+def defaults(
+    root: Path = ROOT, ports: Mapping[str, str] | None = None, replaced: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """Ports, settings and flag defaults; `ports` replaces port values before `${CPORT_<NAME>}` is expanded, and
+    `replaced` setting templates."""
     merged = _ports(root) | dict(ports or {})
     settings, flags = read_settings(root)
+    settings |= {name: value for name, value in (replaced or {}).items() if name in settings}
     try:
         expanded = {name: expand_ports(value, merged) for name, value in settings.items()}
     except ValueError as e:
@@ -130,46 +122,48 @@ def defaults(root: Path = ROOT, ports: Mapping[str, str] | None = None) -> dict[
     return merged | expanded | {name: flag["default"] for name, flag in flags.items()}
 
 
-def overrides(root: Path = ROOT, env_file: Path | None = None, environ: Mapping[str, str] | None = None) -> dict:
-    """What `.env` (if it exists) and then the shell replace, checked.
-
-    The shell only overrides what is declared here (ports, settings, flags): a secret or API key that happens to be
-    exported must not reach the cluster. Empty values of declared names count as unset.
-    """
-    env_file = Path(env_file) if env_file is not None else env_path(root)
-    environ = os.environ if environ is None else environ
-    declared = defaults(root)
-    known = {*declared, *read_secrets(root), *OPTIONAL}
-    known |= set(derived_env(declared))
+def env_secrets(root: Path, env_file: Path) -> dict[str, str]:
+    """The env file, which holds secrets only (names of deploy/secrets.toml). Any other line is refused: ports,
+    settings and flags are in Flipt (ADR-0018)."""
     values = read_values(env_file.read_text()) if env_file.exists() else {}
-    if unknown := sorted(n for n in values if n not in known and not PORT_NAME.match(n)):
-        raise ConfigError(f"{env_file}: unknown name(s): {', '.join(unknown)}")
-    out = {name: v for name, v in values.items() if v or name not in declared}
-    source = {name: str(env_file) for name in out}
-    for name in declared:
-        if environ.get(name):
-            out[name], source[name] = environ[name], "the shell environment"
-    flags = read_settings(root)[1]
-    for name, value in out.items():
-        if PORT_NAME.match(name) and value and not (value.isdecimal() and 1 <= int(value) <= 65535):
-            raise ConfigError(f"invalid {name} in {source[name]}: not a port number")
-        if name in flags and value.lower() not in flags[name]["allowed"]:
-            raise ConfigError(f"invalid {name} in {source[name]}: allowed are {', '.join(flags[name]['allowed'])}")
-    return out
+    declared = read_secrets(root)
+    if others := [name for name in values if name not in declared]:
+        lines = env_file.read_text().splitlines()
+
+        def numbers(name: str) -> str:
+            return ", ".join(str(i) for i, x in enumerate(lines, 1) if x.split("=")[0].split()[-1:] == [name])
+
+        raise ConfigError(
+            f"{env_file}: only secrets (deploy/secrets.toml) belong here; ports, settings and flags are in Flipt. "
+            f"Remove: {', '.join(f'{name} (line {numbers(name)})' for name in others)}"
+        )
+    return values
 
 
-def load(
-    root: Path = ROOT,
-    env_file: Path | None = None,
-    environ: Mapping[str, str] | None = None,
-    derived: bool = True,
-) -> dict[str, str]:
-    """Name -> value: ports and settings, then `.env`, then the shell, plus the values derived from the result."""
-    over = overrides(root, env_file, environ)
-    base = defaults(root, {name: v for name, v in over.items() if PORT_NAME.match(name) and v})
-    for name in CODE_DEFAULTED:
+def labflipt():
+    import labflipt as module  # it imports this module, so not at the top
+
+    return module
+
+
+def load(root: Path = ROOT, env_file: Path | None = None, derived: bool = True, flipt: bool = True) -> dict[str, str]:
+    """Name -> value: the ports and settings Flipt holds (deploy/ for what it does not have yet, or where there is no
+    lab), the secrets of the env file, and the values derived from them. Neither the env file nor the shell sets a
+    port, setting or flag. The three flags the services read from Flipt are not here. `flipt=False`: the files."""
+    secrets = env_secrets(root, Path(env_file or env_path(root)))
+    stored = {}
+    if flipt:
+        module = labflipt()
+        stored = module.stack_values(root, module.reading(root))
+    live = labflipt().LIVE
+    stored = {n: v for n, v in stored.items() if n not in live}
+    ports = {name: v for name, v in stored.items() if PORT_NAME.match(name)}
+    base = defaults(root, ports, stored)
+    for name in live:
         base.pop(name, None)
-    values = base | over
+    values = base | ports | secrets
+    if stored:
+        labflipt().check_duplicate_ports(root, stored, values)
     if derived:
         for name, value in derived_env(values).items():
             values.setdefault(name, value)

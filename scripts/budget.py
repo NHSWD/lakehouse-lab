@@ -6,11 +6,16 @@ figures are the namespace quotas (`limits.memory`). Stdlib only.
 
 from __future__ import annotations
 
+import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import labflipt  # noqa: E402
+
 DEFAULT_BUDGETS = ROOT / "deploy" / "budgets.toml"
 GIB = 2**30
 
@@ -50,12 +55,16 @@ class Report:
 
 
 def load_table(path: Path = DEFAULT_BUDGETS) -> Table:
+    """The table of `path`; the repository's own one with what Flipt holds (ADR-0018)."""
     try:
-        with open(path, "rb") as f:
-            data = tomllib.load(f)
+        if path == DEFAULT_BUDGETS:
+            data = labflipt.budgets(ROOT)
+        else:
+            with open(path, "rb") as f:
+                data = tomllib.load(f)
     except OSError as e:
         raise UsageError(f"cannot read budget table {path}: {e}") from e
-    except tomllib.TOMLDecodeError as e:
+    except ValueError as e:
         raise UsageError(f"invalid budget table {path}: {e}") from e
     try:
         profiles = {str(k): float(v) for k, v in data["profiles"].items()}

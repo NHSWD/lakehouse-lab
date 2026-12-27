@@ -25,6 +25,7 @@ import json
 import re
 from collections.abc import Callable, Mapping
 
+import featureflags
 from ingestion import landing, shop
 
 SOURCE = "shop"
@@ -62,6 +63,22 @@ def source(base_url: str, day: int = 0):
     )
 
 
+def apply_telemetry(env: Mapping[str, str]) -> None:
+    """Start dlt's telemetry as the RUNTIME__DLTHUB_TELEMETRY flag says (ADR-0018), replacing what `import dlt` set up.
+    Off still counts as started, or dlt would start it again with its own default, which is on."""
+    from dlt.common.configuration import resolve_configuration
+    from dlt.common.configuration.specs import RuntimeConfiguration
+    from dlt.common.runtime.telemetry import start_telemetry, stop_telemetry
+
+    config = resolve_configuration(RuntimeConfiguration())
+    config.dlthub_telemetry = False
+    stop_telemetry()
+    start_telemetry(config)  # off first: if Flipt cannot be read, the run fails with nothing sent
+    config.dlthub_telemetry = featureflags.dlt_telemetry(env)
+    stop_telemetry()
+    start_telemetry(config)
+
+
 def pipeline(env: Mapping[str, str], pipelines_dir: str | None = None):
     """The dlt pipeline writing Parquet to the landing bucket (path-style S3, static key), or to `file://` in tests."""
     import dlt
@@ -83,6 +100,7 @@ def pipeline(env: Mapping[str, str], pipelines_dir: str | None = None):
                 "region_name": env["S3_REGION"],
             },
         )
+    apply_telemetry(env)  # before the first thing dlt reports, which is the pipeline's creation
     return dlt.pipeline(
         pipeline_name=SOURCE,
         destination=destination,

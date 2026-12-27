@@ -125,10 +125,11 @@ def budget_static(budgets: dict) -> list[tuple[str, bool, str]]:
 
 
 def derived_env(values: dict[str, str]) -> dict[str, str]:
-    """Values derived from .env, as plain ConfigMap keys."""
+    """Values derived from the configuration, as plain ConfigMap keys."""
     realm = values.get("KEYCLOAK_REALM", "")
     cp = lambda n: values[f"CPORT_{n}"]  # noqa: E731
     out = {
+        "FLIPT_URL": f"http://flipt:{cp('FLIPT')}",
         "DAGSTER_GRPC_PORT": cp("DAGSTER_GRPC"),
         "SPARK_UI_PORT": cp("SPARK_UI"),
         "SPARK_CONNECT_PORT": cp("SPARK_CONNECT"),
@@ -154,7 +155,7 @@ def split_env(values: dict[str, str], secrets: Collection[str]) -> tuple[dict[st
 
 def alias_map(profiles: Sequence[str]) -> dict[str, dict[str, str]]:
     """namespace profile -> {service name: owning profile} for each long-running service of another profile.
-    Rendered as ExternalName Services, so each URL in .env resolves in every namespace (ADR-0010 s4)."""
+    Rendered as ExternalName Services, so each URL of the settings resolves in every namespace (ADR-0010 s4)."""
     owner = dict(RENAMED)
     owner.update({n: p for n, p in SERVICES.items() if p in profiles and n not in JOBS})
     return {p: {n: o for n, o in sorted(owner.items()) if o != p} for p in profiles if p != CERT_MANAGER}

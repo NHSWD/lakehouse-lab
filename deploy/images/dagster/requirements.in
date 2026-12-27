@@ -11,3 +11,5 @@ dlt[filesystem,parquet]==1.33.0
 dagster-dlt==0.29.33
 boto3
 confluent-kafka==2.16.2
+openfeature-sdk==0.11.0
+openfeature-provider-ofrep==0.3.0

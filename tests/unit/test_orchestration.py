@@ -21,6 +21,7 @@ BUILD_CONTEXT_RULES = [
     "**",
     "!deploy/images/dagster/requirements.txt",
     "!deploy/images/dagster/entrypoint-code.sh",
+    "!featureflags/*.py",
     "!ingestion/*.py",
     "!orchestration/*.py",
     "!spark/*.py",

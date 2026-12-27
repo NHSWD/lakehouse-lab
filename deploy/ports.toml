@@ -1,4 +1,4 @@
-# Single source of truth for host ports, read by scripts/doctor.py,
+# Seeds of the Flipt flags (ADR-0018): a port is changed in Flipt or with `make config`. Host ports, read by scripts/doctor.py,
 # scripts/labconfig.py (every reader of the configuration) and scripts/k8s.py.
 # Mapping decided in ADR-0002 section 5, one table per profile. Services whose ADR is still pending are left out (see comments).
 # `[host_native.<profile>]` lists ports owned by host processes outside Docker (e.g. Ollama): doctor never probes them,

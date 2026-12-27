@@ -2,9 +2,8 @@
 """Generate a git-ignored `.env` (mode 0600) from deploy/secrets.toml; never overwrites an existing value (ADR-0003 s4).
 
 `.env` holds secrets: each one declared in deploy/secrets.toml gets a random value of its kind. Ports, settings and
-flags are not written; scripts/labconfig.py reads them from deploy/. An existing file only gets the `add_to_existing`
-secrets it lacks, and the names of its lines that repeat a default are reported as removable (never removed, no value is
-printed).
+flags are in Flipt (ADR-0018). An existing file only gets the `add_to_existing`
+secrets it lacks, and the names of its lines that are not secrets are reported (never removed, no value is printed).
 Usage: gen_env.py [--env PATH]. Exit 0 ok, 2 on usage error. Stdlib only.
 """
 
@@ -22,8 +21,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ASSIGN = re.compile(r"^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=(.*)$")
 HEADER = """\
-# Secrets declared in deploy/secrets.toml, with random values (mode 0600, git-ignored; ADR-0003 s4). Ports, settings and
-# flags are in deploy/ports.toml and deploy/settings.toml; a line NAME=value here overrides them.
+# Secrets declared in deploy/secrets.toml, with random values (mode 0600, git-ignored; ADR-0003 s4). Nothing else
+# belongs here: ports, settings and flags are in Flipt (ADR-0018), and `make up` refuses any other line.
 """
 
 
@@ -95,9 +94,9 @@ def add_missing(env: Path, declared: dict[str, dict]) -> None:
     print(f"{env}: added {', '.join(missing)}")
 
 
-def removable(env: Path, defaults: dict[str, str]) -> list[str]:
-    """Names of the lines of `env` that only repeat what deploy/ already says."""
-    return [name for name, value in read_values(env.read_text()).items() if defaults.get(name) == value]
+def not_secrets(env: Path, declared: dict[str, dict]) -> list[str]:
+    """Names of the lines of `env` that do not belong there: it holds secrets only."""
+    return [name for name in read_values(env.read_text()) if name not in declared]
 
 
 def generate(declared: dict[str, dict]) -> str:
@@ -128,8 +127,8 @@ def main(argv: list[str] | None = None) -> int:
     except FileExistsError:
         try:
             add_missing(a.env, declared)
-            if names := removable(a.env, labconfig.defaults(ROOT)):
-                print(f"{a.env}: removable, equal to the default: {', '.join(names)}")
+            if names := not_secrets(a.env, declared):
+                print(f"{a.env}: not secrets, remove these lines (make up refuses them): {', '.join(names)}")
         except (OSError, UnicodeDecodeError, labconfig.ConfigError) as e:
             print(f"gen_env: cannot update {a.env}: {e}", file=sys.stderr)
             return 2
